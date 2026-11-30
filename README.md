@@ -242,7 +242,7 @@ default; lock and setup/error indicators keep their existing status colors.
 ## How it compares
 
 What this plugin does, next to the two official Bitwarden clients a Linux user
-would otherwise reach for. Checked against Bitwarden's documentation on 2026-12-01.
+would otherwise reach for.
 
 | | This plugin | Bitwarden CLI | Bitwarden Desktop |
 | :--- | :---: | :---: | :---: |
