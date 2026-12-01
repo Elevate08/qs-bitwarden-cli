@@ -12,7 +12,7 @@ targets = ["x86_64-unknown-linux-gnu", "aarch64-unknown-linux-gnu"]
 all-features = false
 
 [advisories]
-# Every RustSec advisory is a build failure, with one documented exception.
+# Every RustSec advisory is a build failure, with documented exceptions.
 yanked = "deny"
 ignore = [
   # RUSTSEC-2023-0071: Marvin, a timing sidechannel in `rsa`'s private-key
@@ -32,6 +32,20 @@ ignore = [
   # Revisit when `rsa` publishes a fix, or if Ed25519-only becomes acceptable.
   # Last reviewed 2026-09-23; review again by 2027-03-23 either way.
   { id = "RUSTSEC-2023-0071", reason = "no upstream fix; signing requires human approval or a short grant over a same-UID socket" },
+  # RUSTSEC-2026-0620: wrong scalar multiplication on an attacker-chosen point
+  # in `curve25519-dalek`'s AVX-512 backend. We have 4.1.3, through
+  # `ed25519-dalek` 2.2.0 in the SSH agent. On 4.x that backend is used only
+  # when built with a nightly compiler; the helpers build on the stable
+  # toolchain pinned in agent/rust-toolchain.toml, and nothing sets `target-cpu`
+  # or a dalek backend, so the serial/AVX2 backends are what ship. For
+  # `ed25519-dalek` the advisory's worst case is a valid signature rejected.
+  #
+  # Fixed in 5.1.0, which `ed25519-dalek` 2.x cannot use: the upgrade moves
+  # `ed25519-dalek` and `ssh-key` to new major versions, its own change.
+  # Remove this entry with that upgrade, or if the build ever moves to nightly.
+  #
+  # Accepted 2026-12-01.
+  { id = "RUSTSEC-2026-0620", reason = "AVX-512 backend only; curve25519-dalek 4.1.3 enables it only on nightly and the helpers build on pinned stable" },
 ]
 
 [licenses]
