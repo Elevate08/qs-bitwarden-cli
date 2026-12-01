@@ -120,6 +120,14 @@
   invisible characters, so a vault item cannot add lines to it. Reported by
   @Henriklmao in #185.
 
+- **The keyring repair keeps a write it did not see.** gnome-keyring takes no
+  lock, so a secret it stored while `repair-keyring.sh` ran was overwritten
+  by the repaired copy. The repair now stops, changing nothing, if the file
+  is no longer what it scanned. The pinentry's test prompt also needs an
+  explicit `QSBW_PINENTRY_ALLOW_TEST_HOOKS=1`, so an inherited
+  `QSBW_PINENTRY_TEST_UI` cannot replace the prompt. Reported by @Henriklmao
+  in #185.
+
 - **Auto-type stops when the vault helper dies.** If the helper crashed or was
   killed mid-type, `wtype` kept typing the rest of the password. It now gets
   the same parent-death signal as the helper's `bw` runs. Reported by

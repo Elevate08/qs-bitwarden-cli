@@ -30,7 +30,8 @@
 //
 // Test only: QSBW_PINENTRY_TEST_UI names a program run in place of
 // `quickshell -p <dir>`, with the same environment, so the tests can answer
-// without a display. OMARCHY_SHELL_DIR names the shell kit (Commons, Ui),
+// without a display, and only with QSBW_PINENTRY_ALLOW_TEST_HOOKS=1.
+// OMARCHY_SHELL_DIR names the shell kit (Commons, Ui),
 // otherwise $OMARCHY_PATH/shell or /usr/share/omarchy/shell.
 
 "use strict"
@@ -59,7 +60,10 @@ const TEXT_MAX = 400
 const EXIT_GRACE_MS = 300
 
 const here = __dirname
-const testUi = process.env.QSBW_PINENTRY_TEST_UI || ""
+// Needs a second, explicit opt-in that the plugin never sets, so a session
+// that merely inherits QSBW_PINENTRY_TEST_UI cannot swap the prompt.
+const testUi = process.env.QSBW_PINENTRY_ALLOW_TEST_HOOKS === "1"
+  ? (process.env.QSBW_PINENTRY_TEST_UI || "") : ""
 
 function kitDir() {
   const candidates = []
