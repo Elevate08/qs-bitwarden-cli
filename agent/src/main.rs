@@ -1247,7 +1247,7 @@ mod tests {
 
     /// The prompt for a forwarded login whose server only the remote host
     /// named says so (`hostKeyClaimed`), still carries the fingerprint, and
-    /// offers no grant. A server the local client bound, and one the client
+    /// offers no grant; nor does a login whose server was not reported. A server the local client bound, and one the client
     /// did not report, are sent with the field false: always present, so the
     /// panel can tell this helper's "no" from an older helper's silence.
     #[test]
@@ -1302,7 +1302,9 @@ mod tests {
             assert_eq!(prompt["hostKey"], host.as_str(), "{case}");
             assert_eq!(prompt["hostKeyClaimed"], claimed, "{case}");
             assert_eq!(prompt["forwarded"], shown_forwarded, "{case}");
-            assert_eq!(prompt["grantOffered"], !shown_forwarded, "{case}");
+            // Neither a forwarded login nor one with no reported server.
+            let grantable = !shown_forwarded && !host.is_empty();
+            assert_eq!(prompt["grantOffered"], grantable, "{case}");
         }
     }
 

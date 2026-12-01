@@ -113,6 +113,13 @@
 
 ### Security
 
+- **No SSH login grant when the server is not reported.** A login with no
+  session bind and not host-bound used to get a grant covering every other
+  unreported login by the same program, to any server. It now asks each time.
+  The comment in an exported `.pub` file is also cut to one line without
+  invisible characters, so a vault item cannot add lines to it. Reported by
+  @Henriklmao in #185.
+
 - **The SSH notification can no longer approve a signature.** As first
   written for this release (never shipped), the notification for an unanswered
   signing request had an Allow once button. A notification daemon lets any

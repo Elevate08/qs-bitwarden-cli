@@ -232,7 +232,7 @@ fn userauth(public_blob: &[u8], message: &[u8], binds: &[SessionBinding]) -> Opt
 /// drawn: controls, line and paragraph separators, zero-width and
 /// direction marks, bidi embeddings and isolates, and the byte order mark.
 /// Text containing one can pass for something else on a prompt.
-fn is_invisible(c: char) -> bool {
+pub(crate) fn is_invisible(c: char) -> bool {
     c.is_control()
         || matches!(
             c,
