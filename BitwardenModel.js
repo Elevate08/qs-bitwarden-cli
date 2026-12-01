@@ -1071,8 +1071,9 @@ var DEVICE_VERIFICATION_TIMEOUT_S = 60
 function deviceVerificationLoginCommand(email, serverUrl, method) {
   var command = serverConfigPrefix(serverUrl)
   command += "printf '%s\\n' \"$" + DEVICE_CODE_ENV + "\" | "
-  // The email stays in argv here too: `bw login` takes it only as an argument.
-  command += "timeout " + DEVICE_VERIFICATION_TIMEOUT_S + "s bw login " + shellQuote(email)
+  // The code is for this pipe only, not `bw`'s environment. The email stays in
+  // argv here too: `bw login` takes it only as an argument.
+  command += "env -u " + DEVICE_CODE_ENV + " timeout " + DEVICE_VERIFICATION_TIMEOUT_S + "s bw login " + shellQuote(email)
     + " --passwordfile \"$__auth_fifo\""
   if (isTwoFactorMethod(method)) command += " --method " + String(method)
   command += " --raw | head -c " + MAX_TOKEN_BYTES
@@ -6430,10 +6431,11 @@ function helperInspectCommand(pluginDir, spec) {
     + "  __machine=\"$(od -An -tx1 -j 18 -N 1 -- \"$__bin\" 2>/dev/null | tr -d ' \\n')\"; "
     + "  [ -z \"$__elf\" ] || [ \"$__machine\" = \"$__elf\" ] || { __state=wrong-architecture; continue; }; "
     // Shipped artifact only, and only its own SHA256SUMS line, so one stale
-    // helper cannot disable the other. A missing line is a mismatch.
+    // helper cannot disable the other. A missing line is a mismatch, and so
+    // is a missing SHA256SUMS: shipped bytes are never run unchecked.
     + "  __checksum=unchecked; "
-    + "  if [ \"$__source\" = bundled ] && [ -f \"$__root/" + SSH_AGENT_SUMS_RELATIVE + "\" ]; then "
-    + "    __line=\"$(grep -E \"$__sums_line\" \"$__root/" + SSH_AGENT_SUMS_RELATIVE + "\" | head -1)\"; "
+    + "  if [ \"$__source\" = bundled ]; then "
+    + "    __line=\"$(grep -E \"$__sums_line\" \"$__root/" + SSH_AGENT_SUMS_RELATIVE + "\" 2>/dev/null | head -1)\"; "
     + "    if [ -n \"$__line\" ] && ( cd \"$__root/bin\" && printf '%s\\n' \"$__line\" | sha256sum -c --status ) 2>/dev/null; then "
     + "      __checksum=match; "
     + "    else __checksum=mismatch; __state=checksum-mismatch; continue; fi; "
