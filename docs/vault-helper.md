@@ -103,7 +103,9 @@ checked again (the banner's "check again", or a shell restart).
 
 The shell starts the helper as its own child process and talks to it only on
 the helper's stdin and stdout, one JSON object per line. There is no socket,
-FIFO or port: no other program can connect to it or ask it anything.
+FIFO or port to connect to. A program running as you can still reach the
+shell's end of those pipes through `/proc`, which the threat model in
+`SECURITY.md` already leaves out of scope.
 
 Every `bw` command the panel runs goes through the helper, which adds
 `BW_SESSION` (or a held password) to that one command's environment. Its

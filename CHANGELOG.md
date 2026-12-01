@@ -120,6 +120,11 @@
   invisible characters, so a vault item cannot add lines to it. Reported by
   @Henriklmao in #185.
 
+- **Auto-type stops when the vault helper dies.** If the helper crashed or was
+  killed mid-type, `wtype` kept typing the rest of the password. It now gets
+  the same parent-death signal as the helper's `bw` runs. Reported by
+  @Henriklmao in #185.
+
 - **The SSH notification can no longer approve a signature.** As first
   written for this release (never shipped), the notification for an unanswered
   signing request had an Allow once button. A notification daemon lets any
