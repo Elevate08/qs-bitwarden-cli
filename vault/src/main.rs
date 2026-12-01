@@ -979,15 +979,27 @@ fn auto_type_text(
 /// `program` (`wtype`) with the text to come on stdin. In its own process
 /// group, so a run's kill never reaches it, and with a UTF-8 locale: under C,
 /// `wtype` stops at the first character outside ASCII and still exits 0.
+/// It dies with the helper: `stop_typing` covers a lock or shutdown, and the
+/// parent-death signal covers a crash or SIGKILL, so what is left of the
+/// password is never typed after the vault is gone. Like the runs, it must be
+/// spawned on the main loop thread (the signal follows the forking thread).
 fn spawn_wtype(program: &str) -> std::io::Result<Child> {
-    Command::new(program)
+    let mut command = Command::new(program);
+    command
         .args(WTYPE_ARGS)
         .env("LC_ALL", "C.UTF-8")
         .process_group(0)
         .stdin(Stdio::piped())
         .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn()
+        .stderr(Stdio::null());
+    // SAFETY: only async-signal-safe work between fork and exec (prctl).
+    unsafe {
+        command.pre_exec(|| {
+            rustix::process::set_parent_process_death_signal(Some(rustix::process::Signal::KILL))
+                .map_err(std::io::Error::from)
+        });
+    }
+    command.spawn()
 }
 
 /// Why `wtype` did not start: not installed ("missing"), or anything else
@@ -1094,6 +1106,35 @@ mod tests {
         let unrunnable = spawn_wtype(dir.to_str().unwrap()).unwrap_err();
         assert_ne!(unrunnable.kind(), std::io::ErrorKind::NotFound);
         assert_eq!(spawn_failure(&unrunnable), "failed");
+    }
+
+    #[test]
+    fn wtype_is_killed_when_the_thread_that_started_it_is_gone() {
+        // A stand-in that ignores wtype's arguments and would type for 30 s.
+        let dir = std::env::temp_dir().join(format!("qsbw-wtype-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let fake = dir.join("wtype");
+        std::fs::write(&fake, "#!/bin/sh\nexec sleep 30\n").unwrap();
+        std::fs::set_permissions(&fake, std::os::unix::fs::PermissionsExt::from_mode(0o700))
+            .unwrap();
+        let program = fake.to_str().unwrap().to_owned();
+        let mut child = thread::spawn(move || spawn_wtype(&program).unwrap())
+            .join()
+            .unwrap();
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        let status = loop {
+            if let Some(status) = child.try_wait().unwrap() {
+                break status;
+            }
+            if std::time::Instant::now() > deadline {
+                let _ = child.kill();
+                let _ = child.wait();
+                panic!("wtype outlived the thread that started it");
+            }
+            thread::sleep(std::time::Duration::from_millis(20));
+        };
+        let _ = std::fs::remove_dir_all(&dir);
+        assert_eq!(status.signal(), Some(9));
     }
 
     const KEY: &str = "abcdefghijklmnopqrstuvwxyz0123456789ABCDEFGH";
