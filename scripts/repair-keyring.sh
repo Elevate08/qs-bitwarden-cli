@@ -96,6 +96,10 @@ fi
 say "$items qs-bitwarden-cli secret(s) in $file are split across $((lines + items)) lines"
 [ "$check" -eq 0 ] || exit 3
 
+# The file as scanned. gnome-keyring writes it without taking any lock, so
+# the rename below goes ahead only if it is still these bytes.
+scanned="$(sha256sum -- "$file")"
+
 tmp="$(mktemp "$(dirname "$file")/.repair-keyring.XXXXXX")"
 trap 'rm -f "$tmp"' EXIT
 scan file "$file" > "$tmp"
@@ -109,6 +113,8 @@ read -r left _ _ < <(scan stats "$tmp")
 backup="$file.before-repair-$(date +%Y%m%d-%H%M%S)"
 cp -p -- "$file" "$backup"
 chmod --reference="$file" -- "$tmp"
+[ "$(sha256sum -- "$file")" = "$scanned" ] \
+  || die "$file changed while it was being repaired; it is unchanged by this run"
 mv -f -- "$tmp" "$file"
 trap - EXIT
 say "joined them; the original is at $backup"

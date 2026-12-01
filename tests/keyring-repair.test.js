@@ -132,6 +132,15 @@ printf 'opened'`, { mode: 0o755 })
     r = auto()
     check(tag + "--auto on a clean file says clean, and nothing else on stdout",
       r.code === 0 && r.last === "file=clean" && !/repair-keyring:/.test(r.all), r.all)
+    // A keyring write during the repair (here, as the backup is named) is kept.
+    fs.writeFileSync(file, broken, { mode: 0o600 })
+    fs.writeFileSync(path.join(bin, "date"),
+      `#!/bin/bash\nprintf 'written meanwhile\\n' >> ${JSON.stringify(file)}\nexec /usr/bin/date "$@"\n`, { mode: 0o755 })
+    r = run(file)
+    fs.rmSync(path.join(bin, "date"))
+    check(tag + "a write during the repair is not overwritten",
+      r.code !== 0 && fs.readFileSync(file, "utf8") === broken + "written meanwhile\n", r.out)
+    fs.writeFileSync(file, fixed, { mode: 0o600 })
     for (const f of backups().slice(1)) fs.rmSync(path.join(dir, f))
 
     r = run(file)

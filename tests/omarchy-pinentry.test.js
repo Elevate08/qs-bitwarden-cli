@@ -66,7 +66,7 @@ setInterval(() => {}, 1000)
 
 // The platform a session commonly hands down, whatever this run inherited.
 const baseEnv = Object.assign({}, process.env, {
-  XDG_RUNTIME_DIR: runtime, QSBW_PINENTRY_TEST_UI: fakeUi, FAKE_UI_LOG: uiLog, FAKE_UI_ANSWER: answerFile,
+  XDG_RUNTIME_DIR: runtime, QSBW_PINENTRY_ALLOW_TEST_HOOKS: "1", QSBW_PINENTRY_TEST_UI: fakeUi, FAKE_UI_LOG: uiLog, FAKE_UI_ANSWER: answerFile,
   QT_QPA_PLATFORM: "wayland;xcb"
 })
 
@@ -287,6 +287,8 @@ function checks() {
   delete env.XDG_RUNTIME_DIR
   eq("--check fails without a runtime dir", spawnSync(frontend, ["--check"], { env }).status, 1)
   eq("--check passes with one (and the stand-in prompt)", spawnSync(frontend, ["--check"], { env: baseEnv }).status, 0)
+  const noOptIn = Object.assign({}, baseEnv, { QSBW_PINENTRY_ALLOW_TEST_HOOKS: "", WAYLAND_DISPLAY: "" })
+  eq("the stand-in prompt needs the explicit opt-in", spawnSync(frontend, ["--check"], { env: noOptIn }).status, 1)
   const noUi = Object.assign({}, baseEnv, { QSBW_PINENTRY_TEST_UI: "", WAYLAND_DISPLAY: "" })
   const c = spawnSync(frontend, ["--check"], { env: noUi, encoding: "utf8" })
   check("--check fails without a Wayland display, and says why", c.status === 1 && /Wayland/.test(c.stderr), c.stderr)
