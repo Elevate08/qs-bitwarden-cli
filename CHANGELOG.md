@@ -113,6 +113,14 @@
 
 ### Security
 
+- **The keyring repair keeps a write it did not see.** gnome-keyring takes no
+  lock, so a secret it stored while `repair-keyring.sh` ran was overwritten
+  by the repaired copy. The repair now stops, changing nothing, if the file
+  is no longer what it scanned. The pinentry's test prompt also needs an
+  explicit `QSBW_PINENTRY_ALLOW_TEST_HOOKS=1`, so an inherited
+  `QSBW_PINENTRY_TEST_UI` cannot replace the prompt. Reported by @Henriklmao
+  in #185.
+
 - **The SSH notification can no longer approve a signature.** As first
   written for this release (never shipped), the notification for an unanswered
   signing request had an Allow once button. A notification daemon lets any
