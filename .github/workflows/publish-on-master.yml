@@ -3,8 +3,8 @@
 # release.yml did that for this exact commit on the release branch. What is
 # checked again, from the server's state and just before publishing, is that
 # the tag still names the commit the draft was built from and that the draft
-# holds exactly the assets release.yml uploads. No other workflow runs on
-# master.
+# holds exactly the assets release.yml uploads. The only other workflow on
+# master is master-verify.yml, which only reads.
 
 name: publish on master
 

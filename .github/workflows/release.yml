@@ -122,10 +122,24 @@ jobs:
               }
             done
           done
-          # Nothing else under bin/: an architecture the panel does not know
-          # would ship unchecked.
-          extra="$(cd bin && find . -type f ! -name SHA256SUMS ! -path './x86_64-linux/*' ! -path './aarch64-linux/*')"
-          [ -z "$extra" ] || { echo "::error::unexpected files in bin/: $extra"; exit 1; }
+          # Nothing else under bin/: an architecture the panel does not know,
+          # a seventh file inside a known one, or a symlink would ship
+          # unchecked. The listing must be exactly SHA256SUMS and the six.
+          expected="$(printf '%s\n' SHA256SUMS \
+            x86_64-linux/qs-bitwarden-ssh-agent \
+            x86_64-linux/qs-bitwarden-unlock-key \
+            x86_64-linux/qs-bitwarden-vault \
+            aarch64-linux/qs-bitwarden-ssh-agent \
+            aarch64-linux/qs-bitwarden-unlock-key \
+            aarch64-linux/qs-bitwarden-vault | LC_ALL=C sort)"
+          actual="$(cd bin && find . -mindepth 1 ! -type d -printf '%P\n' | LC_ALL=C sort)"
+          [ "$actual" = "$expected" ] || {
+            echo "::error::bin/ does not hold exactly SHA256SUMS and the six helpers"
+            printf '%s\n' "$actual" | sed 's/^/  found: /'
+            exit 1
+          }
+          odd="$(cd bin && find . -mindepth 1 ! -type f ! -type d -printf '%P\n')"
+          [ -z "$odd" ] || { echo "::error::bin/ holds entries that are not regular files: $odd"; exit 1; }
           # Recorded here, before this job installs or runs any build tool.
           # A command of its own, so a failed sha256sum fails this step, and
           # with it a rehearsal, not only the release job that reads this.
@@ -141,7 +155,17 @@ jobs:
         # The gates' dependency policy, published as evidence.
         run: |
           mkdir -p dist
-          cargo install cargo-deny --version 0.20.2 --locked
+          # The digest-pinned build agent-build.yml checks with, not
+          # `cargo install` from crates.io. Unpacked outside the checkout.
+          version=0.20.2
+          digest=9f12ed4c49936e09b48bf862b595cde2fe64fcbd9d74dfacac6131ca824c8d5f
+          base="https://github.com/EmbarkStudios/cargo-deny/releases/download/$version"
+          archive="cargo-deny-$version-x86_64-unknown-linux-musl.tar.gz"
+          curl -fsSL -o "$RUNNER_TEMP/$archive" "$base/$archive"
+          echo "$digest  $RUNNER_TEMP/$archive" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/$archive" --strip-components=1 -C /usr/local/cargo/bin \
+            "cargo-deny-$version-x86_64-unknown-linux-musl/cargo-deny"
+          cargo-deny --version
           cargo deny --manifest-path agent/Cargo.toml --config deny.toml \
             list --layout crate --format json > dist/dependency-licences.json
           # The unlock tool and the vault helper are their own packages with
