@@ -146,6 +146,12 @@
   to master and checks them against `bin/SHA256SUMS`. Reported by
   @Henriklmao in #185.
 
+- **A cancelled pinentry answer is not kept.** If pinentry was answered just
+  as the panel cancelled it, the vault helper stored the answer after the
+  panel had forgotten it, until the panel's clean-up a moment later. The
+  helper now refuses a secret under a name forgotten since the last lock.
+  Reported by @Henriklmao in #185.
+
 - **The SSH notification can no longer approve a signature.** As first
   written for this release (never shipped), the notification for an unanswered
   signing request had an Allow once button. A notification daemon lets any
