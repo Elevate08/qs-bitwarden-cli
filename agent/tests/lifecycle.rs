@@ -1229,7 +1229,7 @@ fn a_refused_bind_fails_closed_and_never_rides_a_local_grant() {
         local
             .write_all(&sign_request_for(
                 &blob,
-                &hostbound_login_in(&[0x41; 32], b"git", &blob, GITHUB),
+                &hostbound_login_in(&[0x41; 32], b"git", &blob, &host_key(GITHUB)),
             ))
             .unwrap();
         let local_signed = read_agent_frame(&mut local);
@@ -1240,13 +1240,18 @@ fn a_refused_bind_fails_closed_and_never_rides_a_local_grant() {
         // then the remote host's host-bound login to the same server.
         let mut relayed = UnixStream::connect(&socket).unwrap();
         relayed
-            .write_all(&session_bind_to(&oversized, &[0x42; 32], true))
+            .write_all(&session_bind_raw(
+                &oversized,
+                &[0x42; 32],
+                b"signature",
+                true,
+            ))
             .unwrap();
         let refused = read_agent_frame(&mut relayed);
         relayed
             .write_all(&sign_request_for(
                 &blob,
-                &hostbound_login_in(&[0xaa; 32], b"git", &blob, GITHUB),
+                &hostbound_login_in(&[0xaa; 32], b"git", &blob, &host_key(GITHUB)),
             ))
             .unwrap();
         let hostbound = read_agent_frame(&mut relayed);
@@ -1256,7 +1261,12 @@ fn a_refused_bind_fails_closed_and_never_rides_a_local_grant() {
         // a plain login on it: the refused bind still counts.
         let mut rebound = UnixStream::connect(&socket).unwrap();
         rebound
-            .write_all(&session_bind_to(&oversized, &[0x43; 32], true))
+            .write_all(&session_bind_raw(
+                &oversized,
+                &[0x43; 32],
+                b"signature",
+                true,
+            ))
             .unwrap();
         let _ = read_agent_frame(&mut rebound);
         rebound
@@ -1762,8 +1772,39 @@ fn session_bind(forwarding: bool) -> Vec<u8> {
     session_bind_to(b"host key", &[0x22; 32], forwarding)
 }
 
-/// A bind of session `session_id` to the server with `host_key`.
-fn session_bind_to(host_key: &[u8], session_id: &[u8], forwarding: bool) -> Vec<u8> {
+/// The server called `name`: the same Ed25519 host key for the same name.
+fn server(name: &[u8]) -> PrivateKey {
+    let mut seed = [0_u8; 32];
+    for (i, byte) in name.iter().enumerate() {
+        seed[i % 32] ^= byte;
+    }
+    PrivateKey::from(ssh_key::private::Ed25519Keypair::from_seed(&seed))
+}
+
+/// The public host key blob of the server called `name`.
+fn host_key(name: &[u8]) -> Vec<u8> {
+    server(name).public_key().to_bytes().unwrap()
+}
+
+/// A bind of session `session_id` to the server called `name`, signed by its
+/// host key as OpenSSH's client relays it.
+fn session_bind_to(name: &[u8], session_id: &[u8], forwarding: bool) -> Vec<u8> {
+    let host = server(name);
+    let mut signature = Vec::new();
+    signature::Signer::<Signature>::try_sign(&host, session_id)
+        .unwrap()
+        .encode(&mut signature)
+        .unwrap();
+    session_bind_raw(&host_key(name), session_id, &signature, forwarding)
+}
+
+/// A bind carrying exactly these fields.
+fn session_bind_raw(
+    host_key: &[u8],
+    session_id: &[u8],
+    signature: &[u8],
+    forwarding: bool,
+) -> Vec<u8> {
     let mut request = Vec::new();
     27_u8.encode(&mut request).unwrap();
     b"session-bind@openssh.com"
@@ -1772,7 +1813,7 @@ fn session_bind_to(host_key: &[u8], session_id: &[u8], forwarding: bool) -> Vec<
         .unwrap();
     host_key.encode(&mut request).unwrap();
     session_id.encode(&mut request).unwrap();
-    b"host signature".as_slice().encode(&mut request).unwrap();
+    signature.encode(&mut request).unwrap();
     u8::from(forwarding).encode(&mut request).unwrap();
     frame(&request)
 }

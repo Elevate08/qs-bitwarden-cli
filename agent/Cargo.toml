@@ -12,9 +12,11 @@ description = "Headless SSH-agent companion for the qs-bitwarden-cli Quickshell 
 # this process holds decrypted private keys.
 [dependencies]
 # Key parsing, public blobs, fingerprints, and the signing primitives. Default
-# features are off so ECDSA, DSA, and OpenSSH key encryption never compile in:
-# v1 signs with Ed25519 and RSA SHA-2 only.
-ssh-key = { version = "0.6.7", default-features = false, features = ["alloc", "ed25519", "rsa"] }
+# features are off so DSA and OpenSSH key encryption never compile in. The
+# agent signs with Ed25519 and RSA SHA-2 only (keystore.rs refuses any other
+# key); the NIST curves are here only to verify a server's ECDSA host-key
+# signature in a session bind (protocol.rs).
+ssh-key = { version = "0.6.7", default-features = false, features = ["alloc", "ed25519", "rsa", "p256", "p384", "p521"] }
 # Wire primitives for the allowlisted agent frame decoder (Task 5). Same
 # version ssh-key uses, declared directly because this crate encodes and
 # decodes frames itself rather than through an agent framework.

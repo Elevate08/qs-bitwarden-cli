@@ -113,6 +113,14 @@
 
 ### Security
 
+- **A session bind names its server only when the server signed it.** The
+  helper read the host key from OpenSSH's `session-bind@openssh.com` without
+  checking the server's signature over the session, so a client could name
+  any server for a login grant. The signature is now checked for Ed25519, RSA
+  and ECDSA host keys, plain or certified; a bind that does not verify names
+  no server, and a login on it asks each time. Reported by @Henriklmao in
+  #185.
+
 - **No SSH login grant when the server is not reported.** A login with no
   session bind and not host-bound used to get a grant covering every other
   unreported login by the same program, to any server. It now asks each time.

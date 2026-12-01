@@ -5,8 +5,9 @@
 //! no diagnostics.
 
 use sha2::{Digest, Sha256};
+use signature::Verifier;
 use ssh_encoding::{Decode, Encode};
-use ssh_key::{Fingerprint, Signature};
+use ssh_key::{Fingerprint, PublicKey, Signature};
 
 /// Largest accepted agent message body, excluding its four-byte prefix.
 pub const MAX_FRAME_LEN: usize = 256 * 1024;
@@ -48,10 +49,10 @@ pub enum AgentRequest {
     /// `session-bind@openssh.com` (OpenSSH 8.9+), sent on every connection;
     /// `is_forwarding` is true on one relaying a remote host's requests. The
     /// host key and session id name the server a later login on that session
-    /// goes to. The server's signature over them is not checked, so the host
-    /// is what the sender of the bind reports, shown as such: the local
-    /// client, or on a connection already forwarded the remote host
-    /// (`SessionBinding::relayed`).
+    /// goes to, once the server's signature over the session id verifies under
+    /// that host key; a bind that does not verify names no server. Who sent it
+    /// is still recorded: the local client, or on a connection already
+    /// forwarded the remote host (`SessionBinding::relayed`).
     SessionBind {
         forwarding: bool,
         binding: SessionBinding,
@@ -59,7 +60,7 @@ pub enum AgentRequest {
 }
 
 /// One bound session: its key-exchange hash and the server's host key, as
-/// its SHA-256 fingerprint.
+/// its SHA-256 fingerprint ("" when the bind's signature did not verify).
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct SessionBinding {
     pub session_id: Vec<u8>,
@@ -214,7 +215,9 @@ fn userauth(public_blob: &[u8], message: &[u8], binds: &[SessionBinding]) -> Opt
     };
     let bind = newest(false).or_else(|| newest(true));
     let host_claimed = signed_host.is_none() && bind.is_some_and(|bind| bind.relayed);
-    let bound_host = bind.map(|bind| bind.host_key.clone());
+    let bound_host = bind
+        .map(|bind| bind.host_key.clone())
+        .filter(|host| !host.is_empty());
     let host = match (bound_host, signed_host) {
         (Some(bound), Some(signed)) if bound != signed => return None,
         (bound, signed) => bound.or(signed).unwrap_or_default(),
@@ -306,7 +309,7 @@ fn decode_session_bind(mut fields: &[u8]) -> Option<AgentRequest> {
     }
     let host_key = Vec::<u8>::decode(&mut fields).ok()?;
     let session_id = Vec::<u8>::decode(&mut fields).ok()?;
-    let _signature = Vec::<u8>::decode(&mut fields).ok()?;
+    let signature = Vec::<u8>::decode(&mut fields).ok()?;
     let forwarding = match u8::decode(&mut fields).ok()? {
         0 => false,
         1 => true,
@@ -320,14 +323,58 @@ fn decode_session_bind(mut fields: &[u8]) -> Option<AgentRequest> {
     {
         return None;
     }
+    let host_key = verified_host(&host_key, &session_id, &signature);
     Some(AgentRequest::SessionBind {
         forwarding,
         binding: SessionBinding {
             session_id,
-            host_key: host_key_fingerprint(&host_key),
+            host_key,
             relayed: false,
         },
     })
+}
+
+/// The bind's host key fingerprint, only when `signature` is the server's
+/// signature over `session_id` under that key, or under the key a host
+/// certificate certifies (as OpenSSH's agent checks it; the certificate itself
+/// is the client's to judge). "" otherwise. Ed25519, RSA and ECDSA host keys
+/// verify; anything else names no server, so a login on it gets no grant.
+fn verified_host(host_key: &[u8], session_id: &[u8], signature: &[u8]) -> String {
+    let key = PublicKey::from_bytes(host_key)
+        .ok()
+        .or_else(|| certified_key(host_key));
+    let verified = match (key, Signature::try_from(signature)) {
+        (Some(key), Ok(signature)) => Verifier::verify(&key, session_id, &signature).is_ok(),
+        _ => false,
+    };
+    if verified {
+        host_key_fingerprint(host_key)
+    } else {
+        String::new()
+    }
+}
+
+/// The plain public key inside an OpenSSH host certificate, read from the
+/// fields that lead it (PROTOCOL.certkeys): the type, a nonce, then the key's
+/// own fields. Read by hand because ssh-key 0.6.7 refuses a certificate valid
+/// "forever" (`valid_before` of 2^64-1), which is what `ssh-keygen -s` writes
+/// by default.
+fn certified_key(certificate: &[u8]) -> Option<PublicKey> {
+    let mut fields = certificate;
+    let algorithm = Vec::<u8>::decode(&mut fields).ok()?;
+    let plain = algorithm.strip_suffix(b"-cert-v01@openssh.com")?;
+    let key_fields = match plain {
+        b"ssh-ed25519" => 1,
+        b"ssh-rsa" | b"ecdsa-sha2-nistp256" | b"ecdsa-sha2-nistp384" | b"ecdsa-sha2-nistp521" => 2,
+        _ => return None,
+    };
+    let _nonce = Vec::<u8>::decode(&mut fields).ok()?;
+    let mut key = Vec::new();
+    plain.encode(&mut key).ok()?;
+    for _ in 0..key_fields {
+        Vec::<u8>::decode(&mut fields).ok()?.encode(&mut key).ok()?;
+    }
+    PublicKey::from_bytes(&key).ok()
 }
 
 fn decode_sign_request(mut fields: &[u8]) -> Option<AgentRequest> {
@@ -403,10 +450,10 @@ mod tests {
     };
     use crate::signing;
     use rand_core::OsRng;
-    use signature::Verifier;
+    use signature::{Signer, Verifier};
     use ssh_encoding::{Decode, Encode};
-    use ssh_key::private::RsaKeypair;
-    use ssh_key::{Algorithm, HashAlg, PrivateKey, Signature};
+    use ssh_key::private::{Ed25519Keypair, RsaKeypair};
+    use ssh_key::{Algorithm, EcdsaCurve, HashAlg, PrivateKey, Signature};
 
     /// A private identity for testing the wire handling directly; production
     /// signing goes through `KeyStore` and `ApprovalManager`.
@@ -654,14 +701,97 @@ mod tests {
         assert_refused(&frame(&unknown_key), &[]);
     }
     fn session_bind(name: &[u8], forwarding: u8, trailing: &[u8]) -> Vec<u8> {
+        let host = PrivateKey::from(Ed25519Keypair::from_seed(&[7; 32]));
+        let signature = host.try_sign(b"session identifier").unwrap();
+        let blob = host.public_key().to_bytes().unwrap();
+        bind_frame(
+            name,
+            &blob,
+            b"session identifier",
+            &signature,
+            forwarding,
+            trailing,
+        )
+    }
+
+    /// A bind of `session_id` to the server with `host_blob`, carrying
+    /// `signature` as the server's.
+    fn bind_frame(
+        name: &[u8],
+        host_blob: &[u8],
+        session_id: &[u8],
+        signature: &Signature,
+        forwarding: u8,
+        trailing: &[u8],
+    ) -> Vec<u8> {
+        let mut encoded = Vec::new();
+        signature.encode(&mut encoded).unwrap();
         let mut payload = vec![27];
         string(name, &mut payload);
-        string(b"host key blob", &mut payload);
-        string(b"session identifier", &mut payload);
-        string(b"host signature", &mut payload);
+        string(host_blob, &mut payload);
+        string(session_id, &mut payload);
+        string(&encoded, &mut payload);
         payload.push(forwarding);
         payload.extend_from_slice(trailing);
         frame(&payload)
+    }
+
+    fn bound_host(frame: &[u8]) -> String {
+        match decode_request(frame) {
+            Some(AgentRequest::SessionBind { binding, .. }) => binding.host_key,
+            other => panic!("not a bind: {other:?}"),
+        }
+    }
+
+    /// OpenSSH's agent checks the server's signature over the session id
+    /// before trusting a bind's host key; a bind that fails names no server.
+    #[test]
+    fn a_bind_names_its_server_only_when_the_host_signature_verifies() {
+        let session = b"session identifier".as_slice();
+        let sign = |key: &PrivateKey, data: &[u8]| match key.algorithm() {
+            Algorithm::Rsa { .. } => signing::sign(key, data, 4).unwrap(),
+            _ => key.try_sign(data).unwrap(),
+        };
+        let ecdsa = |curve| PrivateKey::random(&mut OsRng, Algorithm::Ecdsa { curve }).unwrap();
+        // A host certificate's leading fields: its type, a nonce, the key's
+        // own fields. The rest (validity, CA, signature) is not read here.
+        let certificate = |host: &PrivateKey| {
+            let mut plain = host.public_key().to_bytes().unwrap();
+            let mut fields = plain.as_slice();
+            let name = Vec::<u8>::decode(&mut fields).unwrap();
+            let mut blob = Vec::new();
+            [name.as_slice(), b"-cert-v01@openssh.com"]
+                .concat()
+                .encode(&mut blob)
+                .unwrap();
+            b"nonce".as_slice().encode(&mut blob).unwrap();
+            blob.extend_from_slice(fields);
+            u64::MAX.encode(&mut blob).unwrap();
+            plain.clear();
+            blob
+        };
+        let rsa = PrivateKey::from(
+            RsaKeypair::random(&mut OsRng, crate::rsa_keys::MIN_RSA_KEY_BITS).unwrap(),
+        );
+        let hosts = [
+            PrivateKey::random(&mut OsRng, Algorithm::Ed25519).unwrap(),
+            rsa,
+            ecdsa(EcdsaCurve::NistP256),
+            ecdsa(EcdsaCurve::NistP384),
+            ecdsa(EcdsaCurve::NistP521),
+        ];
+        let plain = hosts
+            .iter()
+            .map(|host| (host.public_key().to_bytes().unwrap(), host));
+        let certified = hosts.iter().map(|host| (certificate(host), host));
+        for (blob, signer) in plain.chain(certified) {
+            let name = b"session-bind@openssh.com";
+            let good = bind_frame(name, &blob, session, &sign(signer, session), 0, b"");
+            assert_eq!(bound_host(&good), host_key_fingerprint(&blob));
+            let other_session = sign(signer, b"another session");
+            let forged = bind_frame(name, &blob, session, &other_session, 0, b"");
+            assert_eq!(bound_host(&forged), "");
+        }
     }
 
     fn bound(session_id: &[u8], host_key: &[u8]) -> SessionBinding {
@@ -682,7 +812,11 @@ mod tests {
 
     #[test]
     fn session_bind_is_read_for_its_forwarding_flag_and_bound_host() {
-        let binding = bound(b"session identifier", b"host key blob");
+        let host = PrivateKey::from(Ed25519Keypair::from_seed(&[7; 32]));
+        let binding = bound(
+            b"session identifier",
+            &host.public_key().to_bytes().unwrap(),
+        );
         assert_eq!(
             decode_request(&session_bind(b"session-bind@openssh.com", 0, b"")),
             Some(AgentRequest::SessionBind {

@@ -172,19 +172,37 @@ mod tests {
         );
     }
 
-    /// v1 signs only Ed25519 and RSA SHA-2, enforced by what compiles in: with
-    /// ssh-key's default features off, ECDSA has no signing implementation.
+    /// v1 signs only Ed25519 and RSA SHA-2. ECDSA compiles in to verify a
+    /// server's host key (protocol.rs), so the loader refuses an ECDSA key and
+    /// the signer has no path for one.
     #[test]
     fn algorithms_outside_v1_have_no_signing_path() {
-        let unsupported = PrivateKey::random(
+        use crate::keystore::{CandidateItem, KeyStore, SkipCode};
+        let key = PrivateKey::random(
             &mut OsRng,
             Algorithm::Ecdsa {
                 curve: ssh_key::EcdsaCurve::NistP256,
             },
-        );
-        assert!(
-            unsupported.is_err(),
-            "an algorithm v1 does not support must fail closed at key construction"
-        );
+        )
+        .unwrap();
+        for flags in [0, 2, 4] {
+            assert!(crate::signing::sign(&key, b"agent sign request", flags).is_none());
+        }
+        let mut store = KeyStore::new();
+        let mut load = store.begin_load(1, 4096).unwrap();
+        let item = CandidateItem {
+            item_id: "ecdsa".to_owned(),
+            name: "ecdsa".to_owned(),
+            private_key_pem: Zeroizing::new(
+                key.to_openssh(Default::default())
+                    .unwrap()
+                    .as_bytes()
+                    .to_vec(),
+            ),
+            public_key: key.public_key().to_openssh().unwrap(),
+            fingerprint: key.public_key().fingerprint(HashAlg::Sha256).to_string(),
+            requires_reprompt: false,
+        };
+        assert_eq!(load.add(item).unwrap(), Some(SkipCode::UnsupportedKeyType));
     }
 }
