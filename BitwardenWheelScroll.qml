@@ -3,6 +3,9 @@ import QtQuick
 // Wheel scrolling for the Flickable it sits in, at one faster rate shared by
 // every view (Qt's default step crawls in a small panel). Accepts the event
 // so the Flickable's own handling does not also run.
+//
+// Prefixed so it can't be shadowed: `import qs.Ui` beats this directory, and
+// Omarchy 4.6 added its own WheelScroll there (#187).
 WheelHandler {
   id: root
 
