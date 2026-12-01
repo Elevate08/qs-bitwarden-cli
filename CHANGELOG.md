@@ -113,6 +113,11 @@
 
 ### Security
 
+- **A shipped helper with no `bin/SHA256SUMS` is refused.** It was run
+  unchecked; only a missing line for it counted as a mismatch. The
+  new-device verification code is also kept out of `bw login`'s environment:
+  it only feeds the pipe. Reported by @Henriklmao in #185.
+
 - **The SSH notification can no longer approve a signature.** As first
   written for this release (never shipped), the notification for an unanswered
   signing request had an Allow once button. A notification daemon lets any

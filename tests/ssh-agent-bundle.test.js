@@ -310,6 +310,15 @@ inTemp(dir => {
   eq("so the shipped helper is refused", result.state, "checksum-mismatch")
 })
 
+// And one with no SHA256SUMS at all: shipped bytes are never run unchecked.
+inTemp(dir => {
+  const target = path.join(dir, "bin", HOST_DIR)
+  fs.mkdirSync(target, { recursive: true })
+  fs.copyFileSync(bundled, path.join(target, "qs-bitwarden-ssh-agent"))
+  fs.chmodSync(path.join(target, "qs-bitwarden-ssh-agent"), 0o755)
+  eq("a shipped helper with no checksum file is refused", inspect(dir).state, "checksum-mismatch")
+})
+
 // The settings diagnostics live in SshAgentSettings.qml; the supervision that
 // feeds them is still in Panel.qml. Both, or a check lands on whichever half
 // happens to hold its pattern today.
