@@ -226,8 +226,9 @@ programs running as you: such a program can already change the plugin's
 files, and can as well take the answer socket's place before the prompt
 connects, or draw a prompt of its own. The frontend honours
 `QSBW_PINENTRY_TEST_UI` (a program run in place of Quickshell, for the test
-suites) from the environment the shell was started with; a program that can
-set that can equally put its own `quickshell` on `PATH`.
+suites) only when `QSBW_PINENTRY_ALLOW_TEST_HOOKS=1` is set as well, which the
+plugin never does; a program that can set both can equally put its own
+`quickshell` on `PATH`.
 
 Before 1.12.0 the plugin ran `pinentry-qt` or `pinentry` from `PATH`, and on
 some systems `pinentry` picks `pinentry-gnome3`, which hands the prompt to
