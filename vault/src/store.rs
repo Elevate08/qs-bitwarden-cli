@@ -4,7 +4,7 @@
 //! (`strip_vault`) and asks for them one at a time.
 
 use serde_json::{Map, Value};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use zeroize::Zeroizing;
 
 /// Fields removed from every item before the panel sees it. Paths are
@@ -174,6 +174,11 @@ struct Staged {
 pub struct Store {
     session: Option<Zeroizing<String>>,
     secrets: HashMap<String, Zeroizing<String>>,
+    /// Names dropped by `forget_secret` since the last `forget`. A run that
+    /// was capturing one finishes after its answer was cancelled, so what it
+    /// captured is not kept. The panel never reuses a name while this helper
+    /// runs (it numbers them, and the helper exits with the panel).
+    forgotten: HashSet<String>,
     items: Vec<Held>,
     index: HashMap<String, usize>,
     /// A list read the panel has not accepted yet (`stage_vault`): at most
@@ -208,12 +213,18 @@ impl Store {
         self.secrets.get(name).map(|value| value.as_str())
     }
 
-    pub fn set_secret(&mut self, name: String, value: Zeroizing<String>) {
+    /// Whether it was kept: not under a name already forgotten.
+    pub fn set_secret(&mut self, name: String, value: Zeroizing<String>) -> bool {
+        if self.forgotten.contains(&name) {
+            return false;
+        }
         self.secrets.insert(name, value);
+        true
     }
 
     pub fn forget_secret(&mut self, name: &str) {
         self.secrets.remove(name);
+        self.forgotten.insert(name.to_owned());
     }
 
     /// Drops everything but the secrets named in `keep`: a lock, a logout
@@ -222,6 +233,8 @@ impl Store {
         self.generation = self.generation.wrapping_add(1);
         self.session = None;
         self.secrets.retain(|name, _| keep.contains(name));
+        // The generation now fences every run that started before this.
+        self.forgotten.clear();
         self.items.clear();
         self.index.clear();
         self.staged = None;

@@ -675,8 +675,7 @@ fn keep(
         // password with a non-zero code. The panel judges the code.
         Capture::Secret(name) => {
             if current && !text.is_empty() {
-                store.set_secret(name.clone(), text.clone());
-                held = true;
+                held = store.set_secret(name.clone(), text.clone());
             }
             Zeroizing::new(String::new())
         }
@@ -686,8 +685,7 @@ fn keep(
             if current && code == 0 {
                 let answer = assuan::decode(text.trim_end_matches('\n'));
                 if let Some(pin) = answer.filter(|pin| !pin.is_empty()) {
-                    store.set_secret(name.clone(), pin);
-                    held = true;
+                    held = store.set_secret(name.clone(), pin);
                 }
             }
             Zeroizing::new(String::new())
@@ -1173,6 +1171,23 @@ mod tests {
         assert!(shown.is_empty());
         assert!(!held);
         assert!(store.lock().unwrap().secret("pw").is_none());
+    }
+
+    #[test]
+    fn an_answer_that_lands_after_its_name_was_forgotten_is_not_kept() {
+        let store = shared();
+        let now = store.lock().unwrap().generation();
+        for name in ["pw1", "pw2"] {
+            let capture = if name == "pw1" {
+                Capture::Secret(name.to_owned())
+            } else {
+                Capture::Pinentry(name.to_owned())
+            };
+            store.lock().unwrap().forget_secret(name);
+            let (_, _, held, _, _) = keep(&store, now, &capture, 0, &text("late"));
+            assert!(!held, "{name}");
+            assert!(store.lock().unwrap().secret(name).is_none(), "{name}");
+        }
     }
 
     #[test]
