@@ -515,6 +515,14 @@
   operation), the notification answers for neither, and the card is the
   way to answer.
 
+- **The bar widget loads on Omarchy 4.6**
+  ([#187](https://github.com/Elevate08/qs-bitwarden-cli/issues/187)).
+  Omarchy 4.6 ships its own `WheelScroll` in `qs.Ui`, which took the place
+  of the plugin's component of the same name and stopped the widget from
+  loading. The plugin's component is now `BitwardenWheelScroll`, and
+  scrolling keeps the panel's own rate. Reported, with the cause and the fix,
+  by Henrik Bernhardt (@Henriklmao).
+
 ## [1.13.1] - 2026-11-18
 
 ### Added

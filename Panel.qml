@@ -2376,7 +2376,7 @@ Panel {
               policy: ScrollBar.AsNeeded
             }
 
-            WheelScroll { view: settingsFlick }
+            BitwardenWheelScroll { view: settingsFlick }
 
             // Recompute the pinned section as the view moves or resizes (the
             // resize a frame later, after layout).
@@ -3469,7 +3469,7 @@ Panel {
                 currentIndex: root.vault.selectedIndex
                 ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
 
-                WheelScroll { view: itemsListView }
+                BitwardenWheelScroll { view: itemsListView }
 
                 delegate: BorderSurface {
                   id: itemRow
