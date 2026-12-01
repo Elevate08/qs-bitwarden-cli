@@ -1133,7 +1133,8 @@ fn a_grant_covers_only_the_kind_of_signature_it_was_given_for() {
     );
     assert_eq!(login["operation"], "ssh-auth");
     assert_eq!(login["operationDetail"], "root");
-    assert_eq!(login["grantOffered"], true);
+    // No session bind named its server, so no grant is offered either.
+    assert_eq!(login["grantOffered"], false);
     let login_id = login["requestId"].as_u64().unwrap();
     agent.send(&format!(
         "{{\"v\":1,\"type\":\"deny\",\"requestId\":{login_id}}}"

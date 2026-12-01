@@ -113,6 +113,13 @@
 
 ### Security
 
+- **No SSH login grant when the server is not reported.** A login with no
+  session bind and not host-bound used to get a grant covering every other
+  unreported login by the same program, to any server. It now asks each time.
+  The comment in an exported `.pub` file is also cut to one line without
+  invisible characters, so a vault item cannot add lines to it. Reported by
+  @Henriklmao in #185.
+
 - **A shipped helper with no `bin/SHA256SUMS` is refused.** It was run
   unchecked; only a missing line for it counted as a mismatch. The
   new-device verification code is also kept out of `bw login`'s environment:

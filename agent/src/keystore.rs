@@ -181,8 +181,11 @@ impl CandidateLoad {
             return Ok(self.skip(item.item_id, SkipCode::Duplicate));
         }
 
-        // From the validated key, not the vault's copy.
-        let public_key_openssh = match key.public_key().to_openssh() {
+        // From the validated key, not the vault's copy. The panel writes this
+        // line to a `.pub` file, so the comment is cut to one visible line.
+        let mut public = key.public_key().clone();
+        public.set_comment(exported_comment(public.comment()));
+        let public_key_openssh = match public.to_openssh() {
             Ok(text) => text,
             Err(_) => return Ok(self.skip(item.item_id, SkipCode::MalformedPublicKey)),
         };
@@ -202,6 +205,19 @@ impl CandidateLoad {
         self.skipped.push(SkippedItem { item_id, code });
         Some(code)
     }
+}
+
+/// A key's comment as the exported `.pub` line carries it: the first line
+/// only, without invisible characters. It comes from the vault item, and a
+/// newline in it would add a line to the file the panel writes.
+fn exported_comment(comment: &str) -> String {
+    comment
+        .lines()
+        .next()
+        .unwrap_or_default()
+        .chars()
+        .filter(|c| !crate::protocol::is_invisible(*c))
+        .collect()
 }
 
 /// The only owner of live private keys.
@@ -320,5 +336,17 @@ impl KeyStore {
             self.public[identity.public_index].public_blob == permit.public_blob
         })?;
         signing::sign(&identity.key, message, flags)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn an_exported_comment_is_one_visible_line() {
+        assert_eq!(
+            super::exported_comment("me@host\r\nssh-ed25519 AAAA other\u{202e}"),
+            "me@host"
+        );
+        assert_eq!(super::exported_comment("a\u{200b}b"), "ab");
     }
 }
