@@ -473,6 +473,28 @@ fs.rmSync(scratch, { recursive: true, force: true })
 check("the release workflow requires code-owner review",
   /release\.yml/.test(owners) || /^\/\.github\/\s+@/m.test(owners),
   "the one workflow that can publish is not owned by anyone")
+// bin/ holds exactly SHA256SUMS and the six helpers: the bytes step's listing
+// check, run on a fixture tree.
+const bytesShell = stepShell(release, "The committed bytes are the ones the committed checksum names")
+const listingCheck = bytesShell.slice(bytesShell.indexOf("expected="), bytesShell.indexOf("# Recorded here"))
+const binTree = fs.mkdtempSync(path.join(os.tmpdir(), "qsbw-bin-"))
+for (const [label, change, ok] of [
+  ["the six helpers and SHA256SUMS", () => {}, true],
+  ["a seventh file inside a known architecture", bin => fs.writeFileSync(path.join(bin, "x86_64-linux/extra"), "x"), false],
+  ["a symlink beside the helpers", bin => fs.symlinkSync("qs-bitwarden-vault", path.join(bin, "aarch64-linux/link")), false],
+]) {
+  const bin = path.join(binTree, label.replace(/\W+/g, "-"), "bin")
+  for (const arch of ARCHES) {
+    fs.mkdirSync(path.join(bin, `${arch}-linux`), { recursive: true })
+    for (const helper of HELPERS) fs.writeFileSync(path.join(bin, `${arch}-linux`, helper), "x")
+  }
+  fs.writeFileSync(path.join(bin, "SHA256SUMS"), "sums\n")
+  change(bin)
+  const run = sh(listingCheck, path.dirname(bin))
+  check(`the release ${ok ? "accepts" : "refuses"} bin/ with ${label}`, (run.status === 0) === ok, run.stdout + run.stderr)
+}
+fs.rmSync(binTree, { recursive: true, force: true })
+
 check("the binary, its build script and the agent source stay owned",
   /^\/bin\/\s+@/m.test(owners) && /build-agent\.sh\s+@/m.test(owners) && /^\/agent\/\s+@/m.test(owners),
   "a change to the trust path could merge without review")

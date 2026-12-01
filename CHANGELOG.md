@@ -138,6 +138,14 @@
   the same parent-death signal as the helper's `bw` runs. Reported by
   @Henriklmao in #185.
 
+- **A release refuses a `bin/` with anything beyond its seven files.** The
+  release checked only for files outside the two architecture folders; it
+  now requires exactly `SHA256SUMS` and the six helpers, all regular files.
+  Its `cargo-deny` is a pinned, checksummed download instead of a build from
+  crates.io, and a new read-only workflow rebuilds the helpers on every push
+  to master and checks them against `bin/SHA256SUMS`. Reported by
+  @Henriklmao in #185.
+
 - **The SSH notification can no longer approve a signature.** As first
   written for this release (never shipped), the notification for an unanswered
   signing request had an Allow once button. A notification daemon lets any
