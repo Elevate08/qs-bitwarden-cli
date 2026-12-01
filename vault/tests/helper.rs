@@ -32,7 +32,8 @@ impl Helper {
         std::fs::create_dir_all(&dir).unwrap();
         // A stand-in wl-copy (and timeout) that records what it was given.
         let fake = dir.join("wl-copy");
-        std::fs::write(&fake, "#!/bin/sh\ncat > \"$(dirname \"$0\")/clipboard\"\necho \"$*\" > \"$(dirname \"$0\")/clipboard-args\"\n").unwrap();
+        // Args first: the tests read them once the clipboard matches.
+        std::fs::write(&fake, "#!/bin/sh\necho \"$*\" > \"$(dirname \"$0\")/clipboard-args\"\ncat > \"$(dirname \"$0\")/clipboard\"\n").unwrap();
         std::fs::write(dir.join("timeout"), "#!/bin/sh\nshift\nexec \"$@\"\n").unwrap();
         // A stand-in wtype that records its stdin, arguments and locale, and
         // exits with the code in `wtype-exit` (0 when there is none), a second
