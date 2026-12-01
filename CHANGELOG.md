@@ -120,6 +120,11 @@
   invisible characters, so a vault item cannot add lines to it. Reported by
   @Henriklmao in #185.
 
+- **A shipped helper with no `bin/SHA256SUMS` is refused.** It was run
+  unchecked; only a missing line for it counted as a mismatch. The
+  new-device verification code is also kept out of `bw login`'s environment:
+  it only feeds the pipe. Reported by @Henriklmao in #185.
+
 - **The keyring repair keeps a write it did not see.** gnome-keyring takes no
   lock, so a secret it stored while `repair-keyring.sh` ran was overwritten
   by the repaired copy. The repair now stops, changing nothing, if the file

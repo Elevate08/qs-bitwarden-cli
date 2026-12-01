@@ -330,8 +330,9 @@ check("the device code is piped to bw's stdin, read from the environment",
   Model.deviceCodeEnvVar() === "QSBW_DEVICE_CODE"
     && deviceFlat.includes('printf \'%s\\n\' "$' + Model.deviceCodeEnvVar() + '" |'),
   deviceFlat)
-check("the device code reaches no argv at all, not even bw's",
-  !deviceFlat.includes("--code") && !/--\w+ \d{6}/.test(deviceFlat), deviceFlat)
+check("the device code reaches no argv at all, and not bw's environment",
+  !deviceFlat.includes("--code") && !/--\w+ \d{6}/.test(deviceFlat)
+    && deviceFlat.includes("| env -u " + Model.deviceCodeEnvVar() + " timeout "), deviceFlat)
 check("the master password still travels by FIFO on this path too",
   deviceFlat.includes('--passwordfile "$__auth_fifo"')
     && !deviceFlat.includes("--passwordenv"), deviceFlat)
