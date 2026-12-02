@@ -727,3 +727,51 @@ fn runs_do_not_outlive_a_crashed_helper() {
         std::thread::sleep(Duration::from_millis(50));
     }
 }
+
+#[test]
+fn the_audit_and_breach_check_answer_with_ids_and_never_a_password() {
+    let mut helper = Helper::start();
+    let read = json!({
+        "items": [
+            { "id": "a", "type": 1, "name": "Bank", "login": { "username": "me", "password": "hunter2",
+                         "uris": [{ "uri": "http://bank.test" }] } },
+            { "id": "b", "type": 1, "name": "Mail", "login": { "password": "hunter2" } },
+            { "id": "c", "type": 3, "name": "Visa", "card": { "expMonth": "1", "expYear": "2001", "code": "123" } }
+        ],
+        "sshKeys": []
+    });
+    let script = format!("cat <<'EOF'\n{read}\nEOF");
+    assert_eq!(
+        helper.exec(1, &script, json!({ "capture": "vault" }))["code"],
+        0
+    );
+
+    let report = helper.query(2, json!({ "type": "audit" }));
+    let text = report.to_string();
+    assert!(
+        !text.contains("hunter2") && !text.contains("F3BBB"),
+        "{text}"
+    );
+    let items = report["value"]["items"].as_array().unwrap();
+    assert_eq!(
+        items[0]["issues"],
+        json!(["reused", "weak", "no2fa", "insecure"])
+    );
+    assert_eq!(items[1]["reuseGroup"], items[0]["reuseGroup"]);
+    assert_eq!(items[2]["issues"], json!(["expired"]));
+
+    // SHA-1("hunter2") = F3BBBD66A63D4BF1747940578EC3D0103530E21D
+    let prefixes = helper.query(3, json!({ "type": "breachPrefixes" }));
+    assert_eq!(prefixes["value"], json!(["F3BBB"]));
+    let ranges = json!({ "F3BBB": "D66A63D4BF1747940578EC3D0103530E21D:17043\r\n" });
+    let found = helper.query(4, json!({ "type": "breachMatch", "ranges": ranges }));
+    assert_eq!(
+        found["value"]["breached"],
+        json!([{ "id": "a", "count": 17043 }, { "id": "b", "count": 17043 }])
+    );
+
+    // A lock drops what the audit reads.
+    helper.send(json!({ "type": "forget", "v": 1 }));
+    let empty = helper.query(5, json!({ "type": "audit" }));
+    assert_eq!(empty["value"]["items"], json!([]));
+}
