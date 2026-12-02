@@ -32,7 +32,8 @@ const names = ["itemNeedsReprompt", "repromptSatisfied", "withReprompt", "submit
   "leaveProvisionalDetail", "settleOwedListRead", "listSnapshotOutdated",
   "reconcileOpenDetail", "onListFinished", "itemChangeRunning",
   "recheckArmedAutoType", "autoTypeArmed", "disarmAutoType", "recheckTotpFollowup",
-  "closeAccounts", "closeSettings", "reopenFailedSave"]
+  "closeAccounts", "closeSettings", "reopenFailedSave",
+  "keepSelection", "syncDetailFavorite", "getSelectedItem"]
 
 // `items`: the list (rows from Model.parseItems). `fallback`: no helper.
 function makeVault(items, fallback) {
@@ -62,6 +63,7 @@ function makeVault(items, fallback) {
     editItemProc: { running: false, command: [] }, createItemProc: { running: false, command: [] },
     queries: [], answers: [], copied: [], edits: [], flashes: [], formResets: 0, verify: null,
     closeFilterGroup() {}, learnFromPick() {},
+    previewing: false, markCopied() {}, reselectId: "",
     resetAutoLockTimer() {}, flashNotification(text) { v.flashes.push(text) },
     startTotpFetch(id) { v.queries.push({ kind: "bw get totp", args: { id } }) },
     noteSensitiveCopy() {},

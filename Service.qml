@@ -295,6 +295,88 @@ Item {
   // Selected item detail
   property var detailItem: null
   property string detailPassword: ""
+
+  // Side by side, the highlighted row is previewed beside the list: while
+  // `previewing`, `detailItem` is its public view (never a secret) and the
+  // screen stays "main", so the list keeps its keys. A preview is not an open
+  // item: it grants no re-prompt and teaches no suggestion. The first action
+  // that needs one opens it (engagePreview()).
+  property bool previewPane: false
+  property bool previewing: false
+  readonly property var previewRow: previewPane && opened && status === "unlocked" && currentScreen === "main"
+    ? getSelectedItem() : null
+  onPreviewRowChanged: Qt.callLater(refreshPreview)
+
+  function refreshPreview() {
+    var allowed = previewPane && opened && status === "unlocked" && currentScreen === "main"
+    var row = allowed ? getSelectedItem() : null
+    if (!row) {
+      if (previewing) clearPreview()
+      return
+    }
+    // A `bw get item` still running was for an item open before.
+    invalidateEpochOperation("detail")
+    delete queuedReads["detail"]
+    // An SSH key is a public record, and publicItemDetail() has no key.
+    var source = row.rawObject && !row.secretsHeld ? Model.itemDetailFromObject(row.rawObject) : row
+    var shown = row.typeCode === 5 ? source : Model.publicItemDetail(source)
+    var changed = !previewing || !detailItem || String(detailItem.id) !== String(row.id)
+    previewing = true
+    revealedFields = ({})
+    showDeleteConfirm = false
+    detailPassword = ""
+    if (changed) liveTotp = ""
+    detailItem = shown
+    // Settled first, as browsing is: no code per row an arrow passes. A
+    // re-prompt item's waits for its eye or its copy.
+    if (shown.hasTotp && !itemNeedsReprompt(row)) previewTotpTimer.restart()
+    else previewTotpTimer.stop()
+  }
+
+  function clearPreview() {
+    previewing = false
+    previewTotpTimer.stop()
+    revealedFields = ({})
+    detailItem = null
+    liveTotp = ""
+  }
+
+  // Opens the previewed item as `e` would, without learning from it.
+  function engagePreview() {
+    if (!previewing || !detailItem) return
+    var row = Model.findItemById(items, String(detailItem.id))
+    if (row) openDetail(row, true)
+  }
+
+  Timer {
+    id: previewTotpTimer
+    interval: 120
+    onTriggered: {
+      if (root.previewing && root.detailItem && root.detailItem.hasTotp
+          && !root.itemNeedsReprompt(root.detailItem)) root.fetchTotp(root.detailItem.id)
+    }
+  }
+
+  // Which field of the shown item was just copied ("<id>/<field>"), for the
+  // mark beside it. Set only once the copy is under way, so a cancelled
+  // re-prompt or a refused read marks nothing.
+  property string copiedKey: ""
+
+  function markCopied(itemId, field) {
+    if (!itemId || !field) return
+    copiedKey = String(itemId) + "/" + field
+    copiedTimer.restart()
+  }
+
+  function isCopied(field) {
+    return !!detailItem && copiedKey === String(detailItem.id) + "/" + field
+  }
+
+  Timer {
+    id: copiedTimer
+    interval: 1500
+    onTriggered: root.copiedKey = ""
+  }
   // Revealed sensitive fields of the open item: field key (as the helper names
   // them: "password", "notes", "cardNumber", "cardCode", "ssn",
   // "passportNumber", "licenseNumber", "customField:<index>", plus "totp",
@@ -412,6 +494,7 @@ Item {
           if (ok) {
             root.resetAutoLockTimer()
             root.noteSensitiveCopy(label)
+            root.markCopied(id, key)
             root.flashNotification(label + " copied!")
           } else {
             root.errorMessage = "Could not read this value"
@@ -419,8 +502,17 @@ Item {
         })
       return
     }
-    var value = Model.detailSecretValue(detailItem, key)
-    if (value) copyToClipboard(value, label)
+    // A preview holds no value; without the helper the row's own item does.
+    var source = detailItem
+    if (previewing) {
+      var row = Model.findItemById(items, id)
+      source = row && row.rawObject ? Model.itemDetailFromObject(row.rawObject) : null
+    }
+    var value = Model.detailSecretValue(source, key)
+    if (value) {
+      copyToClipboard(value, label)
+      markCopied(id, key)
+    }
   }
 
   // -------------------------------------------------------------------------
@@ -466,7 +558,7 @@ Item {
     var id = String(item.id || "")
     if (id === "") return false
     if (id === repromptActionId) return true
-    return id === repromptVerifiedId && detailItem !== null && String(detailItem.id) === id
+    return id === repromptVerifiedId && !previewing && detailItem !== null && String(detailItem.id) === id
   }
 
   // Whether what is running now was let through by a confirmed re-prompt for
@@ -478,7 +570,7 @@ Item {
     var id = String(itemId || "")
     if (id === "") return false
     if (id === repromptActionId) return true
-    return id === repromptVerifiedId && detailItem !== null && String(detailItem.id) === id
+    return id === repromptVerifiedId && !previewing && detailItem !== null && String(detailItem.id) === id
   }
 
   function withReprompt(item, callback) {
@@ -531,7 +623,7 @@ Item {
       root.repromptCallback = null
       root.repromptPending = false
       root.repromptError = ""
-      if (root.detailItem && String(root.detailItem.id) === id) root.repromptVerifiedId = id
+      if (!root.previewing && root.detailItem && String(root.detailItem.id) === id) root.repromptVerifiedId = id
       root.repromptActionId = id
       try {
         if (callback) callback()
@@ -7203,6 +7295,9 @@ Item {
     selectedCategory = "all"
     selectedIndex = 0
     detailItem = null
+    previewing = false
+    copiedKey = ""
+    reselectId = ""
     revealedFields = ({})
     attachmentSaved = ({})
     // A refused save's form holds what was typed (a password included) and
@@ -7854,6 +7949,7 @@ Item {
   // keep the keyboard. Re-home focus on every screen change.
   onCurrentScreenChanged: {
     if (currentScreen === "setup" && autoTypeEnabled) inspectAutoTypeKeybind()
+    if (previewing && currentScreen !== "main") clearPreview()
     // Only while its screen is up: `bw serve` answers anything that reaches
     // its socket (the account email even when locked, and /unlock), so it
     // does not idle for the whole session.
@@ -8102,6 +8198,7 @@ Item {
     // Another item's confirmation does not carry over.
     if (String(item.id) !== repromptVerifiedId) clearRepromptGrant()
     if (!browsing) learnFromPick(item)
+    previewing = false
     isLoading = true
     errorMessage = ""
     revealedFields = ({})
@@ -8430,7 +8527,7 @@ Item {
     // may cover it): an answer arriving after it was left is not kept.
     var screen = currentScreen === "sshApproval" ? screenBeforeSshApproval : currentScreen
     if (detailItem && detailItem.id === itemId && totpWanted(detailItem)
-        && (screen === "detail" || screen === "history" || screen === "edit")) liveTotp = c
+        && (previewing || screen === "detail" || screen === "history" || screen === "edit")) liveTotp = c
     if (totpFollowupActive && totpFollowupItem && totpFollowupItem.id === itemId) {
       totpFollowupCode = c
     }
@@ -8907,6 +9004,55 @@ Item {
     currentScreen = "main"
   }
 
+  // The star, `*` and the palette. Saved like an edit, with no form: the
+  // vault's own item is fetched and written back by the command, so no secret
+  // of it comes here. A re-prompt item asks first, as for any edit.
+  function toggleFavorite(item) {
+    closeFilterGroup()
+    if (status !== "unlocked" || !item || !item.id || item.typeCode === 5) return
+    var id = String(item.id)
+    withReprompt(item, function() { root.toggleFavoriteNow(id) })
+  }
+
+  function toggleFavoriteNow(id) {
+    var row = Model.findItemById(items, id)
+    if (!row || row.typeCode === 5) return
+    if (row.pending || Model.isPendingItemId(id)) {
+      errorMessage = "Still saving this item -- one moment"
+      return
+    }
+    if (pendingSave || vaultProcBusy(editItemProc) || vaultProcBusy(createItemProc)) {
+      errorMessage = "Still saving -- one moment"
+      return
+    }
+    var value = !row.favorite
+    errorMessage = ""
+    beginVaultRead("itemSave")
+    pendingSave = { id: id, isCreate: false, name: row.name, previous: row, form: null, favorite: value }
+    itemPayloadJson = ""
+    editItemProc.command = Model.favoriteItemCommand(id, row.typeCode, value)
+    editItemProc.running = true
+
+    keepSelection()
+    items = Model.replaceItemById(items, id, Model.favoriteRow(row, value))
+    itemsLoadedAt = Date.now()
+    syncDetailFavorite(id, value)
+    refreshDerivedFromItems()
+  }
+
+  // The list sorts favourites first: the cursor stays on its item, not its row.
+  property string reselectId: ""
+
+  function keepSelection() {
+    var selected = getSelectedItem()
+    reselectId = selected ? String(selected.id) : ""
+  }
+
+  function syncDetailFavorite(id, value) {
+    if (!detailItem || String(detailItem.id) !== String(id)) return
+    detailItem = Model.favoriteRow(detailItem, value, true)
+  }
+
   function onSaveItemFinished(exitCode, stdoutText, stderrText) {
     isLoading = false
     // Holds the password in clear; dropped once its process exits.
@@ -8921,10 +9067,14 @@ Item {
       // Refused: restore the previous row (or remove a created one) and keep
       // the form for reopening.
       if (save) {
+        if (save.favorite !== undefined) {
+          keepSelection()
+          syncDetailFavorite(save.id, !save.favorite)
+        }
         items = Model.replaceItemById(items, save.id, save.previous)
         itemsLoadedAt = Date.now()
         refreshDerivedFromItems()
-        failedSave = { name: save.name, form: save.form }
+        if (save.form) failedSave = { name: save.name, form: save.form }
         // A detail open on the row just removed has no item (the draft stays).
         if (save.isCreate) leaveProvisionalDetail(save.id)
         errorMessage = "Could not save " + save.name + ". " + (stderrText || "")
@@ -8935,7 +9085,12 @@ Item {
       return
     }
 
-    flashNotification(save && save.isCreate ? "Item created successfully!" : "Item updated successfully!")
+    if (save && save.favorite !== undefined) {
+      flashNotification(save.favorite ? "Added to favorites" : "Removed from favorites")
+      keepSelection()
+    } else {
+      flashNotification(save && save.isCreate ? "Item created successfully!" : "Item updated successfully!")
+    }
 
     // Update the list from the saved item the command printed. If it was not
     // sanitized (marker) or not recognised (null), reload the full list.
@@ -9183,6 +9338,16 @@ Item {
       filteredItems = baseList
     }
 
+    if (reselectId) {
+      for (var r = 0; r < filteredItems.length; r++) {
+        if (String(filteredItems[r].id) === reselectId) {
+          selectedIndex = r
+          break
+        }
+      }
+      reselectId = ""
+    }
+
     if (selectedIndex >= filteredItems.length) {
       selectedIndex = Math.max(0, filteredItems.length - 1)
     }
@@ -9253,6 +9418,7 @@ Item {
       case "m": if (item && item.hasTotp) copyTotpCode(item); return true
       case "w": if (item && item.uris && item.uris.length > 0) openUrl(item.uris[0]); return true
       case "e": if (item) openDetail(item); return true
+      case "*": if (item) toggleFavorite(item); return true
       case "n": startAddNewItem(); return true
       case "l": lockVault(); return true
       case "r": syncVault(); return true
@@ -9312,8 +9478,9 @@ Item {
   // Detached, so the copy (and its timed clear) outlives a shell restart; see
   // "Clipboard" in BitwardenModel.js. The value travels in the environment,
   // never argv.
-  // `notice` replaces the "<label> copied!" notification.
-  function copyToClipboard(text, label, notice) {
+  // `notice` replaces the "<label> copied!" notification. `field` marks that
+  // field of the shown item as copied.
+  function copyToClipboard(text, label, notice, field) {
     if (!text) return
     resetAutoLockTimer()
     var env = {}
@@ -9324,6 +9491,7 @@ Item {
     })
     env = null
     noteSensitiveCopy(label)
+    if (field && detailItem) markCopied(detailItem.id, field)
     flashNotification(notice || (label + " copied!"))
   }
 
@@ -9447,6 +9615,7 @@ Item {
     var password = String(text || "")
     if (exitCode === 0 && requested && password) {
       copyToClipboard(password, "Password", notice)
+      markCopied(requested, "password")
       return
     }
     errorMessage = "Could not read this password"
@@ -9830,6 +9999,7 @@ Item {
           if (ok) {
             root.resetAutoLockTimer()
             root.noteSensitiveCopy("Password")
+            root.markCopied(item.id, "password")
             root.flashNotification(copied)
           } else {
             root.errorMessage = "Could not read this password"
@@ -9840,6 +10010,7 @@ Item {
     var pass = (detailItem && detailItem.id === item.id && detailPassword) ? detailPassword : (item.password || "")
     if (pass) {
       copyToClipboard(pass, "Password", copied)
+      markCopied(item.id, "password")
       return
     }
     if (session) {
@@ -9886,6 +10057,20 @@ Item {
       return
     }
     fetchTotp(item.id, true)
+  }
+
+  // Shift+Enter: a login's first website and its password in one step -- armed
+  // for auto-type when that is on, else copied. One re-prompt covers both, so
+  // a cancelled one opens nothing. False when the item is not such a login.
+  function openAndArm(item) {
+    closeFilterGroup()
+    if (status !== "unlocked" || !Model.canOpenAndArm(item)) return false
+    withReprompt(item, function() {
+      root.openUrl(item.uris[0])
+      if (root.autoTypeEnabled) root.copyPasswordAndArm(item)
+      else root.smartCopy(item)
+    })
+    return true
   }
 
   function openUrl(url) {
@@ -10291,13 +10476,13 @@ Item {
   Timer {
     id: totpCountdownTimer
     interval: 1000
-    running: root.opened && (root.currentScreen === "detail" || root.totpFollowupActive)
+    running: root.opened && (root.currentScreen === "detail" || root.previewing || root.totpFollowupActive)
     repeat: true
     onTriggered: {
       var sec = 30 - (Math.floor(Date.now() / 1000) % 30)
       root.totpSecRemaining = sec
       if (sec === 30) {
-        if (root.currentScreen === "detail" && root.detailItem && root.detailItem.hasTotp
+        if ((root.currentScreen === "detail" || root.previewing) && root.detailItem && root.detailItem.hasTotp
             && root.totpWanted(root.detailItem)) {
           root.fetchTotp(root.detailItem.id)
         } else if (root.totpFollowupActive && root.totpFollowupItem) {

@@ -191,6 +191,8 @@ Panel {
 
   // Revealing asks; hiding never does.
   function toggleProtectedReveal(key) {
+    // A previewed item is opened before anything of it is shown.
+    root.vault.engagePreview()
     if (root.vault.isFieldRevealed(key)) root.vault.toggleFieldReveal(key)
     else root.protect(root.vault.detailItem, function() { root.vault.toggleFieldReveal(key) })
   }
@@ -214,6 +216,7 @@ Panel {
   }
 
   function editDetailItem() {
+    root.vault.engagePreview()
     var item = root.vault.detailItem
     if (item) root.protect(item, function() { root.vault.startEditItem(item) })
   }
@@ -242,6 +245,8 @@ Panel {
       } else if (root.vault.detailItem && root.vault.detailItem.username) {
         root.vault.copyToClipboard(root.vault.detailItem.username, "Username")
       }
+    } else if (lower === "*") {
+      root.vault.toggleFavorite(root.vault.detailItem)
     } else if (lower === "m") {
       root.vault.copyDetailTotp()
     } else if (lower === "e") {
@@ -296,6 +301,8 @@ Panel {
         case "copyTotp": if (item.hasTotp) root.vault.copyTotpCode(item); return
         case "openWebsite": if (item.uris && item.uris.length > 0) root.vault.openUrl(item.uris[0]); return
         case "openDetail": root.vault.openDetail(item); return
+        case "openAndArm": root.vault.openAndArm(item); return
+        case "toggleFavorite": root.vault.toggleFavorite(item); return
       }
       return
     }
@@ -310,6 +317,9 @@ Panel {
     }
     switch (action.id) {
       case "openWebsite": if (item.uris && item.uris.length > 0) root.vault.openUrl(item.uris[0]); return
+      case "openAndArm": root.vault.openAndArm(item); return
+      case "copyPublicKey": root.vault.copyToClipboard(item.publicKey, "Public key", "", "publicKey"); return
+      case "copyFingerprint": root.vault.copyToClipboard(item.fingerprint, "Fingerprint", "", "fingerprint"); return
       case "copyCardholder": root.vault.copyToClipboard(root.vault.detailCard ? root.vault.detailCard.cardholderName : "", "Cardholder name"); return
       case "copyCardBrand": root.vault.copyToClipboard(root.vault.detailCard ? root.vault.detailCard.brand : "", "Brand"); return
       case "copyCardExpiry": root.vault.copyToClipboard(root.vault.detailCardExpiry, "Expiry"); return
@@ -351,6 +361,12 @@ Panel {
     } else {
       root.vault.handleSmartEnter(item)
     }
+  }
+
+  // Shift+Enter: open the website and arm (or copy) the password; anything
+  // that is not such a login does what Enter does.
+  function openAndArmOrEnter(item) {
+    if (item && !root.vault.openAndArm(item) && root.vault.currentScreen === "main") root.smartEnter(item)
   }
 
   // Ctrl+C (Control alone) with auto-type on: copy and arm the login Enter
@@ -840,6 +856,15 @@ Panel {
   readonly property int splitListWidth: Math.round((vaultSplit.width - root.splitGutter) * 0.5)
   readonly property int splitDetailWidth: vaultSplit.width - root.splitGutter - root.splitListWidth
 
+  // The view on screen says whether it draws a pane to preview into.
+  Binding {
+    target: root.vault
+    property: "previewPane"
+    value: root.splitView
+    when: root.opened
+    restoreMode: Binding.RestoreNone
+  }
+
   // -------------------------------------------------------------------------
   // Popup window
   // -------------------------------------------------------------------------
@@ -928,6 +953,17 @@ Panel {
         // Ctrl+K: the action palette for the highlighted row or open item.
         if ((event.modifiers & ~Qt.KeypadModifier) === Qt.ControlModifier && event.key === Qt.Key_K) {
           root.openActionPalette()
+          event.accepted = true
+          return
+        }
+
+        // Shift+Enter, ahead of the catcher's plain Enter.
+        if ((event.key === Qt.Key_Return || event.key === Qt.Key_Enter)
+            && (event.modifiers & ~Qt.KeypadModifier) === Qt.ShiftModifier
+            && !keyCatcher.blocked && root.vault.openFilterGroup === ""
+            && (root.vault.currentScreen === "main" || root.vault.currentScreen === "detail")) {
+          root.openAndArmOrEnter(root.vault.currentScreen === "main"
+            ? root.vault.getSelectedItem() : root.vault.detailItem)
           event.accepted = true
           return
         }
@@ -3376,7 +3412,14 @@ Panel {
                 keyCatcher.forceActiveFocus()
                 root.vault.moveCursor(1)
               }
-              Keys.onReturnPressed: root.smartEnter(root.vault.getSelectedItem())
+              Keys.onReturnPressed: function(event) {
+                if (event.modifiers & Qt.ShiftModifier) root.openAndArmOrEnter(root.vault.getSelectedItem())
+                else root.smartEnter(root.vault.getSelectedItem())
+              }
+              Keys.onEnterPressed: function(event) {
+                if (event.modifiers & Qt.ShiftModifier) root.openAndArmOrEnter(root.vault.getSelectedItem())
+                else event.accepted = false
+              }
               // Only while the list is showing: Qt keeps focus on hidden
               // items, so Escape from the item form would close the panel.
               Keys.onEscapePressed: function(event) {
@@ -3769,6 +3812,7 @@ Panel {
           Column {
             id: vaultDetailColumn
             visible: root.vault.activeScreen === "detail"
+              || (root.splitView && root.vault.activeScreen === "main" && root.vault.previewing)
             width: root.splitView ? root.splitDetailWidth : parent.width
             // Level with the list beside it.
             height: root.splitView ? vaultListColumn.height : implicitHeight
@@ -3782,6 +3826,8 @@ Panel {
               spacing: Style.space(8)
 
               PanelButton {
+                // A preview has nothing to close.
+                visible: !root.vault.previewing
                 // Short, like the Sends screen's. Beside the list it closes the
                 // pane, and is icon-only like the others: the pane is too
                 // narrow for their labels on one line.
@@ -3814,7 +3860,10 @@ Panel {
                 iconText: "󰋚"
                 tooltipText: root.splitView ? "Password history (" + root.vault.detailHistoryCount + ") (h)" : ""
                 fontSize: Style.font.bodySmall
-                onClicked: root.vault.openHistory()
+                onClicked: {
+                  root.vault.engagePreview()
+                  root.vault.openHistory()
+                }
               }
 
               PanelButton {
@@ -3833,7 +3882,10 @@ Panel {
                 tooltipText: root.splitView ? "Delete (x)" : ""
                 accent: Color.urgent
                 fontSize: Style.font.bodySmall
-                onClicked: root.vault.showDeleteConfirm = true
+                onClicked: {
+                  root.vault.engagePreview()
+                  root.vault.showDeleteConfirm = true
+                }
               }
             }
 
@@ -3893,6 +3945,11 @@ Panel {
                 : Math.min(Style.space(380), detailContentColumn.implicitHeight)
               contentHeight: detailContentColumn.implicitHeight
 
+              // Another item previewed starts at its top.
+              readonly property string previewedId: root.vault.previewing && root.vault.detailItem
+                ? String(root.vault.detailItem.id) : ""
+              onPreviewedIdChanged: contentY = 0
+
               Column {
                 id: detailContentColumn
                 width: detailFlickable.width - root.scrollGutter
@@ -3934,11 +3991,21 @@ Panel {
                       }
 
                       Text {
+                        readonly property bool starred: Boolean(root.vault.detailItem && root.vault.detailItem.favorite)
                         textFormat: Text.PlainText
-                        visible: Boolean(root.vault.detailItem && root.vault.detailItem.favorite)
-                        text: "★"
-                        color: Color.accent
+                        // An SSH key is read-only: its star only reports.
+                        visible: Boolean(root.vault.detailItem && (starred || root.vault.detailItem.typeCode !== 5))
+                        text: starred ? "★" : "☆"
+                        color: starred ? Color.accent : root.dim
                         font.pixelSize: Style.font.body
+
+                        MouseArea {
+                          anchors.fill: parent
+                          anchors.margins: -Style.space(4)
+                          enabled: Boolean(root.vault.detailItem && root.vault.detailItem.typeCode !== 5)
+                          cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
+                          onClicked: root.vault.toggleFavorite(root.vault.detailItem)
+                        }
                       }
 
                       PanelText {
@@ -3983,22 +4050,78 @@ Panel {
                   ValueBox {
                     width: parent.width
                     implicitHeight: Math.max(Style.space(54), sshPublicKeyText.implicitHeight + Style.space(20))
-                    PanelText {
-                      id: sshPublicKeyText
+                    CopyArea {
+                      foreground: root.fg
+                      copied: root.vault.isCopied("publicKey")
+                      onClicked: root.vault.copyToClipboard(root.vault.detailItem ? root.vault.detailItem.publicKey : "", "Public key", "", "publicKey")
+                    }
+                    Row {
                       anchors.fill: parent
-                      anchors.margins: Style.space(10)
-                      text: root.vault.detailItem ? (root.vault.detailItem.publicKey || "No public key") : ""
-                      color: root.fg
-                      font.pixelSize: Style.font.caption
-                      wrapMode: Text.WrapAnywhere
+                      anchors.margins: Style.space(8)
+                      spacing: Style.space(6)
+
+                      PanelText {
+                        id: sshPublicKeyText
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: parent.width - publicKeyActions.width - Style.space(6)
+                        text: root.vault.detailItem ? (root.vault.detailItem.publicKey || "No public key") : ""
+                        color: root.fg
+                        font.pixelSize: Style.font.caption
+                        wrapMode: Text.WrapAnywhere
+                      }
+
+                      Row {
+                        id: publicKeyActions
+                        anchors.verticalCenter: parent.verticalCenter
+                        spacing: Style.space(4)
+                        CopiedBadge { visible: root.vault.isCopied("publicKey"); font.family: root.fontFamily }
+                        PanelActionButton {
+                          iconText: "󰈙"
+                          tooltipText: "Copy public key"
+                          fontFamily: root.fontFamily
+                          onClicked: root.vault.copyToClipboard(root.vault.detailItem ? root.vault.detailItem.publicKey : "", "Public key", "", "publicKey")
+                        }
+                      }
                     }
                   }
-                  PanelText {
+                  ValueBox {
                     visible: Boolean(root.vault.detailItem && root.vault.detailItem.fingerprint)
-                    text: "Fingerprint: " + (root.vault.detailItem ? root.vault.detailItem.fingerprint : "")
-                    color: root.dim
-                    font.pixelSize: Style.font.caption
-                    wrapMode: Text.WrapAnywhere
+                    width: parent.width
+                    implicitHeight: Math.max(Style.space(34), fingerprintText.implicitHeight + Style.space(16))
+                    CopyArea {
+                      foreground: root.fg
+                      copied: root.vault.isCopied("fingerprint")
+                      onClicked: root.vault.copyToClipboard(root.vault.detailItem ? root.vault.detailItem.fingerprint : "", "Fingerprint", "", "fingerprint")
+                    }
+                    Row {
+                      anchors.fill: parent
+                      anchors.leftMargin: Style.space(8)
+                      anchors.rightMargin: Style.space(8)
+                      spacing: Style.space(6)
+
+                      PanelText {
+                        id: fingerprintText
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: parent.width - fingerprintActions.width - Style.space(6)
+                        text: "Fingerprint: " + (root.vault.detailItem ? root.vault.detailItem.fingerprint : "")
+                        color: root.dim
+                        font.pixelSize: Style.font.caption
+                        wrapMode: Text.WrapAnywhere
+                      }
+
+                      Row {
+                        id: fingerprintActions
+                        anchors.verticalCenter: parent.verticalCenter
+                        spacing: Style.space(4)
+                        CopiedBadge { visible: root.vault.isCopied("fingerprint"); font.family: root.fontFamily }
+                        PanelActionButton {
+                          iconText: "󰈙"
+                          tooltipText: "Copy fingerprint"
+                          fontFamily: root.fontFamily
+                          onClicked: root.vault.copyToClipboard(root.vault.detailItem ? root.vault.detailItem.fingerprint : "", "Fingerprint", "", "fingerprint")
+                        }
+                      }
+                    }
                   }
                   SshConfigSnippets {
                     panel: root
@@ -4014,7 +4137,8 @@ Panel {
                   shortcutHint: "u"
                   copyIcon: ""
                   value: root.vault.detailItem ? root.vault.detailItem.username : ""
-                  onCopyRequested: root.vault.copyToClipboard(root.vault.detailItem ? root.vault.detailItem.username : "", "Username")
+                  onCopyRequested: root.vault.copyToClipboard(root.vault.detailItem ? root.vault.detailItem.username : "", "Username", "", "username")
+                  copied: root.vault.isCopied("username")
                 }
 
                 // FIELD: Password
@@ -4028,6 +4152,12 @@ Panel {
                   ValueBox {
                     width: parent.width
                     implicitHeight: Style.space(34)
+
+                    CopyArea {
+                      foreground: root.fg
+                      copied: root.vault.isCopied("password")
+                      onClicked: root.copyDetailSecret("password", "Password")
+                    }
 
                     Row {
                       anchors.fill: parent
@@ -4048,6 +4178,8 @@ Panel {
                         id: passActions
                         anchors.verticalCenter: parent.verticalCenter
                         spacing: Style.space(4)
+
+                        CopiedBadge { visible: root.vault.isCopied("password"); font.family: root.fontFamily }
 
                         PanelActionButton {
                           iconText: root.vault.isFieldRevealed("password") ? "󰈉" : "󰈈"
@@ -4155,8 +4287,19 @@ Panel {
                   Repeater {
                     model: root.vault.detailItem ? root.vault.detailItem.uris : []
                     delegate: ValueBox {
+                      id: uriRow
+                      required property var modelData
+                      required property int index
+                      readonly property string copyKey: "uri:" + index
+
                       width: detailContentColumn.width
                       implicitHeight: Style.space(34)
+
+                      CopyArea {
+                        foreground: root.fg
+                        copied: root.vault.isCopied(uriRow.copyKey)
+                        onClicked: root.vault.copyToClipboard(uriRow.modelData, "URL", "", uriRow.copyKey)
+                      }
 
                       Row {
                         anchors.fill: parent
@@ -4165,20 +4308,33 @@ Panel {
 
                         PanelText {
                           anchors.verticalCenter: parent.verticalCenter
-                          text: modelData
+                          text: uriRow.modelData
                           color: root.fg
                           font.pixelSize: Style.font.bodySmall
                           elide: Text.ElideRight
-                          width: parent.width - openUriBtn.width - Style.space(10)
+                          width: parent.width - uriActions.width - Style.space(10)
                         }
 
-                        PanelActionButton {
-                          id: openUriBtn
+                        Row {
+                          id: uriActions
                           anchors.verticalCenter: parent.verticalCenter
-                          iconText: "󰖟"
-                          tooltipText: "Open in browser (w)"
-                          fontFamily: root.fontFamily
-                          onClicked: root.vault.openUrl(modelData)
+                          spacing: Style.space(4)
+
+                          CopiedBadge { visible: root.vault.isCopied(uriRow.copyKey); font.family: root.fontFamily }
+
+                          PanelActionButton {
+                            iconText: "󰈙"
+                            tooltipText: "Copy URL"
+                            fontFamily: root.fontFamily
+                            onClicked: root.vault.copyToClipboard(uriRow.modelData, "URL", "", uriRow.copyKey)
+                          }
+
+                          PanelActionButton {
+                            iconText: "󰖟"
+                            tooltipText: "Open in browser (w)"
+                            fontFamily: root.fontFamily
+                            onClicked: root.vault.openUrl(uriRow.modelData)
+                          }
                         }
                       }
                     }
@@ -4349,14 +4505,16 @@ Panel {
                   visible: root.vault.detailIsCard
                   label: "Cardholder Name"
                   value: root.vault.detailCard ? root.vault.detailCard.cardholderName : ""
-                  onCopyRequested: root.vault.copyToClipboard(root.vault.detailCard ? root.vault.detailCard.cardholderName : "", "Cardholder name")
+                  onCopyRequested: root.vault.copyToClipboard(root.vault.detailCard ? root.vault.detailCard.cardholderName : "", "Cardholder name", "", "cardholderName")
+                  copied: root.vault.isCopied("cardholderName")
                 }
 
                 VaultField {
                   visible: root.vault.detailIsCard
                   label: "Brand"
                   value: root.vault.detailCard ? root.vault.detailCard.brand : ""
-                  onCopyRequested: root.vault.copyToClipboard(root.vault.detailCard ? root.vault.detailCard.brand : "", "Brand")
+                  onCopyRequested: root.vault.copyToClipboard(root.vault.detailCard ? root.vault.detailCard.brand : "", "Brand", "", "brand")
+                  copied: root.vault.isCopied("brand")
                 }
 
                 VaultField {
@@ -4370,13 +4528,15 @@ Panel {
                   value: root.vault.shownSecret("cardNumber", root.vault.detailCard ? root.vault.detailCard.number : "")
                   onRevealToggled: root.toggleProtectedReveal("cardNumber")
                   onCopyRequested: root.copyDetailSecret("cardNumber", "Card number")
+                  copied: root.vault.isCopied("cardNumber")
                 }
 
                 VaultField {
                   visible: root.vault.detailIsCard
                   label: "Expires"
                   value: root.vault.detailCardExpiry
-                  onCopyRequested: root.vault.copyToClipboard(root.vault.detailCardExpiry, "Expiry")
+                  onCopyRequested: root.vault.copyToClipboard(root.vault.detailCardExpiry, "Expiry", "", "expiry")
+                  copied: root.vault.isCopied("expiry")
                 }
 
                 VaultField {
@@ -4389,6 +4549,7 @@ Panel {
                   value: root.vault.shownSecret("cardCode", root.vault.detailCard ? root.vault.detailCard.code : "")
                   onRevealToggled: root.toggleProtectedReveal("cardCode")
                   onCopyRequested: root.copyDetailSecret("cardCode", "Security code")
+                  copied: root.vault.isCopied("cardCode")
                 }
 
                 // -----------------------------------------------------------
@@ -4399,7 +4560,8 @@ Panel {
                   visible: root.vault.detailIsIdentity
                   label: "Name"
                   value: root.vault.detailIdentityName
-                  onCopyRequested: root.vault.copyToClipboard(root.vault.detailIdentityName, "Name")
+                  onCopyRequested: root.vault.copyToClipboard(root.vault.detailIdentityName, "Name", "", "name")
+                  copied: root.vault.isCopied("name")
                 }
 
                 VaultField {
@@ -4407,14 +4569,16 @@ Panel {
                   label: "Username"
                   shortcutHint: "u"
                   value: root.vault.detailIdentity ? root.vault.detailIdentity.username : ""
-                  onCopyRequested: root.vault.copyToClipboard(root.vault.detailIdentity ? root.vault.detailIdentity.username : "", "Username")
+                  onCopyRequested: root.vault.copyToClipboard(root.vault.detailIdentity ? root.vault.detailIdentity.username : "", "Username", "", "username")
+                  copied: root.vault.isCopied("username")
                 }
 
                 VaultField {
                   visible: root.vault.detailIsIdentity
                   label: "Company"
                   value: root.vault.detailIdentity ? root.vault.detailIdentity.company : ""
-                  onCopyRequested: root.vault.copyToClipboard(root.vault.detailIdentity ? root.vault.detailIdentity.company : "", "Company")
+                  onCopyRequested: root.vault.copyToClipboard(root.vault.detailIdentity ? root.vault.detailIdentity.company : "", "Company", "", "company")
+                  copied: root.vault.isCopied("company")
                 }
 
                 VaultField {
@@ -4422,14 +4586,16 @@ Panel {
                   label: "Email"
                   shortcutHint: "c"
                   value: root.vault.detailIdentity ? root.vault.detailIdentity.email : ""
-                  onCopyRequested: root.vault.copyToClipboard(root.vault.detailIdentity ? root.vault.detailIdentity.email : "", "Email")
+                  onCopyRequested: root.vault.copyToClipboard(root.vault.detailIdentity ? root.vault.detailIdentity.email : "", "Email", "", "email")
+                  copied: root.vault.isCopied("email")
                 }
 
                 VaultField {
                   visible: root.vault.detailIsIdentity
                   label: "Phone"
                   value: root.vault.detailIdentity ? root.vault.detailIdentity.phone : ""
-                  onCopyRequested: root.vault.copyToClipboard(root.vault.detailIdentity ? root.vault.detailIdentity.phone : "", "Phone")
+                  onCopyRequested: root.vault.copyToClipboard(root.vault.detailIdentity ? root.vault.detailIdentity.phone : "", "Phone", "", "phone")
+                  copied: root.vault.isCopied("phone")
                 }
 
                 // Masked like a password (and unlike one, not rotatable).
@@ -4442,6 +4608,7 @@ Panel {
                   value: root.vault.shownSecret("ssn", root.vault.detailIdentity ? root.vault.detailIdentity.ssn : "")
                   onRevealToggled: root.toggleProtectedReveal("ssn")
                   onCopyRequested: root.copyDetailSecret("ssn", "SSN")
+                  copied: root.vault.isCopied("ssn")
                 }
 
                 VaultField {
@@ -4453,6 +4620,7 @@ Panel {
                   value: root.vault.shownSecret("passportNumber", root.vault.detailIdentity ? root.vault.detailIdentity.passportNumber : "")
                   onRevealToggled: root.toggleProtectedReveal("passportNumber")
                   onCopyRequested: root.copyDetailSecret("passportNumber", "Passport number")
+                  copied: root.vault.isCopied("passportNumber")
                 }
 
                 VaultField {
@@ -4464,6 +4632,7 @@ Panel {
                   value: root.vault.shownSecret("licenseNumber", root.vault.detailIdentity ? root.vault.detailIdentity.licenseNumber : "")
                   onRevealToggled: root.toggleProtectedReveal("licenseNumber")
                   onCopyRequested: root.copyDetailSecret("licenseNumber", "Licence number")
+                  copied: root.vault.isCopied("licenseNumber")
                 }
 
                 PanelSectionHeader {
@@ -4536,8 +4705,9 @@ Panel {
                       // Hidden fields are protected; plain ones are not.
                       onCopyRequested: {
                         if (sensitive) root.copyDetailSecret(revealKey, modelData.name)
-                        else root.vault.copyToClipboard(modelData.value, modelData.name)
+                        else root.vault.copyToClipboard(modelData.value, modelData.name, "", revealKey)
                       }
+                      copied: root.vault.isCopied(revealKey)
                     }
                   }
                 }
@@ -4548,9 +4718,9 @@ Panel {
 
           }
 
-          // Nothing open yet: the right pane says how to fill it.
+          // An empty list has nothing to preview: the right pane says so.
           Item {
-            visible: root.splitView && root.vault.activeScreen === "main"
+            visible: root.splitView && root.vault.activeScreen === "main" && !root.vault.previewing
             width: root.splitDetailWidth
             height: vaultListColumn.height
 
@@ -4577,7 +4747,7 @@ Panel {
 
               PanelNote {
                 horizontalAlignment: Text.AlignHCenter
-                text: "Click an item, or press e on the highlighted one, to see its details here."
+                text: "The highlighted item's details show here."
                 color: root.dim
                 font.pixelSize: Style.font.caption
               }
@@ -5493,6 +5663,7 @@ Panel {
           actionPalette.fromSearch = searchField.activeFocus
           actionPalette.all = Model.itemActions(item, {
             screen: screen,
+            autoType: v.autoTypeEnabled,
             revealed: v.primaryRevealKey !== "" && v.isFieldRevealed(v.primaryRevealKey)
           })
           actionPalette.query = ""
