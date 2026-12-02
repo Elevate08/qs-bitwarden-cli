@@ -124,6 +124,13 @@ you to it.
   whichever of Qt's image plugins claims it. Qt writes the icon's URL,
   which holds the site's name, to the system journal for every site whose
   icon is missing or unreadable. The setting's own text says so.
+- What the **breach check** in Watchtower sends once you start it (it never
+  runs on its own). Have I Been Pwned is told the first five hex digits of
+  the SHA-1 of each login password, and your IP address, one request per
+  prefix. Five digits match hundreds of leaked hashes and padding hides how
+  many answers there were, so a request does not reveal a password, though
+  the set of prefixes from one address is a weak fingerprint of the vault.
+  Every match is made on this machine.
 - Your account email and server address in the arguments of `bw login` and
   `bw config server`, which take them only that way, while you sign in.
 - The remembered two-step method of a guessed address. It is stored, and passed

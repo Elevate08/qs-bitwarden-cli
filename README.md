@@ -349,6 +349,7 @@ The panel opens with the item list focused, so single-letter shortcuts work stra
 | <kbd>Tab</kbd> / <kbd>Shift+Tab</kbd> | Cycle types without opening the drawer |
 | <kbd>Alt</kbd>+<kbd>v</kbd> / <kbd>Alt+Shift+v</kbd> | Cycle the **v**ault scope without opening the drawer: all vaults, My Vault, each organization. Works from the search box |
 | <kbd>Ctrl+Alt+f</kbd> / <kbd>Ctrl+Alt+Shift+f</kbd> | Cycle **f**olders without opening the drawer: all, No Folder, each folder. Works from the search box. (<kbd>Alt</kbd>+<kbd>f</kbd> remains the Folders drawer, the Alt mirror of <kbd>f</kbd>, so folders take <kbd>Ctrl</kbd> as well) |
+| <kbd>Alt</kbd>+<kbd>h</kbd> | Open **Watchtower**, the vault health check: reused, weak and breached passwords, expiring cards, plain-HTTP sites, logins without 2FA, each with a guided Rotate. The breach check (Have I Been Pwned, k-anonymity) runs only when you press its button. See [docs/vault-helper.md](docs/vault-helper.md#watchtower-the-health-check-and-the-breach-check) |
 | <kbd>p</kbd> *(or <kbd>y</kbd>)* | Copy **p**assword |
 | <kbd>u</kbd> *(or <kbd>c</kbd>)* | Copy **u**sername / email |
 | <kbd>m</kbd> | Copy TOTP **m**ulti-factor code |

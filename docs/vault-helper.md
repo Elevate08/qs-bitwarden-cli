@@ -142,6 +142,39 @@ output is handed back as it is, except:
 - a password or PIN typed into pinentry (below) is kept, and the shell gets
   only whether there was an answer.
 
+## Watchtower: the health check and the breach check
+
+The Watchtower screen (Alt+H) is worked out in the helper, so it needs no
+password in the shell. `audit` reads the held items and answers with item
+ids and what is wrong with each: a password reused across items (in numbered
+groups), a weak one (a score from 0 to 4 and the reasons), a card expired or
+expiring within 60 days, a plain `http://` website (not `localhost`,
+`127.*` or `[::1]`), a login with no TOTP. No password, hash or part of one
+is in the answer. A vault held in the shell (`allowVaultWithoutHelper`) is
+audited the same way by `auditItems()` in `BitwardenModel.js`;
+`tests/watchtower.test.js` holds the two to the same answers.
+
+The breach check runs only when its button is pressed. `breachPrefixes`
+answers with the first five hex digits of each login password's SHA-1,
+sorted and each once, so nothing ties one to an item; the shell fetches
+those ranges from Have I Been Pwned (`breachRangeCommand()`, padded) and
+hands them back in `breachMatch`, at most 64 ranges a request, and the
+helper compares the full hashes and answers with ids and counts. A range
+that is not exactly `SUFFIX:COUNT` lines (an error page, a cut-off read) is
+not counted as checked, so a failed fetch is never read as "not breached".
+
+A helper says it answers these in its `--version` (`audit`, before the
+protocol). One from before them refuses them without naming the request, so
+the panel does not ask it and says it needs an update instead.
+
+Rotating a password from Watchtower holds the new one in the helper as a
+held secret (a `cat` run into a `secret:` capture) from "Copy & Open Site"
+until it is saved or discarded. The save (`rotationSaveCommand()`) reads the
+item with `bw get item` and sets its password from that held secret, which
+the helper puts in the command's environment, so neither the item nor the
+new password passes through the shell. A lock, logout or account switch
+drops the held password with every other held secret.
+
 ## Typing into pinentry
 
 A string typed into the panel stays in the shell's memory after the field is
