@@ -805,6 +805,7 @@ Panel {
       }
       if (root.vault.status === "unlocked") {
         return "Bitwarden (" + (root.vault.items.length > 0 ? root.vault.items.length + " items" : "Unlocked") + ")"
+          + (root.vault.liveStatusSummary !== "" ? " · " + root.vault.liveStatusSummary : "")
       }
       if (root.vault.status === "locked") {
         return "Bitwarden (Locked)"
@@ -1187,6 +1188,11 @@ Panel {
               onClicked: root.close()
             }
           }
+        }
+
+        LiveStatusStrip {
+          panel: root
+          vault: root.vault
         }
 
         // -------------------------------------------------------------------
@@ -3993,6 +3999,10 @@ Panel {
                     color: root.dim
                     font.pixelSize: Style.font.caption
                     wrapMode: Text.WrapAnywhere
+                  }
+                  SshConfigSnippets {
+                    panel: root
+                    vault: root.vault
                   }
                 }
 
