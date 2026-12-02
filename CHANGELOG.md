@@ -574,6 +574,24 @@
   scrolling keeps the panel's own rate. Reported, with the cause and the fix,
   by Henrik Bernhardt (@Henriklmao).
 
+## [1.13.2] - 2026-12-01
+
+### Changed
+
+- **zeroize 1.9.2.** The three helpers are rebuilt with zeroize 1.9.2 (from
+  1.9.1), the crate that wipes secrets from their memory.
+- **The README's comparison table no longer carries a dated claim** about
+  when it was checked against Bitwarden's documentation.
+
+### Fixed
+
+- **A flaky helper test.** The vault helper's stand-in `wl-copy` now writes
+  its arguments before the clipboard, so the test that reads both once the
+  clipboard matches no longer sees stale arguments.
+- **The dependency check passes again.** RUSTSEC-2026-0620 is recorded as
+  an accepted exception: it affects an AVX-512 backend that the helpers'
+  pinned stable toolchain never builds.
+
 ## [1.13.1] - 2026-11-18
 
 ### Added
