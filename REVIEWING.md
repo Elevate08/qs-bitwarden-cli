@@ -221,8 +221,9 @@ choice without building anything; it only runs those probes.
 ## Other things a reviewer may look for
 
 - Item URLs open with `xdg-open`, http and https only (`normalizeOpenableUrl`).
-- Besides `bw` (not bundled), two things in the plugin reach the network,
-  each behind a setting and making no request when it is off:
+- Besides `bw` (not bundled), three things in the plugin reach the network,
+  the first two behind a setting and making no request when it is off, the
+  third only when its button is pressed:
   - *Website icons* (`showWebsiteIcons`, off by default). A Qt `Image` in
     the shell process is given `<icon service>/<host>/icon.png`
     (`ItemIcon.qml`), for logins only. `iconServiceUrl` gives the service:
@@ -252,6 +253,15 @@ choice without building anything; it only runs those probes.
   - *The update check* (`checkForUpdates`): one `curl` a day to
     `api.github.com`, HTTPS only also across redirects, a fixed URL, nothing
     of the vault (`updateCheckCommand`).
+  - *The breach check* (Watchtower's "Check breaches (HIBP)"): never run on
+    its own, only from that button (`startBreachCheck`). One `curl` per
+    password prefix to `api.pwnedpasswords.com/range/<5 hex>`, with
+    `Add-Padding: true`, HTTPS only, no redirects, each answer capped
+    (`breachRangeCommand`). The prefixes come from the helper
+    (`breachPrefixes`), reach the script in its environment and curl on its
+    stdin, never an argv; the answers go back to the helper (`breachMatch`),
+    which compares the full hashes. The panel gets item ids and counts,
+    never a hash.
 - Every `bw` run gets two Node preloads from the plugin directory through
   `NODE_OPTIONS`: `bw-login-code.js` (hands bw the two-step code without an
   argv) and `bw-fast-exit.js` (skips bw's idle time after it answers). They load

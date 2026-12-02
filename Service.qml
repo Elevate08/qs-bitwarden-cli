@@ -1353,6 +1353,10 @@ Item {
   // so: one restarted after it stopped may be another executable, and is
   // asked the old way until the helper is checked again.
   property bool vaultHelperStaging: false
+  // Likewise whether it answers Watchtower's requests (audit, breachPrefixes,
+  // breachMatch): a helper from before them refuses them without naming the
+  // request, so the panel would wait for good.
+  property bool vaultHelperAudit: false
   property string vaultHelperWarning: ""
   property int vaultRunSeq: 0
   property var vaultRuns: ({})
@@ -1391,6 +1395,7 @@ Item {
   function onVaultHelperInspected(raw) {
     vaultHelper = Model.parseVaultHelperInspection(raw)
     vaultHelperStaging = vaultHelper.staging === true
+    vaultHelperAudit = vaultHelper.audit === true
     if (Model.helperReady(vaultHelper)) startVaultHelper()
     else useVaultFallback(vaultHelper.message)
   }
@@ -1511,6 +1516,7 @@ Item {
   // so an unlocked vault is locked here too. Restarted, within a limit.
   function onVaultHelperExited(exitCode) {
     vaultHelperStaging = false
+    vaultHelperAudit = false
     vaultHelperReadyTimer.stop()
     vaultHelperSettleTimer.stop()
     if (vaultHelperReadyTimedOut) {
@@ -5700,6 +5706,8 @@ Item {
   function itemEnv() {
     var e = {}
     e[Model.itemEnvVar()] = String(itemPayloadJson || "")
+    // A rotation's new password, by reference: the helper fills it in.
+    if (rotationSaveRef) e[Model.rotationPasswordEnvVar()] = rotationSaveRef
     return bwEnv(e)
   }
 
@@ -5949,11 +5957,12 @@ Item {
   // (which wants the value back).
   function openGenerator() {
     closeFilterGroup()
-    generatorReturnScreen = (currentScreen === "edit") ? "edit" : "main"
+    generatorReturnScreen = (currentScreen === "edit" || currentScreen === "watchtower") ? currentScreen : "main"
     screenBeforeSettings = "main"
     currentScreen = "generator"
     restoreGeneratorOptions()
     // The form wants a fresh value; a standalone visit keeps the last one.
+    // A rotation starts with none (startRotation()).
     if (generatorFeedsForm || !genValue) regenerate()
   }
 
@@ -6200,6 +6209,376 @@ Item {
   function copyGenerated() {
     if (genBusy || !genValue) return
     copyToClipboard(genValue, genOpts.type === "passphrase" ? "Passphrase" : "Password")
+  }
+
+  // -------------------------------------------------------------------------
+  // Watchtower: vault health, the breach check, guided rotation
+  // -------------------------------------------------------------------------
+  //
+  // The audit runs in the vault helper (its `audit` request), which answers
+  // with item ids and findings only; a vault held in the shell is audited by
+  // Model.auditItems(). Nothing here holds a password or a hash of one: the
+  // report, the breach marks and the rotation session are ids, names and
+  // counts. All of it goes with a lock, logout or account switch
+  // (dropVaultSecrets()).
+
+  // The parsed report (Model.parseAuditReport()), null until one is run.
+  property var watchtowerReport: null
+  property bool watchtowerBusy: false
+  property string watchtowerError: ""
+  // The tab: an id of Model.watchtowerFilters().
+  property string watchtowerFilter: "all"
+  // { itemId: times seen } from the breach check.
+  property var watchtowerBreached: ({})
+  readonly property var watchtowerRows: watchtowerReport
+    ? Model.watchtowerRows(watchtowerReport, items, watchtowerBreached, watchtowerFilter) : []
+  readonly property var watchtowerCounts: watchtowerReport
+    ? Model.watchtowerCounts(watchtowerReport, items, watchtowerBreached) : ({})
+
+  function openWatchtower() {
+    if (status !== "unlocked") return
+    closeFilterGroup()
+    currentScreen = "watchtower"
+    runAudit()
+  }
+
+  function setWatchtowerFilter(id) {
+    watchtowerFilter = String(id || "all")
+  }
+
+  // Held items' rawObject: the whole item, password included, only while the
+  // vault is held in the shell (no helper).
+  function shellHeldItems() {
+    var out = []
+    for (var i = 0; i < items.length; i++) {
+      if (items[i] && items[i].rawObject) out.push(items[i].rawObject)
+    }
+    return out
+  }
+
+  // A helper that does not say it audits answers an `audit` with an error
+  // that names no request, so it is not asked.
+  readonly property string watchtowerHelperTooOld:
+    "This vault helper cannot run the health check. Update or rebuild the plugin's helper, then restart the shell."
+
+  function runAudit() {
+    if (status !== "unlocked") return
+    watchtowerError = ""
+    if (vaultHelperActive) {
+      if (!vaultHelperAudit) {
+        watchtowerReport = null
+        watchtowerError = watchtowerHelperTooOld
+        return
+      }
+      var epoch = vaultEpoch
+      watchtowerBusy = true
+      vaultQuery("audit", {}, function(ok, value) {
+        if (epoch !== root.vaultEpoch) return
+        root.watchtowerBusy = false
+        var report = ok ? Model.parseAuditReport(value) : null
+        if (report) root.watchtowerReport = report
+        else root.watchtowerError = "The vault health check failed. Try again."
+      })
+      return
+    }
+    watchtowerReport = Model.parseAuditReport(Model.auditItems(shellHeldItems(), Model.auditToday(Date.now())))
+  }
+
+  // --- the breach check (Have I Been Pwned, k-anonymity) ---------------------
+  //
+  // Started only by the user, from the Watchtower screen. Only the first five
+  // hex digits of each password's SHA-1 leave the machine, with padding asked
+  // for; the full hashes are compared in the helper (breachMatch).
+
+  property bool breachBusy: false
+  // Whether a check has finished since the vault opened (the Breached tab).
+  property bool breachRan: false
+  property int breachChecked: 0
+  property int breachTotal: 0
+  property int breachFailed: 0
+  property string breachError: ""
+  // Prefixes still to fetch, and the batch being fetched: five hex digits
+  // each, nothing that ties one to an item.
+  property var breachPending: []
+  property var breachAsked: []
+  // Moves on every start and cancel; an answer for an older run is dropped.
+  property int breachRunSeq: 0
+  // The next batch waits for the last fetch's process to stop
+  // (onBreachProcStopped()): set running while it still runs, it would not
+  // start again.
+  property bool breachStartOwed: false
+
+  function startBreachCheck() {
+    // A cancelled fetch still ending would answer for the new one.
+    if (status !== "unlocked" || breachBusy || breachProc.running) return
+    breachRunSeq += 1
+    var run = breachRunSeq
+    var epoch = vaultEpoch
+    breachError = ""
+    breachChecked = 0
+    breachTotal = 0
+    breachFailed = 0
+    watchtowerBreached = ({})
+    if (vaultHelperActive) {
+      if (!vaultHelperAudit) {
+        breachError = watchtowerHelperTooOld
+        return
+      }
+      breachBusy = true
+      vaultQuery("breachPrefixes", {}, function(ok, value) {
+        if (run !== root.breachRunSeq || epoch !== root.vaultEpoch) return
+        if (!ok || !Array.isArray(value)) {
+          root.breachBusy = false
+          root.breachError = "The breach check could not start. Try again."
+          return
+        }
+        root.fetchBreachRanges(value.filter(Model.isBreachPrefix))
+      })
+      return
+    }
+    breachBusy = true
+    fetchBreachRanges(Model.breachPrefixesOf(shellHeldItems()))
+  }
+
+  function fetchBreachRanges(prefixes) {
+    breachPending = prefixes
+    breachTotal = prefixes.length
+    nextBreachBatch()
+  }
+
+  function nextBreachBatch() {
+    if (!breachBusy) return
+    if (breachPending.length === 0) {
+      breachBusy = false
+      breachRan = true
+      var found = Object.keys(watchtowerBreached).length
+      flashNotification(breachFailed > 0
+        ? "Breach check incomplete: " + breachFailed + " of " + breachTotal + " lookups failed"
+        : found > 0 ? found + (found === 1 ? " password was" : " passwords were") + " found in known breaches"
+        : "No password was found in known breaches")
+      return
+    }
+    var batch = breachPending.slice(0, Model.breachBatchSize())
+    breachPending = breachPending.slice(batch.length)
+    breachAsked = batch
+    launchBreachBatch()
+  }
+
+  function launchBreachBatch() {
+    if (!breachBusy || breachAsked.length === 0) return
+    if (breachProc.running) {
+      breachStartOwed = true
+      return
+    }
+    breachStartOwed = false
+    var env = {}
+    env[Model.breachPrefixesEnvVar()] = breachAsked.join(" ")
+    breachProc.environment = env
+    breachProc.running = true
+  }
+
+  function onBreachProcStopped() {
+    if (breachStartOwed) launchBreachBatch()
+  }
+
+  function onBreachFetched(text) {
+    var asked = breachAsked
+    breachAsked = []
+    if (!breachBusy || asked.length === 0) return
+    var run = breachRunSeq
+    var epoch = vaultEpoch
+    var parsed = Model.parseBreachRanges(text, asked)
+    breachFailed += parsed.failed.length
+    var fetched = Object.keys(parsed.ranges).length
+    var settle = function(ok, value) {
+      if (run !== root.breachRunSeq || epoch !== root.vaultEpoch || !root.breachBusy) return
+      var checked = ok && value && Array.isArray(value.checked) ? value.checked.length : 0
+      root.breachChecked += checked
+      root.breachFailed += fetched - checked
+      if (ok && value && Array.isArray(value.breached)) {
+        var marks = Object.assign({}, root.watchtowerBreached)
+        value.breached.forEach(function(hit) {
+          if (hit && typeof hit.id === "string") marks[hit.id] = Math.max(Number(marks[hit.id]) || 0, Number(hit.count) || 0)
+        })
+        root.watchtowerBreached = marks
+      }
+      root.nextBreachBatch()
+    }
+    if (fetched === 0) settle(true, { checked: [], breached: [] })
+    else if (vaultHelperActive) vaultQuery("breachMatch", { ranges: parsed.ranges }, settle)
+    else settle(true, Model.breachMatchItems(shellHeldItems(), parsed.ranges))
+  }
+
+  function cancelBreachCheck() {
+    breachRunSeq += 1
+    breachStartOwed = false
+    breachBusy = false
+    breachPending = []
+    breachAsked = []
+    if (breachProc.running) breachProc.running = false
+  }
+
+  // --- guided rotation --------------------------------------------------------
+  //
+  // Rotate opens the generator for one login. "Copy & Open Site" copies the
+  // value (cleared after clearClipboardSec), hands it to the helper as a held
+  // secret and opens the login's website; the generator's copy is dropped.
+  // Save to vault writes it with the item's edit, the password reaching
+  // `bw edit` from the held secret (the model's rotationSaveCommand()). A lock
+  // drops the staged password with every other held secret: one the website
+  // has already accepted is then only in the clipboard until it clears.
+
+  property string rotationItemId: ""
+  property string rotationItemName: ""
+  // The held secret's name once staged, "" before.
+  property string rotationSecretName: ""
+  // A staging run in flight, by the name it holds under.
+  property string rotationStagingName: ""
+  property bool rotationSaving: false
+  // Model.heldSecretRef() of the staged password, for itemEnv() during a
+  // rotation's save only.
+  property string rotationSaveRef: ""
+  readonly property bool rotationActive: rotationItemId !== ""
+  readonly property bool rotationStaged: rotationSecretName !== ""
+
+  function startRotation(item) {
+    if (!item || Number(item.typeCode) !== 1 || status !== "unlocked") return
+    if (rotationSaving) {
+      errorMessage = "Still saving " + rotationItemName + " -- one moment"
+      return
+    }
+    // A password already copied may be the website's now: never dropped
+    // for another row's Rotate.
+    if (rotationItemId !== String(item.id) && (rotationStaged || rotationStagingName !== "")) {
+      errorMessage = "Save or discard the new password for " + rotationItemName + " first"
+      return
+    }
+    if (rotationItemId !== String(item.id)) discardRotation()
+    rotationItemId = String(item.id)
+    rotationItemName = String(item.name || "Untitled")
+    genValue = ""
+    openGenerator()
+  }
+
+  function copyRotationAndOpen() {
+    // One staging at a time: its exit reads the name from the capture.
+    if (!rotationActive || genBusy || !genValue || rotationSaving || rotationStageProc.running) return
+    var item = Model.findItemById(items, rotationItemId)
+    copyToClipboard(genValue, "Password", "New password copied -- change it on the website, then Save to vault")
+    stageRotationPassword(genValue)
+    var url = Model.rotationSiteUrl(item)
+    if (url) openUrl(url)
+    if (currentScreen === "generator") closeGenerator()
+  }
+
+  function stageRotationPassword(value) {
+    var name = newHeldName()
+    rotationStagingName = name
+    rotationStageProc.capture = "secret:" + name
+    rotationStageProc.stdinText = String(value)
+    rotationStageProc.running = true
+  }
+
+  function onRotationStaged(exitCode) {
+    rotationStageProc.stdinText = ""
+    var name = rotationStageProc.capture.indexOf("secret:") === 0 ? rotationStageProc.capture.slice(7) : ""
+    if (!name) return
+    // Discarded, replaced or locked meanwhile: whatever it held goes.
+    if (name !== rotationStagingName || !rotationActive) {
+      forgetVaultSecret(name)
+      return
+    }
+    rotationStagingName = ""
+    if (exitCode !== 0 || !rotationStageProc.outputHeld) {
+      forgetVaultSecret(name)
+      errorMessage = "Could not hold the new password. It is still in the clipboard; generate and copy again."
+      return
+    }
+    if (rotationSecretName !== "") forgetVaultSecret(rotationSecretName)
+    rotationSecretName = name
+    // Held now: the generator's copy is not needed.
+    genValue = ""
+  }
+
+  function saveRotation() {
+    if (!rotationActive || rotationSaving) return
+    if (!rotationStaged) {
+      errorMessage = "Copy the new password first (Copy & Open Site)"
+      return
+    }
+    var item = Model.findItemById(items, rotationItemId)
+    if (!item) {
+      errorMessage = rotationItemName + " is no longer in the vault"
+      return
+    }
+    var id = String(item.id)
+    withReprompt(item, function() { root.saveRotationNow(id) })
+  }
+
+  // The item's edit, through the save every edit takes (onSaveItemFinished()).
+  // The command reads the item and sets the password itself: no payload is
+  // built here, so the item is never held in the panel for this.
+  function saveRotationNow(id) {
+    if (rotationItemId !== id || !rotationStaged || rotationSaving || status !== "unlocked") return
+    if (pendingSave) {
+      errorMessage = "Still saving " + pendingSave.name + " -- one moment"
+      itemChangeError = errorMessage
+      return
+    }
+    if (vaultProcBusy(editItemProc) || vaultProcBusy(createItemProc)) {
+      errorMessage = "Still saving -- one moment"
+      return
+    }
+    errorMessage = ""
+    beginVaultRead("itemSave")
+    var previous = Model.findItemById(items, id)
+    pendingSave = { id: id, isCreate: false, name: rotationItemName, previous: previous, form: null, rotation: true }
+    itemPayloadJson = ""
+    rotationSaving = true
+    rotationSaveRef = Model.heldSecretRef(rotationSecretName)
+    editItemProc.command = Model.rotationSaveCommand(id)
+    editItemProc.running = true
+    if (previous) {
+      var row = Object.assign({}, previous)
+      row.pending = true
+      items = Model.replaceItemById(items, id, row)
+      itemsLoadedAt = Date.now()
+      refreshDerivedFromItems()
+    }
+  }
+
+  // A rotation's save ended (from onSaveItemFinished()).
+  function finishRotationSave(save, ok) {
+    rotationSaving = false
+    rotationSaveRef = ""
+    if (!ok) {
+      errorMessage = "Could not save the new password for " + save.name
+        + ". It is still staged: Save to vault to try again, or Discard."
+      return
+    }
+    if (rotationItemId === save.id) endRotation()
+    if (watchtowerBreached[save.id] !== undefined) {
+      var marks = Object.assign({}, watchtowerBreached)
+      delete marks[save.id]
+      watchtowerBreached = marks
+    }
+  }
+
+  function endRotation() {
+    if (rotationSecretName !== "") forgetVaultSecret(rotationSecretName)
+    if (rotationStagingName !== "") forgetVaultSecret(rotationStagingName)
+    // A staging still running ends unheld (onRotationStaged() forgets it).
+    rotationStageProc.stdinText = ""
+    if (rotationStageProc.running) rotationStageProc.running = false
+    rotationItemId = ""
+    rotationItemName = ""
+    rotationSecretName = ""
+    rotationStagingName = ""
+  }
+
+  function discardRotation() {
+    if (rotationSaving || !rotationActive) return
+    endRotation()
   }
 
   // -------------------------------------------------------------------------
@@ -7863,6 +8242,27 @@ Item {
     totpFollowupItem = null
     totpFollowupCode = ""
     genValue = ""
+    // Watchtower: the report, the breach marks and check, the rotation
+    // session (its staged password went with forgetVault()).
+    watchtowerReport = null
+    watchtowerBusy = false
+    watchtowerError = ""
+    watchtowerFilter = "all"
+    watchtowerBreached = ({})
+    cancelBreachCheck()
+    breachRan = false
+    breachChecked = 0
+    breachTotal = 0
+    breachFailed = 0
+    breachError = ""
+    rotationItemId = ""
+    rotationItemName = ""
+    rotationSecretName = ""
+    rotationStagingName = ""
+    rotationSaving = false
+    rotationSaveRef = ""
+    rotationStageProc.stdinText = ""
+    if (rotationStageProc.running) rotationStageProc.running = false
     formPassword = ""
     formTotp = ""
     formCustomFields = []
@@ -8137,6 +8537,7 @@ Item {
     vault = null
     itemsLoadedAt = Date.now()
     refreshDerivedFromItems()
+    if (watchtowerReport) runAudit()
     reconcileOpenDetail()
     recheckArmedAutoType()
     recheckTotpFollowup()
@@ -8441,8 +8842,10 @@ Item {
         currentScreen = "main"
       }
     } else if (currentScreen === "generator") {
-      // Back to the item form if opened from it.
+      // Back to the item form (or Watchtower) if opened from it.
       closeGenerator()
+    } else if (currentScreen === "watchtower") {
+      currentScreen = "main"
     } else if (currentScreen === "fingerprint") {
       fpError = ""
       currentScreen = "settings"
@@ -9600,6 +10003,10 @@ Item {
 
     var save = pendingSave
     pendingSave = null
+    if (save && save.rotation) {
+      rotationSaving = false
+      rotationSaveRef = ""
+    }
     if (vaultReadIsStale("itemSave")) return
     settleOwedListRead()
 
@@ -9614,10 +10021,12 @@ Item {
         items = Model.replaceItemById(items, save.id, save.previous)
         itemsLoadedAt = Date.now()
         refreshDerivedFromItems()
+        // A rotation or favorite toggle has no form; a rotation's password stays staged.
         if (save.form) failedSave = { name: save.name, form: save.form }
         // A detail open on the row just removed has no item (the draft stays).
         if (save.isCreate) leaveProvisionalDetail(save.id)
         errorMessage = "Could not save " + save.name + ". " + (stderrText || "")
+        if (save.rotation) finishRotationSave(save, false)
       } else {
         errorMessage = stderrText || "Failed to save item"
       }
@@ -9629,7 +10038,9 @@ Item {
       flashNotification(save.favorite ? "Added to favorites" : "Removed from favorites")
       keepSelection()
     } else {
-      flashNotification(save && save.isCreate ? "Item created successfully!" : "Item updated successfully!")
+      flashNotification(save && save.rotation ? "New password saved for " + save.name
+        : save && save.isCreate ? "Item created successfully!" : "Item updated successfully!")
+      if (save && save.rotation) finishRotationSave(save, true)
     }
 
     // Update the list from the saved item the command printed. If it was not
@@ -9651,6 +10062,9 @@ Item {
     items = Model.spliceSavedItem(items, saved, save ? save.id : "")
     itemsLoadedAt = Date.now()
     refreshDerivedFromItems()
+    // Watchtower's report follows the saved item (a reload does it in
+    // onListFinished()).
+    if (watchtowerReport) runAudit()
     if (save && save.isCreate) followCreatedItem(save.id, saved.id)
   }
 
@@ -9967,6 +10381,7 @@ Item {
     if (lower === "s") { openSends(); return true }
     if (lower === "a") { openAccounts(); return true }
     if (lower === ",") { openSettings(); return true }
+    if (lower === "h") { openWatchtower(); return true }
     return runShortcut(lower)
   }
 
@@ -11879,6 +12294,25 @@ Item {
       root.itemPayloadJson = ""
       root.onSaveItemFinished(exitCode, editItemStdout.text, editItemStderr.text)
     }
+  }
+
+  // Hands a rotation's new password to the helper as a held secret
+  // (stageRotationPassword()): `cat` echoes stdin into a `secret:` capture.
+  VaultProcess {
+    id: rotationStageProc
+    vault: root
+    command: ["cat"]
+    session: false
+    onExited: function(exitCode) { root.onRotationStaged(exitCode) }
+  }
+
+  // One batch of the breach check's range fetches (nextBreachBatch()):
+  // started only from the Watchtower screen's button.
+  TextProcess {
+    id: breachProc
+    command: Model.breachRangeCommand()
+    onCollected: function(text) { root.onBreachFetched(text) }
+    onRunningChanged: if (!running) root.onBreachProcStopped()
   }
 
   VaultProcess {

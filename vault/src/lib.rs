@@ -8,6 +8,7 @@
 //! one search at a time. See docs/vault-helper.md.
 
 pub mod assuan;
+pub mod audit;
 pub mod control;
 pub mod store;
 pub mod totp;
@@ -70,6 +71,13 @@ pub fn self_test() -> Result<(), &'static str> {
             .any(|held| held.is_none_or(|item| item.contains("secret-")))
     {
         return Err("an SSH private key would reach the panel");
+    }
+    let held = [serde_json::json!({"id":"w","type":1,"login":{"password":"secret-g"}})];
+    let today = audit::date_from_unix(0);
+    if audit::audit(&held, today).to_string().contains("secret-")
+        || audit::breach_prefixes(&held).iter().any(|p| p.len() != 5)
+    {
+        return Err("the audit would hand a password on");
     }
     Ok(())
 }

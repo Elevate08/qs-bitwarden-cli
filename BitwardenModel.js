@@ -2337,12 +2337,14 @@ function itemEnvVar() {
 // through the same strict-JSON + jq sanitizer as the list. The save's status
 // is captured first: a sanitizer failure after a successful save prints
 // SAVED_UNSANITIZED_MARKER (the panel reloads) instead of a false failure.
+// `prelude`, when given, runs first and may set the item itself
+// (favoriteItemCommand(), rotationSaveCommand()).
 function savePipelineScript(saveCommand, prelude) {
   var maxPlusOne = MAX_MISC_BYTES + 1
   // Keep stderr separate so bw warnings cannot corrupt the captured JSON.
   var script = "exec 2> >(head -c " + MAX_STDERR_BYTES + " >&2); "
   script += "export LC_ALL=C BW_NOINTERACTION=true; set -o pipefail; "
-  script += prelude || ""
+  if (prelude) script += prelude
   script += "__qsbw_saved=$(printf '%s' \"$" + ITEM_ENV + "\" | " + ENCODE_CMD
     + " | " + saveCommand + " | head -c " + maxPlusOne + ")\n"
   script += "__rc=$?\n"
@@ -6785,10 +6787,15 @@ function helperInspectCommand(pluginDir, spec) {
     + (spec.capability
       ? "  __cap=0; case \"$__version\" in *" + shellQuote(") " + spec.capability) + ") __cap=1;; esac; "
       : "")
+    // The audit (vault/src/main.rs AUDIT), said before the protocol.
+    + (spec.audit
+      ? "  __audit=0; case \"$__version\" in *" + shellQuote(" " + spec.audit + " (protocol ") + "*) __audit=1;; esac; "
+      : "")
     + "  if timeout 20 \"$__bin\" --self-test >/dev/null 2>&1; then __self=pass; "
     + "  else __self=fail; __state=self-test-failed; continue; fi; "
     + "  __report state=ok \"source=$__source\" \"version=$__semver\" \"protocol=$__proto\" "
-    + "\"checksum=$__checksum\" \"selfTest=$__self\"" + (spec.capability ? " \"capability=$__cap\"" : "") + "; "
+    + "\"checksum=$__checksum\" \"selfTest=$__self\"" + (spec.capability ? " \"capability=$__cap\"" : "")
+    + (spec.audit ? " \"audit=$__audit\"" : "") + "; "
     + "done; "
     + "if [ -z \"$__found\" ]; then __report state=missing; fi; "
     // Keep the checksum verdict in failures, so "mismatch" is not "unchecked".
@@ -6945,7 +6952,8 @@ var VAULT_HELPER_SPEC = {
   name: "qs-bitwarden-vault",
   development: VAULT_HELPER_DEVELOPMENT_RELATIVE,
   protocolSed: "s/.*protocol \\([0-9]*\\).*/\\1/p",
-  capability: "staged-lists"
+  capability: "staged-lists",
+  audit: "audit"
 }
 
 function vaultHelperInspectCommand(pluginDir) {
@@ -6961,6 +6969,9 @@ var VAULT_HELPER_MESSAGES = helperMessages("vault helper", "vault/Cargo.toml",
 function parseVaultHelperInspection(raw) {
   var fields = parseHelperInspection(raw, VAULT_HELPER_PROTOCOL, VAULT_HELPER_MESSAGES)
   fields.staging = fields.state === "ok" && String(raw || "").split("\n").indexOf("capability=1") !== -1
+  // And whether it answers the audit (Watchtower): one that does not is
+  // never asked, since its error could not be tied to the question.
+  fields.audit = fields.state === "ok" && String(raw || "").split("\n").indexOf("audit=1") !== -1
   return fields
 }
 
@@ -9251,4 +9262,639 @@ function nextFilterOptionId(options, delta) {
   var step = delta < 0 ? -1 : 1
   var next = (current + step + list.length) % list.length
   return list[next].id
+}
+
+// -------------------------------------------------------------------------
+// Watchtower: vault health audit and breach check
+// -------------------------------------------------------------------------
+//
+// With the vault helper up the audit runs there (vault/src/audit.rs) and the
+// panel gets ids and findings only. A vault held in the shell (no helper,
+// allowVaultWithoutHelper) is audited here by auditItems(), which mirrors the
+// helper line for line: ASCII-only lowercasing, code-point lengths, integer
+// thresholds and UTC dates, so both give the same report
+// (tests/watchtower.test.js runs them side by side).
+
+// vault/src/audit.rs COMMON_PASSWORDS, the same list in the same order.
+var COMMON_PASSWORDS = [
+  "123456", "123456789", "12345678", "1234567890", "12345", "1234567", "1234", "111111",
+  "000000", "123123", "654321", "666666", "121212", "112233", "123321", "7777777", "555555",
+  "987654321", "159753", "1q2w3e4r", "1qaz2wsx", "qazwsx", "123qwe", "abc123", "password",
+  "qwerty", "qwertyuiop", "asdfgh", "zxcvbnm", "letmein", "welcome", "admin", "login",
+  "master", "dragon", "monkey", "shadow", "sunshine", "princess", "football", "baseball",
+  "soccer", "hockey", "iloveyou", "superman", "batman", "trustno1", "starwars", "freedom",
+  "whatever", "secret", "hunter", "hunter2", "killer", "jordan", "michael", "charlie",
+  "jessica", "ashley", "thomas", "daniel", "andrew", "robert", "george", "pepper", "ginger",
+  "cheese", "cookie", "flower", "banana", "orange", "purple", "summer", "winter", "spring",
+  "autumn", "computer", "internet", "matrix", "access", "changeme", "default", "guest",
+  "mustang", "harley", "tigger", "buster", "maggie", "biteme", "yankees", "thunder",
+  "taylor", "austin", "dallas", "chelsea", "nicole", "amanda", "joshua", "matthew",
+  "jennifer", "michelle", "ranger", "passw0rd", "bitwarden", "love", "pass", "test"
+]
+var AUDIT_KEYBOARD_ROWS = ["qwertyuiop", "asdfghjkl", "zxcvbnm", "1234567890"]
+var AUDIT_EXPIRY_WARNING_DAYS = 60
+var AUDIT_POOL_MILLIBITS = { 10: 3322, 26: 4700, 33: 5044, 36: 5170, 43: 5426, 52: 5700, 59: 5883,
+  62: 5954, 69: 6109, 85: 6409, 95: 6570 }
+
+function auditLower(c) { return c >= "A" && c <= "Z" ? c.toLowerCase() : c }
+
+function auditUnleet(c) {
+  switch (c) {
+    case "0": return "o"
+    case "1": case "!": return "i"
+    case "3": return "e"
+    case "4": case "@": return "a"
+    case "5": case "$": return "s"
+    case "7": return "t"
+  }
+  return c
+}
+
+function auditIsAlnum(c) { return /^[A-Za-z0-9]$/.test(c) }
+
+function auditMarkWord(hay, needle, covered) {
+  if (needle.length === 0 || needle.length > hay.length) return false
+  var found = false
+  for (var start = 0; start + needle.length <= hay.length; start++) {
+    var same = true
+    for (var k = 0; k < needle.length && same; k++) same = hay[start + k] === needle[k]
+    if (!same) continue
+    for (k = 0; k < needle.length; k++) covered[start + k] = true
+    found = true
+  }
+  return found
+}
+
+// audit.rs mark_runs(): each run of at least `min` whose every step is the same.
+function auditMarkRuns(hay, min, covered, step) {
+  var found = false
+  var start = 0
+  while (start < hay.length) {
+    var end = start + 1
+    var direction = null
+    while (end < hay.length) {
+      var d = step(hay[end - 1], hay[end])
+      if (d === null || (direction !== null && d !== direction)) break
+      direction = d
+      end++
+    }
+    if (end - start >= min) {
+      for (var k = start; k < end; k++) covered[k] = true
+      found = true
+      start = end
+    } else {
+      start++
+    }
+  }
+  return found
+}
+
+function auditAlphabetStep(a, b) {
+  if (!auditIsAlnum(a) || !auditIsAlnum(b)) return null
+  var d = b.charCodeAt(0) - a.charCodeAt(0)
+  return d === 1 || d === -1 ? d : null
+}
+
+function auditKeyboardStep(a, b) {
+  for (var r = 0; r < AUDIT_KEYBOARD_ROWS.length; r++) {
+    var i = AUDIT_KEYBOARD_ROWS[r].indexOf(a)
+    var j = AUDIT_KEYBOARD_ROWS[r].indexOf(b)
+    if (i === -1 || j === -1) continue
+    if (j - i === 1 || j - i === -1) return j - i
+  }
+  return null
+}
+
+function auditRepeatStep(a, b) { return a === b ? 0 : null }
+
+function auditMarkYears(hay, covered) {
+  var found = false
+  for (var start = 0; start + 3 < hay.length; start++) {
+    var w = hay.slice(start, start + 4)
+    if (w.every(function(c) { return c >= "0" && c <= "9" })
+        && ((w[0] === "1" && w[1] === "9") || (w[0] === "2" && w[1] === "0"))) {
+      for (var k = 0; k < 4; k++) covered[start + k] = true
+      found = true
+    }
+  }
+  return found
+}
+
+// audit.rs uri_host(): no scheme, user, port or path; ASCII-lowercased.
+function auditUriHost(uri) {
+  var rest = String(uri || "").trim()
+  var at = rest.indexOf("://")
+  if (at !== -1) rest = rest.slice(at + 3)
+  var end = rest.search(/[\/?#]/)
+  var authority = end === -1 ? rest : rest.slice(0, end)
+  var user = authority.lastIndexOf("@")
+  if (user !== -1) authority = authority.slice(user + 1)
+  var host
+  if (authority.charAt(0) === "[") {
+    var close = authority.indexOf("]")
+    host = close === -1 ? authority : authority.slice(0, close + 1)
+  } else {
+    host = authority.split(":")[0]
+  }
+  return host.replace(/[A-Z]/g, function(c) { return c.toLowerCase() })
+}
+
+function auditSiteLabel(host) {
+  var labels = String(host).split(".").filter(function(l) { return l !== "" })
+  if (labels.length === 0) return ""
+  return labels.length === 1 ? labels[0] : labels[labels.length - 2]
+}
+
+// A website over plain HTTP, other than this machine.
+function isInsecureUri(uri) {
+  var trimmed = String(uri || "").trim()
+  if (trimmed.length < 7 || trimmed.slice(0, 7).toLowerCase() !== "http://") return false
+  var host = auditUriHost(trimmed)
+  return !(host === "" || host === "localhost" || /\.localhost$/.test(host)
+    || host.indexOf("127.") === 0 || host === "[::1]")
+}
+
+function auditTier(score) {
+  return score <= 1 ? "weak" : score === 2 ? "fair" : score === 3 ? "good" : "strong"
+}
+
+// audit.rs strength(): { score 0-4, reasons }.
+function passwordStrength(password, username, hosts) {
+  var original = Array.from(String(password || ""))
+  var low = original.map(auditLower)
+  var plain = low.map(auditUnleet)
+  var len = original.length
+  var lowers = false, uppers = false, digits = false, others = false
+  original.forEach(function(c) {
+    if (c >= "a" && c <= "z") lowers = true
+    else if (c >= "A" && c <= "Z") uppers = true
+    else if (c >= "0" && c <= "9") digits = true
+    else others = true
+  })
+  var pool = (lowers ? 26 : 0) + (uppers ? 26 : 0) + (digits ? 10 : 0) + (others ? 33 : 0)
+  var classes = [lowers, uppers, digits, others].filter(Boolean).length
+
+  var trimmedLen = 0
+  for (var i = low.length - 1; i >= 0; i--) {
+    if (/^[a-z]$/.test(low[i])) { trimmedLen = i + 1; break }
+  }
+  var lowText = low.join(""), plainText = plain.join(""), trimmedText = plain.slice(0, trimmedLen).join("")
+  var common = COMMON_PASSWORDS.some(function(w) {
+    return w === lowText || w === plainText || (trimmedLen > 0 && w === trimmedText)
+  })
+
+  var covered = original.map(function() { return false })
+  var words = false
+  COMMON_PASSWORDS.forEach(function(w) {
+    if (w.length >= 4 && /^[a-z]+$/i.test(w) && auditMarkWord(plain, Array.from(w), covered)) words = true
+  })
+
+  var name = Array.from(String(username || "")).map(auditLower)
+  var localLen = name.indexOf("@") === -1 ? name.length : name.indexOf("@")
+  var named = false
+  ;[name, name.slice(0, localLen)].forEach(function(token) {
+    if (token.length < 3) return
+    if (auditMarkWord(low, token, covered)) named = true
+    if (auditMarkWord(plain, token, covered)) named = true
+  })
+
+  var sited = false
+  ;(hosts || []).forEach(function(host) {
+    var label = Array.from(auditSiteLabel(host))
+    if (label.length < 3) return
+    if (auditMarkWord(low, label, covered)) sited = true
+    if (auditMarkWord(plain, label, covered)) sited = true
+  })
+
+  var patterned = auditMarkRuns(low, 4, covered, auditAlphabetStep)
+  patterned = auditMarkRuns(low, 4, covered, auditKeyboardStep) || patterned
+  patterned = auditMarkRuns(low, 3, covered, auditRepeatStep) || patterned
+  patterned = auditMarkYears(low, covered) || patterned
+
+  var effective = 0
+  for (i = 0; i < len; i++) {
+    if (!covered[i] || i === 0 || !covered[i - 1]) effective++
+  }
+  var bits = effective * (AUDIT_POOL_MILLIBITS[pool] || 0)
+  var score = bits < 28000 ? 0 : bits < 36000 ? 1 : bits < 50000 ? 2 : bits < 64000 ? 3 : 4
+
+  var reasons = []
+  if (len < 8) { reasons.push("Too short"); score = Math.min(score, 1) }
+  if (common) { reasons.push("Common password"); score = 0 }
+  else if (words) reasons.push("Common word")
+  if (named) { reasons.push("Contains username"); score = Math.min(score, 2) }
+  if (sited) { reasons.push("Contains site name"); score = Math.min(score, 2) }
+  if (patterned) reasons.push("Common pattern")
+  if (classes === 1) {
+    reasons.push("Single character class")
+    if (len < 16) score = Math.min(score, 2)
+  }
+  return { score: score, tier: auditTier(score), reasons: reasons }
+}
+
+function auditDaysFromCivil(year, month, day) {
+  var y = month <= 2 ? year - 1 : year
+  var era = Math.floor(y / 400)
+  var yoe = y - era * 400
+  var doy = Math.floor((153 * (month > 2 ? month - 3 : month + 9) + 2) / 5) + day - 1
+  var doe = yoe * 365 + Math.floor(yoe / 4) - Math.floor(yoe / 100) + doy
+  return era * 146097 + doe - 719468
+}
+
+function auditDaysInMonth(year, month) {
+  if (month === 2) return (year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0)) ? 29 : 28
+  return [4, 6, 9, 11].indexOf(month) !== -1 ? 30 : 31
+}
+
+// Today in UTC, as the helper reads it: { year, month, day }.
+function auditToday(nowMs) {
+  var d = new Date(nowMs)
+  return { year: d.getUTCFullYear(), month: d.getUTCMonth() + 1, day: d.getUTCDate() }
+}
+
+function auditNumber(value) {
+  if (typeof value === "number") return Number.isInteger(value) ? value : null
+  if (typeof value !== "string") return null
+  var s = value.trim()
+  return s !== "" && s.length <= 4 && /^[0-9]+$/.test(s) ? Number(s) : null
+}
+
+function auditCardExpiry(card, today) {
+  if (!card || typeof card !== "object") return null
+  var month = auditNumber(card.expMonth)
+  var year = auditNumber(card.expYear)
+  if (month === null || year === null || month < 1 || month > 12) return null
+  if (year < 100) year += 2000
+  var left = auditDaysFromCivil(year, month, auditDaysInMonth(year, month))
+    - auditDaysFromCivil(today.year, today.month, today.day)
+  var state = left < 0 ? "expired" : left <= AUDIT_EXPIRY_WARNING_DAYS ? "expiring" : ""
+  if (!state) return null
+  return { state: state, expiry: (month < 10 ? "0" : "") + month + "/" + year }
+}
+
+function auditText(item, path) {
+  var node = item
+  for (var i = 0; i < path.length; i++) {
+    if (!node || typeof node !== "object") return ""
+    node = node[path[i]]
+  }
+  return typeof node === "string" ? node : ""
+}
+
+function auditKind(item) {
+  return typeof item.type === "number" && Number.isInteger(item.type) && item.type >= 0 ? item.type : 0
+}
+
+function auditUris(item) {
+  var list = item.login && Array.isArray(item.login.uris) ? item.login.uris : []
+  return list.filter(function(e) { return e && typeof e.uri === "string" }).map(function(e) { return e.uri })
+}
+
+function auditLogins(items) {
+  var out = []
+  items.forEach(function(item, at) {
+    if (!item || typeof item !== "object" || auditKind(item) !== 1) return
+    var password = auditText(item, ["login", "password"])
+    if (password !== "") out.push({ at: at, password: password })
+  })
+  return out
+}
+
+// audit.rs audit(): the same report from whole items (rawObject) held here.
+function auditItems(items, today) {
+  var list = Array.isArray(items) ? items : []
+  var logins = auditLogins(list)
+  var byPassword = {}
+  var groups = []
+  logins.forEach(function(login) {
+    var key = "\u0000" + login.password
+    if (!byPassword[key]) { byPassword[key] = []; groups.push(byPassword[key]) }
+    byPassword[key].push(login.at)
+  })
+  byPassword = null
+  var reuse = {}
+  groups.filter(function(g) { return g.length > 1 })
+    .sort(function(a, b) { return a[0] - b[0] })
+    .forEach(function(members, n) {
+      members.forEach(function(at) { reuse[at] = { group: n + 1, count: members.length } })
+    })
+
+  var counts = { expired: 0, expiring: 0, insecure: 0, no2fa: 0, reused: 0, weak: 0 }
+  var found = []
+  list.forEach(function(item, at) {
+    if (!item || typeof item !== "object" || typeof item.id !== "string") return
+    var issues = []
+    var entry = {}
+    var kind = auditKind(item)
+    if (kind === 1) {
+      var password = auditText(item, ["login", "password"])
+      var links = auditUris(item)
+      if (password !== "") {
+        var rated = passwordStrength(password, auditText(item, ["login", "username"]), links.map(auditUriHost))
+        if (reuse[at]) {
+          issues.push("reused")
+          entry.reuseGroup = reuse[at].group
+          entry.reuseCount = reuse[at].count
+        }
+        if (rated.score <= 1) issues.push("weak")
+        entry.strength = rated
+        if (auditText(item, ["login", "totp"]) === "") issues.push("no2fa")
+      }
+      var insecure = links.filter(isInsecureUri).length
+      if (insecure > 0) {
+        issues.push("insecure")
+        entry.insecureUris = insecure
+      }
+    } else if (kind === 3) {
+      var expiry = auditCardExpiry(item.card, today)
+      if (expiry) {
+        issues.push(expiry.state)
+        entry.expiry = expiry.expiry
+      }
+    }
+    if (issues.length === 0) return
+    issues.forEach(function(issue) { counts[issue] += 1 })
+    entry.id = item.id
+    entry.issues = issues
+    found.push(entry)
+  })
+  return { scanned: list.length, counts: counts, items: found }
+}
+
+// A report as either side gave it, or null if it is not one: the panel keeps
+// only what it draws.
+function parseAuditReport(value) {
+  if (!value || typeof value !== "object" || !Array.isArray(value.items)) return null
+  var items = []
+  value.items.forEach(function(entry) {
+    if (!entry || typeof entry.id !== "string" || !Array.isArray(entry.issues)) return
+    var strength = entry.strength && typeof entry.strength === "object" ? entry.strength : null
+    items.push({
+      id: entry.id,
+      issues: entry.issues.filter(function(i) { return typeof i === "string" }),
+      reuseGroup: Number(entry.reuseGroup) || 0,
+      reuseCount: Number(entry.reuseCount) || 0,
+      tier: strength ? String(strength.tier || "") : "",
+      reasons: strength && Array.isArray(strength.reasons) ? strength.reasons.map(String) : [],
+      insecureUris: Number(entry.insecureUris) || 0,
+      expiry: typeof entry.expiry === "string" ? entry.expiry : ""
+    })
+  })
+  return { scanned: Number(value.scanned) || 0, items: items }
+}
+
+// --- the breach check -------------------------------------------------------
+//
+// Have I Been Pwned's range API, by k-anonymity: only the first five hex
+// digits of a password's SHA-1 are sent, with padding asked for so the
+// answer's size says nothing either, and the full hash is compared locally
+// (in the helper when it is up). Run only when the user asks.
+
+var BREACH_RANGE_URL = "https://api.pwnedpasswords.com/range/"
+var BREACH_PREFIXES_ENV = "QSBW_HIBP_PREFIXES"
+// Prefixes per fetch: each padded answer is ~40 KiB, capped at
+// BREACH_RANGE_MAX_BYTES, so a batch's breachMatch line stays well inside the
+// helper's 4 MiB.
+var BREACH_BATCH = 16
+var BREACH_RANGE_MAX_BYTES = 131072
+var BREACH_TIMEOUT_SECS = 15
+
+function breachBatchSize() { return BREACH_BATCH }
+function breachPrefixesEnvVar() { return BREACH_PREFIXES_ENV }
+
+function isBreachPrefix(text) { return typeof text === "string" && /^[0-9A-F]{5}$/.test(text) }
+
+// One batch's fetch. The prefixes come in the environment and reach curl on
+// its stdin as a config line, so neither the shell's nor curl's argv holds
+// one. Each answer is headed `#PREFIX`; a failed one is `!PREFIX` instead.
+function breachRangeCommand() {
+  var script = "set -o pipefail; for p in $" + BREACH_PREFIXES_ENV + "; do "
+    + "case \"$p\" in [0-9A-F][0-9A-F][0-9A-F][0-9A-F][0-9A-F]) ;; *) continue;; esac; "
+    + "if out=\"$(printf 'url = \"" + BREACH_RANGE_URL + "%s\"\\n' \"$p\" | curl -q -sS --fail -K - "
+    + "--proto =https --proto-redir =https --max-redirs 0 --noproxy '' "
+    + "--max-time " + BREACH_TIMEOUT_SECS + " --connect-timeout " + BREACH_TIMEOUT_SECS + " "
+    + "--max-filesize " + BREACH_RANGE_MAX_BYTES + " -H 'Add-Padding: true' -A qs-bitwarden-cli-breach-check "
+    + "| head -c " + (BREACH_RANGE_MAX_BYTES + 1) + ")\" && [ \"${#out}\" -le " + BREACH_RANGE_MAX_BYTES + " ]; "
+    + "then printf '#%s\\n%s\\n' \"$p\" \"$out\"; else printf '!%s\\n' \"$p\"; fi; done"
+  return ["bash", "-c", script]
+}
+
+// { ranges: { PREFIX: body }, failed: [PREFIX] } for the prefixes asked.
+function parseBreachRanges(text, asked) {
+  var wanted = {}
+  ;(asked || []).forEach(function(p) { if (isBreachPrefix(p)) wanted[p] = true })
+  var ranges = {}
+  var failed = []
+  var current = ""
+  String(text || "").split("\n").forEach(function(line) {
+    var head = line.replace(/\r$/, "")
+    if (/^[#!][0-9A-F]{5}$/.test(head)) {
+      current = head.charAt(0) === "#" && wanted[head.slice(1)] ? head.slice(1) : ""
+      if (current) ranges[current] = ""
+      else if (wanted[head.slice(1)]) failed.push(head.slice(1))
+      return
+    }
+    if (current) ranges[current] += line + "\n"
+  })
+  Object.keys(wanted).forEach(function(p) {
+    if (ranges[p] === undefined && failed.indexOf(p) === -1) failed.push(p)
+  })
+  return { ranges: ranges, failed: failed }
+}
+
+// SHA-1 (FIPS 180-4) of a string's UTF-8, as 40 uppercase hex digits: for a
+// vault held in the shell, where there is no helper to hash in.
+function sha1Hex(text) {
+  var bytes = []
+  var s = String(text)
+  for (var i = 0; i < s.length; i++) {
+    var c = s.codePointAt(i)
+    if (c > 0xffff) i++
+    if (c < 0x80) bytes.push(c)
+    else if (c < 0x800) bytes.push(0xc0 | c >> 6, 0x80 | c & 63)
+    else if (c < 0x10000) bytes.push(0xe0 | c >> 12, 0x80 | c >> 6 & 63, 0x80 | c & 63)
+    else bytes.push(0xf0 | c >> 18, 0x80 | c >> 12 & 63, 0x80 | c >> 6 & 63, 0x80 | c & 63)
+  }
+  var bitLen = bytes.length * 8
+  bytes.push(0x80)
+  while (bytes.length % 64 !== 56) bytes.push(0)
+  for (i = 7; i >= 0; i--) bytes.push(i >= 4 ? 0 : (bitLen >>> (i * 8)) & 0xff)
+  var h = [0x67452301, 0xefcdab89, 0x98badcfe, 0x10325476, 0xc3d2e1f0]
+  var w = new Array(80)
+  for (var block = 0; block < bytes.length; block += 64) {
+    for (var t = 0; t < 16; t++) {
+      w[t] = (bytes[block + 4 * t] << 24) | (bytes[block + 4 * t + 1] << 16)
+        | (bytes[block + 4 * t + 2] << 8) | bytes[block + 4 * t + 3]
+    }
+    for (t = 16; t < 80; t++) {
+      var x = w[t - 3] ^ w[t - 8] ^ w[t - 14] ^ w[t - 16]
+      w[t] = (x << 1) | (x >>> 31)
+    }
+    var a = h[0], b = h[1], c2 = h[2], d = h[3], e = h[4]
+    for (t = 0; t < 80; t++) {
+      var f = t < 20 ? (b & c2) | (~b & d) : t < 40 ? b ^ c2 ^ d : t < 60 ? (b & c2) | (b & d) | (c2 & d) : b ^ c2 ^ d
+      var k = t < 20 ? 0x5a827999 : t < 40 ? 0x6ed9eba1 : t < 60 ? 0x8f1bbcdc : 0xca62c1d6
+      var tmp = (((a << 5) | (a >>> 27)) + f + e + k + w[t]) | 0
+      e = d; d = c2; c2 = (b << 30) | (b >>> 2); b = a; a = tmp
+    }
+    h[0] = (h[0] + a) | 0; h[1] = (h[1] + b) | 0; h[2] = (h[2] + c2) | 0
+    h[3] = (h[3] + d) | 0; h[4] = (h[4] + e) | 0
+  }
+  bytes.fill(0)
+  return h.map(function(v) { return ("00000000" + (v >>> 0).toString(16)).slice(-8) }).join("").toUpperCase()
+}
+
+// audit.rs breach_prefixes(), for a vault held in the shell.
+function breachPrefixesOf(items) {
+  var seen = {}
+  auditLogins(Array.isArray(items) ? items : []).forEach(function(login) {
+    seen[sha1Hex(login.password).slice(0, 5)] = true
+  })
+  return Object.keys(seen).sort()
+}
+
+// audit.rs parse_range(): `SUFFIX:COUNT` lines, or null.
+function parseBreachRange(body) {
+  var entries = []
+  var lines = String(body || "").split("\n")
+  for (var i = 0; i < lines.length; i++) {
+    var line = lines[i].replace(/\r$/, "")
+    if (line === "") continue
+    var m = /^([0-9A-Fa-f]{35}):([0-9]{1,19})$/.exec(line)
+    if (!m) return null
+    entries.push({ suffix: m[1].toUpperCase(), count: Number(m[2]) })
+  }
+  return entries.length > 0 ? entries : null
+}
+
+// audit.rs breach_match(), for a vault held in the shell.
+function breachMatchItems(items, ranges) {
+  var list = Array.isArray(items) ? items : []
+  var parsed = {}
+  Object.keys(ranges || {}).sort().forEach(function(prefix) {
+    var entries = isBreachPrefix(prefix) ? parseBreachRange(ranges[prefix]) : null
+    if (entries) parsed[prefix] = entries
+  })
+  var breached = []
+  auditLogins(list).forEach(function(login) {
+    var hash = sha1Hex(login.password)
+    var entries = parsed[hash.slice(0, 5)]
+    if (!entries) return
+    var count = 0
+    entries.forEach(function(e) { if (e.count > 0 && e.suffix === hash.slice(5)) count = Math.max(count, e.count) })
+    if (count > 0) breached.push({ id: list[login.at].id, count: count })
+  })
+  return { checked: Object.keys(parsed), breached: breached }
+}
+
+// --- the screen -------------------------------------------------------------
+
+// The tabs, in order. "all" is every critical finding; a missing second
+// factor is advice, so it has a tab of its own and is not counted there.
+var WATCHTOWER_FILTERS = [
+  { id: "all", label: "All issues" },
+  { id: "breached", label: "Breached" },
+  { id: "reused", label: "Reused" },
+  { id: "weak", label: "Weak" },
+  { id: "cards", label: "Expiring cards" },
+  { id: "insecure", label: "Unsecured HTTP" },
+  { id: "no2fa", label: "Missing 2FA" }
+]
+var WATCHTOWER_ORDER = ["breached", "reused", "weak", "expired", "insecure", "expiring", "no2fa"]
+
+function watchtowerFilters() { return WATCHTOWER_FILTERS }
+
+function watchtowerMatches(issues, filter) {
+  if (filter === "all") return issues.some(function(i) { return i !== "no2fa" })
+  if (filter === "cards") return issues.indexOf("expired") !== -1 || issues.indexOf("expiring") !== -1
+  return issues.indexOf(filter) !== -1
+}
+
+function watchtowerBadge(issue, entry, breachCount) {
+  switch (issue) {
+    case "breached": return "Breached" + (breachCount > 0 ? " (" + String(breachCount).replace(/\B(?=(\d{3})+$)/g, ",") + " times)" : "")
+    case "reused": return "Reused on " + entry.reuseCount + " items"
+    case "weak": return "Weak" + (entry.reasons.length ? ": " + entry.reasons.join(", ") : "")
+    case "expired": return "Card expired " + entry.expiry
+    case "expiring": return "Card expires " + entry.expiry
+    case "insecure": return entry.insecureUris > 1 ? entry.insecureUris + " HTTP websites" : "HTTP website"
+    case "no2fa": return "No 2FA code"
+  }
+  return issue
+}
+
+// The rows a tab lists: each flagged item still in `items`, most severe
+// first, then by name. `breached` is { id: count } from the breach check.
+function watchtowerRows(report, items, breached, filter) {
+  var byId = {}
+  ;(items || []).forEach(function(item) { byId[String(item.id)] = item })
+  var hits = breached || {}
+  var entries = {}
+  ;((report && report.items) || []).forEach(function(entry) { entries[entry.id] = entry })
+  Object.keys(hits).forEach(function(id) {
+    if (!entries[id]) entries[id] = { id: id, issues: [], reuseGroup: 0, reuseCount: 0, tier: "", reasons: [], insecureUris: 0, expiry: "" }
+  })
+  var rows = []
+  Object.keys(entries).forEach(function(id) {
+    var item = byId[id]
+    if (!item) return
+    var entry = entries[id]
+    var issues = (hits[id] ? ["breached"] : []).concat(entry.issues)
+    if (!watchtowerMatches(issues, filter || "all")) return
+    issues.sort(function(a, b) { return WATCHTOWER_ORDER.indexOf(a) - WATCHTOWER_ORDER.indexOf(b) })
+    rows.push({
+      id: id,
+      item: item,
+      name: String(item.name || "Untitled"),
+      issues: issues,
+      badges: issues.map(function(issue) { return watchtowerBadge(issue, entry, Number(hits[id]) || 0) }),
+      tier: entry.tier,
+      rank: WATCHTOWER_ORDER.indexOf(issues[0]),
+      // A new password fixes these; the generator is offered for them.
+      rotatable: Number(item.typeCode) === 1
+        && issues.some(function(i) { return i === "breached" || i === "reused" || i === "weak" })
+    })
+  })
+  rows.sort(function(a, b) { return a.rank - b.rank || a.name.localeCompare(b.name) })
+  return rows
+}
+
+// { filterId: count } over the same rows the tabs list.
+function watchtowerCounts(report, items, breached) {
+  var counts = {}
+  WATCHTOWER_FILTERS.forEach(function(f) {
+    counts[f.id] = watchtowerRows(report, items, breached, f.id).length
+  })
+  return counts
+}
+
+// --- guided rotation ----------------------------------------------------------
+
+var ROTATION_PASSWORD_ENV = "QSBW_ROTATED_PASSWORD"
+
+function rotationPasswordEnvVar() { return ROTATION_PASSWORD_ENV }
+
+// `bw edit item` for a rotation: the item as the vault has it now (`bw get
+// item`), its password set from ROTATION_PASSWORD_ENV, which the helper fills
+// from the held secret, then the save every edit takes. Neither the item nor
+// the new password passes through the panel. `bw edit` moves the old
+// password into the history, as for any edit. Anything but a login, or no
+// password, fails before the save.
+function rotationSaveCommand(itemId) {
+  var prelude = ITEM_ENV + "=$(bw get item -- " + shellQuote(itemId) + " | head -c " + (MAX_DETAIL_BYTES + 1)
+    + " | jq -c " + shellQuote("if .type == 1 and (env." + ROTATION_PASSWORD_ENV + " | length) > 0"
+      + " then .login.password = env." + ROTATION_PASSWORD_ENV + " else error(\"not a login, or no new password\") end")
+    + ") || exit 1\n"
+    + "if [ \"${#" + ITEM_ENV + "}\" -gt " + MAX_DETAIL_BYTES + " ]; then exit 1; fi\n"
+  return savePipelineScript("bw edit item -- " + shellQuote(itemId), prelude)
+}
+
+// What "Copy & Open Site" opens: the first website that can be opened, or "".
+function rotationSiteUrl(item) {
+  var uris = item && Array.isArray(item.uris) ? item.uris : []
+  for (var i = 0; i < uris.length; i++) {
+    var resolved = normalizeOpenableUrl(uris[i])
+    if (resolved.ok) return resolved.url
+  }
+  return ""
 }

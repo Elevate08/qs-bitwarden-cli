@@ -112,6 +112,25 @@ pub enum Request {
         q: u64,
         query: String,
     },
+    /// The vault health audit (`audit::audit`): ids and findings, never a
+    /// password or anything derived from one.
+    Audit {
+        v: u8,
+        q: u64,
+    },
+    /// The first five hex digits of each login password's SHA-1, sorted and
+    /// each once, for the breach check the user asked for.
+    BreachPrefixes {
+        v: u8,
+        q: u64,
+    },
+    /// The range API's answers (prefix -> body) for those prefixes: which
+    /// items' passwords are in them is worked out here.
+    BreachMatch {
+        v: u8,
+        q: u64,
+        ranges: BTreeMap<String, String>,
+    },
     /// The list read staged under `stage` (a `vaultStage` capture's exit
     /// says which) becomes the store's items. Answered: a failure means
     /// that read is no longer the one staged, and nothing changed.
@@ -147,6 +166,9 @@ impl Request {
             | Self::AutoType { v, .. }
             | Self::Totp { v, .. }
             | Self::Search { v, .. }
+            | Self::Audit { v, .. }
+            | Self::BreachPrefixes { v, .. }
+            | Self::BreachMatch { v, .. }
             | Self::CommitVault { v, .. }
             | Self::DiscardVault { v, .. }
             | Self::Shutdown { v } => *v,
@@ -311,6 +333,24 @@ mod tests {
         // Nothing to type but what the helper holds: no text of the panel's.
         assert!(parse(r#"{"type":"autoType","v":1,"q":7,"id":"a","text":"x"}"#).is_err());
         assert!(parse(r#"{"type":"autoType","v":2,"q":7,"id":"a"}"#).is_err());
+    }
+
+    #[test]
+    fn audit_requests_are_strict() {
+        assert!(matches!(
+            parse(r#"{"type":"audit","v":1,"q":3}"#),
+            Ok(Request::Audit { q: 3, .. })
+        ));
+        // The audit takes nothing from the panel, and says nothing of a
+        // password it is asked about.
+        assert!(parse(r#"{"type":"audit","v":1,"q":3,"id":"a"}"#).is_err());
+        assert!(parse(r#"{"type":"breachPrefixes","v":1,"q":3,"all":true}"#).is_err());
+        assert!(matches!(
+            parse(r#"{"type":"breachMatch","v":1,"q":4,"ranges":{"ABCDE":"x"}}"#),
+            Ok(Request::BreachMatch { q: 4, .. })
+        ));
+        assert!(parse(r#"{"type":"breachMatch","v":1,"q":4}"#).is_err());
+        assert!(parse(r#"{"type":"breachMatch","v":1,"q":4,"ranges":{"ABCDE":1}}"#).is_err());
     }
 
     #[test]

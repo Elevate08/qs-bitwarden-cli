@@ -58,7 +58,7 @@ function makeVault(items, fallback) {
     totpFollowupTimer: { stop() {} }, autoTotpTimer: { stop() {} },
     screenBeforeAccounts: "main", screenBeforeSettings: "main", restored: [], restoreItemForm(f) { v.restored.push(f) },
     // The list read: `listProc.running` while one is in flight.
-    listProc: { running: false, command: [] }, listReadError: "", sshCapability: "", syncReloadPending: false,
+    listProc: { running: false, command: [] }, listReadError: "", watchtowerReport: null, sshCapability: "", syncReloadPending: false,
     isSyncing: false, backgroundSync: false, metadataLoadPending: false, statusRefreshAfterItems: false,
     deferredMetadataTimer: { restart() {} }, maybeStartupLoad() {},
     pendingSave: null, formIsEditing: true, formItemId: "g1", itemChangeError: "",

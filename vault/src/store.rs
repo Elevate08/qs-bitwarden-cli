@@ -264,6 +264,19 @@ impl Store {
         self.index.get(id).map(|at| self.items[*at].full.as_str())
     }
 
+    /// `f` over every held item, parsed; each parse is wiped before it is
+    /// dropped. For the audit, which needs them all at once.
+    pub fn with_items<R>(&self, f: impl FnOnce(&[Value]) -> R) -> R {
+        let mut parsed: Vec<Value> = self
+            .items
+            .iter()
+            .filter_map(|held| serde_json::from_str(&held.full).ok())
+            .collect();
+        let out = f(&parsed);
+        parsed.iter_mut().for_each(wipe_value);
+        out
+    }
+
     /// One string at `path` of a held item.
     pub fn value_at(&self, id: &str, path: &[&str]) -> Option<Zeroizing<String>> {
         self.string_of(id, |item| get_value(item, path))

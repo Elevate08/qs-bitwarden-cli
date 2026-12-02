@@ -1221,6 +1221,15 @@ Panel {
               onClicked: root.vault.openSends()
             }
 
+            // Watchtower (vault health) Button
+            PanelActionButton {
+              visible: root.vault.status === "unlocked" && root.vault.activeScreen !== "watchtower"
+              iconText: "󰒃"
+              tooltipText: "Vault health (Alt+H)"
+              fontFamily: root.fontFamily
+              onClicked: root.vault.openWatchtower()
+            }
+
             // Generator Button
             PanelActionButton {
               visible: root.vault.status === "unlocked" && root.vault.activeScreen !== "generator"
@@ -1328,6 +1337,73 @@ Panel {
                 if (item) root.protect(item, function() { root.vault.copyTotpCode(item) })
                 root.vault.totpFollowupActive = false
               }
+            }
+          }
+        }
+
+        // -------------------------------------------------------------------
+        // Guided rotation banner (Watchtower's Rotate)
+        // -------------------------------------------------------------------
+        // On every screen while a rotation is open, so its staged password
+        // is saved or discarded and never forgotten about.
+        BorderSurface {
+          visible: root.vault.status === "unlocked" && root.vault.rotationActive
+          width: parent.width
+          implicitHeight: rotationBannerRow.implicitHeight + Style.space(12)
+          color: Util.alpha(Color.accent, 0.2)
+          radius: Style.cornerRadius
+          borderSpec: Border.surfaceSpec("menu", "border", Color.accent, 1)
+
+          Row {
+            id: rotationBannerRow
+            anchors.centerIn: parent
+            width: parent.width - Style.space(16)
+            spacing: Style.space(8)
+
+            Column {
+              anchors.verticalCenter: parent.verticalCenter
+              width: parent.width - rotationSaveBtn.width - rotationDiscardBtn.width - Style.space(16)
+              spacing: 1
+
+              PanelText {
+                width: parent.width
+                text: "Rotating password for " + root.vault.rotationItemName
+                color: root.fg
+                font.pixelSize: Style.font.bodySmall
+                font.bold: true
+                elide: Text.ElideRight
+              }
+
+              PanelText {
+                width: parent.width
+                text: root.vault.rotationSaving ? "Saving to vault..."
+                  : root.vault.rotationStaged
+                  ? "Change it on the website, then Save to vault. Locking first discards the new password."
+                  : "Generate a password, then Copy & Open Site."
+                color: Color.accent
+                font.pixelSize: Style.font.caption
+                wrapMode: Text.WordWrap
+              }
+            }
+
+            PanelButton {
+              id: rotationSaveBtn
+              anchors.verticalCenter: parent.verticalCenter
+              text: "Save to vault"
+              selected: true
+              accent: Color.accent
+              fontSize: Style.font.caption
+              enabled: root.vault.rotationStaged && !root.vault.rotationSaving
+              onClicked: root.vault.saveRotation()
+            }
+
+            PanelButton {
+              id: rotationDiscardBtn
+              anchors.verticalCenter: parent.verticalCenter
+              text: "Discard"
+              fontSize: Style.font.caption
+              enabled: !root.vault.rotationSaving
+              onClicked: root.vault.discardRotation()
             }
           }
         }
@@ -1849,6 +1925,14 @@ Panel {
         }
 
         // -------------------------------------------------------------------
+        // SCREEN 0w: WATCHTOWER (vault health), in WatchtowerScreen.qml.
+        // -------------------------------------------------------------------
+        WatchtowerScreen {
+          panel: root
+          vault: root.vault
+        }
+
+        // -------------------------------------------------------------------
         // SCREEN 0g: FIDO2 SETUP, in FidoSetupScreen.qml.
         // -------------------------------------------------------------------
         FidoSetupScreen {
@@ -1873,9 +1957,22 @@ Panel {
 
             PanelSeparator { width: parent.width }
 
-            Row {
+            Flow {
               width: parent.width
               spacing: Style.space(8)
+
+              // A rotation (Watchtower's Rotate): copy the value, hold it for
+              // the save and open the login's website.
+              PanelButton {
+                visible: root.vault.rotationActive && !root.vault.generatorFeedsForm
+                text: "Copy & Open Site"
+                iconText: "󰏌"
+                fontSize: Style.font.bodySmall
+                selected: true
+                accent: Color.accent
+                enabled: !root.vault.genBusy && root.vault.genValue !== "" && !root.vault.rotationSaving
+                onClicked: root.vault.copyRotationAndOpen()
+              }
 
               PanelButton {
                 text: root.vault.generatorFeedsForm ? "Back to item (Esc)" : "Back (Esc)"
