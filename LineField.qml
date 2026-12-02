@@ -61,6 +61,7 @@ FocusScope {
   readonly property real leftPadding: editor.leftPadding
   readonly property rect cursorRectangle: editor.cursorRectangle
   readonly property real contentWidth: editor.contentWidth
+  readonly property real contentHeight: editor.contentHeight
 
   // One clipboard read, stopped outside the shell. head closes the pipe.
   readonly property int pasteByteCap: 65536
