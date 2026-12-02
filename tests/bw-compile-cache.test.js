@@ -542,6 +542,8 @@ check("a bw that is given the master password or a login's credentials never get
     sanitizedListCommand: ["cached", /listProc\.environment = root\.vaultListEnv\(/, bwEnvOf("listProc")],
     createItemCommand: ["cached", bwEnvOf("createItemProc")],
     editItemCommand: ["cached", bwEnvOf("editItemProc")],
+    // A rotation's save: the same process, its password from the helper.
+    rotationSaveCommand: ["cached", bwEnvOf("editItemProc")],
     attachmentDownloadCommand: ["cached", bwEnvOf("attachmentProc")],
     // Never the cache, setting on or off. First the ones that are given the
     // master password or a login's credentials.

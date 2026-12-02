@@ -81,7 +81,7 @@ function fixture() {
     autoSyncReloadPending: false, metadataLoadPending: false, metadataForceRefresh: false,
     statusRefreshAfterItems: false, sendsLoading: false, formCollectionsLoading: false,
     formCollections: [], formCollectionIds: [],
-    errorMessage: "", listReadError: "", itemChangeError: "", autoSyncError: "auto", listReadMode: "", listReadEarly: false,
+    errorMessage: "", listReadError: "", watchtowerReport: null, itemChangeError: "", autoSyncError: "auto", listReadMode: "", listReadEarly: false,
     listAgentBranchActive: false, listRetriedWithoutAgent: false, sshCapability: "",
     sshAgentGateOpen: false, sshAgentNextLoadId: "", sshAgentEpoch: 0, sshAgentLoadId: "",
     sshAgentLoadActive: false, sshAgentLoadedForVaultEpoch: -1, sshAgentProc: { stdinEnabled: false },

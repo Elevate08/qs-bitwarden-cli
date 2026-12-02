@@ -253,7 +253,8 @@ check("Panel.qml reaches every vault member through root.vault",
   unqualified.length === 0, "reached another way: " + unqualified.join(", "))
 
 for (const file of ["AutoTypeKeybind.qml", "CustomFieldsEditor.qml", "SshAgentSettings.qml", "SshApprovalPopup.qml",
-                    "SshApprovalScreen.qml", "SshUnlockScreen.qml", "UnlockForm.qml", "RepromptConfirm.qml"]) {
+                    "SshApprovalScreen.qml", "SshUnlockScreen.qml", "UnlockForm.qml", "RepromptConfirm.qml",
+                    "WatchtowerScreen.qml"]) {
   const src = code(read(file))
   const viaPanel = [...src.matchAll(/\bpanel\.([A-Za-z_]\w*)/g)].map(m => m[1])
     .filter(n => vaultMembers.has(n) && !shared.has(n))
@@ -308,7 +309,8 @@ for (const [file, src] of [["Panel.qml", panel], ["AutoTypeKeybind.qml", read("A
     ["CustomFieldsEditor.qml", read("CustomFieldsEditor.qml")],
     ["SshAgentSettings.qml", read("SshAgentSettings.qml")], ["SshApprovalPopup.qml", read("SshApprovalPopup.qml")],
     ["SshApprovalScreen.qml", read("SshApprovalScreen.qml")], ["SshUnlockScreen.qml", read("SshUnlockScreen.qml")],
-    ["UnlockForm.qml", read("UnlockForm.qml")], ["RepromptConfirm.qml", read("RepromptConfirm.qml")]]) {
+    ["UnlockForm.qml", read("UnlockForm.qml")], ["RepromptConfirm.qml", read("RepromptConfirm.qml")],
+    ["WatchtowerScreen.qml", read("WatchtowerScreen.qml")]]) {
   for (const m of code(src).matchAll(/\bvault\.([A-Za-z_]\w*)/g)) {
     if (!vaultApi.has(m[1])) unreachable.push(`${file}: vault.${m[1]}`)
   }
