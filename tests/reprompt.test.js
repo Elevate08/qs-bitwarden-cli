@@ -145,7 +145,8 @@ check("the TOTP that follows Enter's copy is not asked for again",
 check("a lock forgets it", /clearRepromptGrant\(\)/.test(body("dropVaultSecrets")), body("dropVaultSecrets"))
 check("closing the panel forgets it",
   /clearRepromptGrant\(\)/.test(src.slice(src.indexOf("onOpenedChanged:"), src.indexOf("onOpenedChanged:") + 200)), "")
-const screen = src.slice(src.indexOf("onCurrentScreenChanged:"), src.indexOf("onCurrentScreenChanged:") + 1400)
+const screenStart = src.indexOf("onCurrentScreenChanged:")
+const screen = src.slice(screenStart, src.indexOf("\n  }\n", screenStart) + 4)
 check("leaving the item (detail, its edit form, a generator trip from it) forgets it",
   /if \(!inItem\) \{\s*clearRepromptGrant\(\)/.test(screen) && /if \(repromptPending\) cancelReprompt\(\)/.test(screen), screen)
 check("opening another item forgets it",

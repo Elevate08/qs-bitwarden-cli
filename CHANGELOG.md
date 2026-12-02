@@ -4,6 +4,53 @@
 
 ### Added
 
+- **Quick Access launcher and inline search filters.** A centered launcher
+  (`quickAccess` / `closeQuickAccess` IPC) opens over the focused monitor with
+  search already focused, a live detail preview, keyboard copy and auto-type,
+  and items used since unlocking listed ahead of the rest (kept in memory only
+  and dropped on lock). The search box in both the panel and Quick Access also
+  parses inline filters (`type:`, `folder:`, `org:`, `has:totp`,
+  `has:attachment`, `is:fav`) and shows them as clickable chips.
+- **Tactile split-view preview, click-to-copy fields, inline favorites and
+  Shift+Enter.** Side by side, the highlighted row is previewed automatically
+  as you move without learning suggestions or loading secrets into QML. Click
+  anywhere on a detail field, password, SSH key/fingerprint or URL row to copy
+  it with an inline "Copied" badge; SSH keys and URLs gain dedicated copy
+  buttons. Toggle favorites from the header star, `*` or Ctrl+K, and press
+  Shift+Enter to open a login's website and copy (or arm) its password in one
+  step.
+- **Display in Large Type.** Spell out a password, card number, hidden custom
+  field or TOTP code in numbered, colour-coded character cells on a centered
+  overlay (<kbd>Ctrl</kbd>+<kbd>L</kbd>, the action palette, or the field's
+  button) for copying by hand onto a phone, console or BIOS. Honours master
+  password re-prompt and closes on Escape, outside click, 60 seconds, screen
+  change or vault lock.
+- **Share via Send from any item.** A detail toolbar button and Ctrl+K action
+  confirm what will be shared before reading any secret (behind any master
+  password re-prompt), then open a pre-filled Bitwarden Send with hidden text,
+  1-day deletion and 1 view. SSH keys share only their public key and
+  fingerprint; identities omit SSN, passport and licence numbers.
+- **Live status strip and SSH key setup snippets.** Armed auto-type, sensitive
+  clipboard clear countdowns and active SSH signing grants surface as compact
+  live pills with one-click Disarm, Clear now and Revoke all actions (plus a
+  matching bar tooltip line). SSH key details show per-key active approvals
+  and copyable Git signing and `ssh_config` snippets for the projected `.pub`
+  path.
+- **Watchtower vault health check and guided password rotation.** Open with
+  <kbd>Alt</kbd>+<kbd>H</kbd> or the header shield to audit reused and weak
+  passwords, expiring/expired cards, plain-HTTP sites, and logins missing TOTP
+  — computed locally inside `qs-bitwarden-vault` without returning secrets or
+  hashes to QML. An explicit, opt-in Have I Been Pwned button fetches padded
+  5-character SHA-1 prefixes and matches locally. **Rotate** opens the
+  generator for that login, copies the new password and opens the site, then
+  writes it to the vault on confirmation without passing the secret through
+  QML.
+- **Opt-in terminal secret injection (`qs-bitwarden-run`).** New Rust helper
+  (`secret-run/`) and opt-in vault-helper socket (**Settings → Secret
+  Injection**, off by default) let `qs-bitwarden-run run`, `read` and `inject`
+  resolve `bw://item/field` references into a command's environment (masked in
+  child stdout/stderr), stdout, or a `0600` file after approving each request
+  on a peer-checked centered card with optional time-bounded program grants.
 - **Start `bw` faster with Node's compile cache, if you choose to.** A new
   setting, **Start bw faster with Node's compile cache** (`bwCompileCache`),
   **off by default**. On, the `bw` commands that are not handed a password
@@ -385,6 +432,10 @@
 
 ### Fixed
 
+- **Bar shield icon sizing and badge placement.** The custom bar shield now
+  sizes itself from the glyph's painted ink bounds plus badge overhang instead
+  of filling a zero-sized parent loader, keeping the lock and install badges
+  properly tucked in the bottom-right corner without shrinking the shield.
 - **An answer given as the vault opens reaches its SSH request.** A request
   held for an unlock gets a new number once the keys are loaded; the helper
   now names the request the new number belongs to and answers to the old one
