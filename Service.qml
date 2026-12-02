@@ -411,6 +411,7 @@ Item {
           if (epoch !== root.vaultEpoch) return
           if (ok) {
             root.resetAutoLockTimer()
+            root.noteSensitiveCopy(label)
             root.flashNotification(label + " copied!")
           } else {
             root.errorMessage = "Could not read this value"
@@ -686,6 +687,8 @@ Item {
   // Whether that item asked for the master password when it was armed (and
   // so was asked): recheckArmedAutoType().
   property bool autoTypeArmReprompt: false
+  // When the arm lapses (autoTypeArmTimer), for the countdown only.
+  property double autoTypeArmDeadlineMs: 0
   // From a type's start until wtype has finished, or the helper has not
   // answered in time; `autoTypeSeq` tells a late answer it was given up on.
   property bool autoTypeBusy: false
@@ -2989,6 +2992,7 @@ Item {
   // keys (sshExportIdentities() refuses anything else).
   function exportSshPublicKeys() {
     var payload = Model.sshExportPayload(root.sshPendingPublicKeys)
+    root.sshProjectedKeys = Model.sshProjectedKeys(root.sshPendingPublicKeys)
     root.sshPendingPublicKeys = []
     if (sshExportProc.running) return
     sshExportProc.running = true
@@ -2999,6 +3003,7 @@ Item {
   // Removed on logout, account change and disable; kept on lock, like the
   // public identities themselves.
   function clearSshPublicKeys() {
+    root.sshProjectedKeys = ({})
     root.sshPendingPublicKeys = []
     root.sshPendingPublicEpoch = -1
     if (sshExportClearProc.running) return
@@ -3011,6 +3016,33 @@ Item {
   }
 
   property string sshExportError: ""
+
+  // Item id -> the projected public key file the last export named for it.
+  property var sshProjectedKeys: ({})
+
+  function sshProjectedKeyPath(itemId) {
+    var entry = sshProjectedKeys[String(itemId || "")]
+    if (!entry || sshExportError !== "") return ""
+    return Model.sshProjectedKeyPath(Quickshell.env("XDG_DATA_HOME") || "",
+      Quickshell.env("HOME") || "", entry.fileName)
+  }
+
+  function sshGrantsForItem(item) {
+    if (!sshAgentEnabled || !item) return []
+    var entry = sshProjectedKeys[String(item.id || "")]
+    return Model.sshGrantsForKey(sshGrants, [item.fingerprint, entry ? entry.fingerprint : ""])
+  }
+
+  // Setup text, not a secret: copied as the keybinding line is.
+  function copySetupSnippet(text, label) {
+    if (!text) return
+    resetAutoLockTimer()
+    var env = {}
+    env[Model.clipboardEnvVar()] = String(text)
+    Quickshell.execDetached({ command: Model.clipboardCopyPlainCommand(), environment: env })
+    forgetSensitiveCopy()
+    flashNotification(label + " copied!")
+  }
 
   function revokeSshGrant(grantId) {
     sshAgentWrite(Model.sshAgentRevokeGrantLine(grantId))
@@ -3293,6 +3325,7 @@ Item {
     if (message.type === "grants_changed") {
       root.sshGrantsAnnounced = Model.sshAgentGrantViews(message.grants, Date.now())
       root.sshGrantTick = Date.now()
+      root.scheduleLiveExpiry()
       return
     }
     if (message.type === "public_key") {
@@ -9290,6 +9323,7 @@ Item {
       environment: env
     })
     env = null
+    noteSensitiveCopy(label)
     flashNotification(notice || (label + " copied!"))
   }
 
@@ -9297,6 +9331,96 @@ Item {
   // after our copy is theirs to keep.
   function clearClipboard() {
     Quickshell.execDetached(Model.clipboardClearSensitiveCommand())
+    forgetSensitiveCopy()
+  }
+
+  // -------------------------------------------------------------------------
+  // Live status indicators (LiveStatusStrip.qml)
+  // -------------------------------------------------------------------------
+  //
+  // What is still running unseen: an armed auto-type, a secret waiting for its
+  // timed clear, SSH approvals. The clipboard clear itself is wl-copy's own
+  // `timeout`; only what it was and when it ends are held here, never the
+  // value. One 1 s ticker, while the panel is open and something is live.
+  // With it shut, liveExpiryTimer wakes once per lapse, so the bar tooltip
+  // does not go on naming what has ended.
+  property double liveNowMs: 0
+  property string sensitiveClipboardLabel: ""
+  property double sensitiveClipboardDeadlineMs: 0
+  readonly property int autoTypeRemainingSec: Model.secondsUntil(autoTypeArmDeadlineMs, liveNowMs)
+  readonly property string autoTypeArmedName: {
+    var row = autoTypeItemId !== "" ? Model.findItemById(items, autoTypeItemId) : null
+    return row ? String(row.name || "") : ""
+  }
+  readonly property int sensitiveClipboardRemainingSec: Model.secondsUntil(sensitiveClipboardDeadlineMs, liveNowMs)
+  readonly property bool liveGrantsActive: sshAgentEnabled && sshGrants.length > 0
+  readonly property bool liveIndicatorsActive: autoTypeItemId !== "" || sensitiveClipboardDeadlineMs > 0
+    || liveGrantsActive
+  readonly property string liveStatusSummary: Model.liveStatusSummary(autoTypeItemId !== "",
+    sensitiveClipboardDeadlineMs > 0, liveGrantsActive ? sshGrants.length : 0)
+
+  // A secret copy just made. With no timed clear there is nothing to count.
+  function noteSensitiveCopy(label) {
+    var sec = Math.floor(Number(clearClipboardSec) || 0)
+    if (sec <= 0) {
+      forgetSensitiveCopy()
+      return
+    }
+    liveNowMs = Date.now()
+    sensitiveClipboardLabel = String(label || "Secret")
+    sensitiveClipboardDeadlineMs = liveNowMs + sec * 1000
+    scheduleLiveExpiry()
+  }
+
+  function forgetSensitiveCopy() {
+    sensitiveClipboardLabel = ""
+    sensitiveClipboardDeadlineMs = 0
+  }
+
+  function clearSensitiveClipboardNow() {
+    clearClipboard()
+    flashNotification("Clipboard cleared")
+  }
+
+  function liveTick() {
+    liveNowMs = Date.now()
+    sshGrantTick = liveNowMs
+    if (sensitiveClipboardDeadlineMs > 0 && sensitiveClipboardDeadlineMs <= liveNowMs) forgetSensitiveCopy()
+  }
+
+  // The single shot for the next clipboard or grant lapse. The auto-type arm
+  // has its own (autoTypeArmTimer).
+  function scheduleLiveExpiry() {
+    var now = Date.now()
+    var next = sensitiveClipboardDeadlineMs > now ? sensitiveClipboardDeadlineMs : 0
+    for (var i = 0; i < sshGrantsAnnounced.length; i++) {
+      var at = Number(sshGrantsAnnounced[i].expiresAtMs) || 0
+      if (at > now && (next === 0 || at < next)) next = at
+    }
+    if (next === 0) {
+      liveExpiryTimer.stop()
+      return
+    }
+    liveExpiryTimer.interval = Math.ceil(next - now)
+    liveExpiryTimer.restart()
+  }
+
+  Timer {
+    id: liveIndicatorTicker
+    interval: 1000
+    repeat: true
+    triggeredOnStart: true
+    running: root.opened && root.liveIndicatorsActive
+    onTriggered: root.liveTick()
+  }
+
+  Timer {
+    id: liveExpiryTimer
+    repeat: false
+    onTriggered: {
+      root.liveTick()
+      root.scheduleLiveExpiry()
+    }
   }
 
   function requestPasswordCopy(itemId, typeCode, notice) {
@@ -9405,6 +9529,7 @@ Item {
     var env = {}
     env[Model.clipboardEnvVar()] = line
     Quickshell.execDetached({ command: Model.clipboardCopyPlainCommand(), environment: env })
+    forgetSensitiveCopy()
     flashNotification("Keybinding line copied")
   }
 
@@ -9416,6 +9541,7 @@ Item {
     autoTypeItemId = ""
     autoTypeArmEpoch = -1
     autoTypeArmReprompt = false
+    autoTypeArmDeadlineMs = 0
     autoTypeArmTimer.stop()
   }
 
@@ -9476,6 +9602,8 @@ Item {
       // asking while its prompt was up was confirmed all the same.
       root.autoTypeArmReprompt = root.repromptConfirmedFor(item.id)
         || root.itemNeedsReprompt(Model.findItemById(root.items, item.id) || item)
+      root.liveNowMs = Date.now()
+      root.autoTypeArmDeadlineMs = root.liveNowMs + Model.autoTypeArmMs()
       autoTypeArmTimer.restart()
       // The poll runs while armed; a reading now is normally in before the
       // key can be pressed, so the first type is not refused as stale.
@@ -9701,6 +9829,7 @@ Item {
           if (epoch !== root.vaultEpoch) return
           if (ok) {
             root.resetAutoLockTimer()
+            root.noteSensitiveCopy("Password")
             root.flashNotification(copied)
           } else {
             root.errorMessage = "Could not read this password"
@@ -10108,15 +10237,6 @@ Item {
     repeat: false
     running: root.sshAgentPhase === "starting" || root.sshAgentPhase === "handshaking"
     onTriggered: root.applySshAgentEvent({ kind: "handshakeTimeout", nowMs: Date.now() })
-  }
-
-  // Only while a grant is counting down (at most 15 minutes).
-  Timer {
-    id: sshGrantCountdown
-    interval: 1000
-    repeat: true
-    running: root.sshGrantsAnnounced.length > 0
-    onTriggered: root.sshGrantTick = Date.now()
   }
 
   Timer {
@@ -11157,7 +11277,7 @@ Item {
         epoch: root.sshAgentEpoch,
         promptShowing: root.sshPrompt !== null,
         unlockShowing: root.sshUnlockRequest !== null,
-        grants: root.sshGrants.length,
+        grants: Model.sshAgentGrantsAt(root.sshGrantsAnnounced, Date.now()).length,
         screenLocked: root.screenIsLocked,
         screenLockAgeMs: root.screenLockCheckedAt > 0 ? Math.round(Date.now() - root.screenLockCheckedAt) : -1,
         mayPrompt: root.sshAgentMayPrompt(),

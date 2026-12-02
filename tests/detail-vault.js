@@ -64,6 +64,7 @@ function makeVault(items, fallback) {
     closeFilterGroup() {}, learnFromPick() {},
     resetAutoLockTimer() {}, flashNotification(text) { v.flashes.push(text) },
     startTotpFetch(id) { v.queries.push({ kind: "bw get totp", args: { id } }) },
+    noteSensitiveCopy() {},
     copyToClipboard(value, label) { v.copied.push([value, label]) },
     startEditItemNow(item) { v.edits.push(item) },
     verifyMasterPassword(pw, done) { v.verify = done },

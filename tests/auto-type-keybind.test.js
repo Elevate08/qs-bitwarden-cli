@@ -504,6 +504,7 @@ check("the row draws the model's text, not its own",
     autoTypeKeybindResult: null, autoTypeKeybindRecheck: false, autoTypeChordCheck: null,
     autoTypeKeybindInspectProc: proc(), autoTypeKeybindActionProc: proc(), flashes: [], detached: [],
     flashNotification(m) { v.flashes.push(m) },
+    forgetSensitiveCopy() {},
     Quickshell: { execDetached(o) { v.detached.push(o) } },
   })
   const recheck = () => { v.autoTypeChordCheck = Model.autoTypeChordCheck(v.autoTypeChordText, v.autoTypeKeybind) }

@@ -6759,18 +6759,116 @@ function sshExportIdentities(identities) {
   return out
 }
 
-// Sent on stdin: argv has size limits and is world-readable.
-function sshExportPayload(identities) {
+// The files one export writes, in its order: a duplicate name's suffix
+// depends on it, so everything that names a projected file goes through here.
+function sshExportEntries(identities) {
   var taken = {}
   var entries = []
   var validated = sshExportIdentities(identities)
   for (var i = 0; i < validated.length; i++) {
     entries.push({
+      itemId: validated[i].itemId,
+      fingerprint: validated[i].fingerprint,
       fileName: sshExportFileName(validated[i].name, validated[i].itemId, taken),
       publicKey: validated[i].publicKey
     })
   }
-  return JSON.stringify(entries)
+  return entries
+}
+
+// Sent on stdin: argv has size limits and is world-readable.
+function sshExportPayload(identities) {
+  return JSON.stringify(sshExportEntries(identities).map(function(e) {
+    return { fileName: e.fileName, publicKey: e.publicKey }
+  }))
+}
+
+// What the key detail needs of an export, by item id.
+function sshProjectedKeys(identities) {
+  var out = {}
+  var entries = sshExportEntries(identities)
+  for (var i = 0; i < entries.length; i++) {
+    out[entries[i].itemId] = { fileName: entries[i].fileName, fingerprint: entries[i].fingerprint }
+  }
+  return out
+}
+
+// -------------------------------------------------------------------------
+// Developer setup snippets
+// -------------------------------------------------------------------------
+//
+// Pasted into a shell or ssh_config, and built from a file name that came
+// from a vault item's name. Anything that could end a line, drive a terminal
+// or reorder what is shown refuses the snippet ("") instead of being edited:
+// an edited path would name no file.
+var SNIPPET_UNSAFE_RE = /[\x00-\x1f\x7f-\x9f\u200b-\u200f\u2028-\u202e\u2066-\u2069\ufeff]/
+
+// The absolute path the export wrote (sshExportDirPrelude()), or "".
+function sshProjectedKeyPath(xdgDataHome, home, fileName) {
+  var name = String(fileName || "")
+  if (name === "" || name.charAt(0) === "." || name.indexOf("/") >= 0) return ""
+  var base = String(xdgDataHome || "")
+  if (base === "") base = home ? String(home) + "/.local/share" : ""
+  if (base.charAt(0) !== "/") return ""
+  var path = base + "/" + SSH_EXPORT_SUBDIR + "/" + name
+  return SNIPPET_UNSAFE_RE.test(path) ? "" : path
+}
+
+function gitSigningSnippet(pubPath) {
+  var path = String(pubPath || "")
+  if (path.charAt(0) !== "/" || SNIPPET_UNSAFE_RE.test(path)) return ""
+  return "git config --global gpg.format ssh\n"
+    + "git config --global user.signingkey " + shellQuote(path) + "\n"
+    + "git config --global commit.gpgsign true"
+}
+
+// ssh_config has no escape for `"` or `${` inside IdentityFile, and expands
+// % tokens, so the first two refuse and % is doubled.
+function sshConfigSnippet(pubPath, host) {
+  var path = String(pubPath || "")
+  if (path.charAt(0) !== "/" || SNIPPET_UNSAFE_RE.test(path)) return ""
+  if (path.indexOf("\"") >= 0 || path.indexOf("\\") >= 0 || path.indexOf("${") >= 0) return ""
+  var pattern = String(host || "").replace(/[^A-Za-z0-9._*?-]/g, "") || "<host>"
+  return "Host " + pattern + "\n"
+    + "  IdentityFile \"" + path.replace(/%/g, "%%") + "\"\n"
+    + "  IdentitiesOnly yes"
+}
+
+// The grants signing with one key, by either fingerprint known for it (the
+// vault item's and the companion's).
+function sshGrantsForKey(grants, fingerprints) {
+  var wanted = (fingerprints || []).filter(function(f) { return !!f })
+  return (grants || []).filter(function(g) { return wanted.indexOf(g.fingerprint) >= 0 })
+}
+
+// -------------------------------------------------------------------------
+// Live status indicators
+// -------------------------------------------------------------------------
+
+// Whole seconds until `deadlineMs`; 0 once passed or never set.
+function secondsUntil(deadlineMs, nowMs) {
+  var left = Math.ceil((Number(deadlineMs) - Number(nowMs)) / 1000)
+  return deadlineMs > 0 && left > 0 ? left : 0
+}
+
+// "1 approval · 4m left", or the shortest and longest of several.
+function sshGrantsSummary(grants) {
+  var list = grants || []
+  if (list.length === 0) return ""
+  var left = list.map(function(g) { return g.remainingSec })
+  var low = Math.min.apply(null, left)
+  var high = Math.max.apply(null, left)
+  return list.length + (list.length === 1 ? " SSH approval · " : " SSH approvals · ")
+    + (low === high ? formatDuration(low) : formatDuration(low) + " to " + formatDuration(high)) + " left"
+}
+
+// The bar tooltip's line. No countdown: nothing ticks while the panel is shut.
+function liveStatusSummary(armed, clipboard, grantCount) {
+  var parts = []
+  if (armed) parts.push("auto-type armed")
+  if (clipboard) parts.push("secret on clipboard")
+  if (grantCount > 0) parts.push(grantCount + (grantCount === 1 ? " SSH approval" : " SSH approvals"))
+  return parts.join(", ")
 }
 
 var SSH_EXPORT_EXIT_NO_HOME = 3
