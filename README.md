@@ -344,6 +344,7 @@ The panel opens with the item list focused, so single-letter shortcuts work stra
 | <kbd>Shift</kbd>+<kbd>Enter</kbd> | On a login with a website: open it and copy the password (arm it, with [auto-type](#auto-type) on) |
 | <kbd>*</kbd> | Add the item to favorites, or remove it (not SSH keys); the star beside an open item's name does the same |
 | <kbd>Ctrl</kbd>+<kbd>C</kbd> | With [auto-type](#auto-type) on: copy the highlighted login's password and arm it for 30 seconds, for the `autoType` IPC to type. That is the row <kbd>Enter</kbd> acts on, the first suggestion (or first item) when the panel opens, so nothing needs selecting first; it works from the search box too, unless text is selected there. Off, or over selected text, it is the usual copy |
+| <kbd>Ctrl</kbd>+<kbd>L</kbd> | Show the highlighted item's password, or card number, in **large type**: numbered, colour-coded characters to copy by hand. Closes on <kbd>Esc</kbd>, a click outside or after 60 seconds |
 | <kbd>Ctrl</kbd>+<kbd>K</kbd> | Open the **action palette** for the highlighted item: every action it supports, with its letter, filtered as you type (<kbd>↑</kbd> / <kbd>↓</kbd> move, <kbd>Enter</kbd> runs, <kbd>Esc</kbd> closes). Works from the search box too |
 | <kbd>Enter</kbd> *(again)* | Copy the TOTP code during the follow-up window |
 | <kbd>↑</kbd> / <kbd>↓</kbd> / <kbd>j</kbd> / <kbd>k</kbd> | Move through items, or through an open filter drawer |
@@ -381,6 +382,7 @@ The panel opens with the item list focused, so single-letter shortcuts work stra
 | <kbd>k</kbd> | Copy a card's security code |
 | <kbd>m</kbd> | Copy TOTP code |
 | <kbd>Ctrl</kbd>+<kbd>C</kbd> | With [auto-type](#auto-type) on: copy a login's password and arm it for 30 seconds |
+| <kbd>Ctrl</kbd>+<kbd>L</kbd> | Show the item's password, or card number, in **large type**: numbered, colour-coded characters to copy by hand. Closes on <kbd>Esc</kbd>, a click outside or after 60 seconds |
 | <kbd>Ctrl</kbd>+<kbd>K</kbd> | Action palette for this item: copy any field it has (card and identity fields, custom fields, notes), open its website, reveal, save attachments, edit, delete |
 | <kbd>v</kbd> | Toggle re**v**eal on the item's principal secret -- the password on a login, the number on a card. Every other masked field has its own eye, and each reveals independently |
 | <kbd>*</kbd> | Add to or remove from favorites |

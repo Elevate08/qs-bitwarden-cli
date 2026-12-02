@@ -5185,8 +5185,17 @@ function itemActions(item, context) {
   if (login && item.username) push("copyUsername", "Copy username", "u")
   var armLabel = "Open website & " + (context && context.autoType ? "arm auto-type" : "copy password")
   var starLabel = item.favorite ? "Remove from favorites" : "Add to favorites"
+  var large = largeTypePrimary(item)
+  var pushLarge = function() {
+    if (large) {
+      push(large.key === "password" ? "largePassword" : "largeCard",
+        "Show " + large.label.toLowerCase() + " in large type")
+    }
+    if (login && item.hasTotp) push("largeTotp", "Show TOTP in large type")
+  }
   if (!detail) {
     if (login && item.hasTotp) push("copyTotp", "Copy TOTP code", "m")
+    pushLarge()
     if (openable) push("openWebsite", "Open website", "w")
     if (canOpenAndArm(item)) push("openAndArm", armLabel)
     if (type !== 5) push("toggleFavorite", starLabel, "*")
@@ -5206,6 +5215,7 @@ function itemActions(item, context) {
   if (card && card.code) push("copyCardCode", "Copy security code", "k")
   if (hasPassword) push("reveal", (revealed ? "Hide" : "Reveal") + " password", "v")
   else if (card && card.number) push("reveal", (revealed ? "Hide" : "Reveal") + " card number", "v")
+  pushLarge()
   if (item.hasAttachments) push("saveAttachments", "Save attachments", "a")
   if (login && toList(item.passwordHistory).length > 0) push("passwordHistory", "Password history", "h")
 
@@ -5240,6 +5250,55 @@ function itemActions(item, context) {
     push("delete", "Delete", "x")
   }
   return out
+}
+
+// What Ctrl+L spells out: a login's password or a card's number, else null.
+function largeTypePrimary(item) {
+  if (!item) return null
+  if (Number(item.typeCode) === 3) {
+    return item.card && item.card.number ? { key: "cardNumber", label: "Card number" } : null
+  }
+  var has = item.hasPassword !== undefined ? Boolean(item.hasPassword) : Boolean(item.password)
+  return isLoginItem(item) && has ? { key: "password", label: "Password" } : null
+}
+
+// One cell per code point of `text` for the large type view: what to draw,
+// its class (which picks the colour) and its 1-based position. Anything that
+// would be invisible gets a visible stand-in: a mark for a space, tab or line
+// break, the code point in hex for the rest (a no-break space is "U+A0"), so
+// none passes for another. Plain ranges rather than \p{...}, which Qt's
+// engine does not have.
+function largeTypeCells(text) {
+  // By hand: Array.from() on a string splits surrogate pairs in Qt's engine.
+  var source = String(text === undefined || text === null ? "" : text)
+  var chars = []
+  for (var at = 0; at < source.length; at += chars[chars.length - 1].length) {
+    chars.push(String.fromCodePoint(source.codePointAt(at)))
+  }
+  var marks = { 32: "\u2423", 9: "\u21e5", 10: "\u21b5", 13: "\u240d" }
+  var hidden = /^[\u0000-\u001f\u007f-\u00a0\u00ad\u061c\u115f\u1160\u1680\u180e\u2000-\u200f\u2028-\u202f\u205f-\u206f\u2800\u3000\u3164\ufe00-\ufe0f\ufeff\uffa0\ufff9-\ufffb]$/
+  var symbols = /^[\u00a1-\u00bf\u00d7\u00f7\u2010-\u2bff\u3001-\u303f]$/
+  return chars.map(function(ch, i) {
+    var code = ch.codePointAt(0)
+    var display = ch
+    var kind = "letter"
+    if (marks[code] !== undefined) {
+      display = marks[code]
+      kind = "space"
+    } else if (hidden.test(ch) || (code >= 0xe0000 && code <= 0xe0fff)) {
+      display = "U+" + code.toString(16).toUpperCase()
+      kind = "space"
+    } else if (code >= 48 && code <= 57) {
+      kind = "digit"
+    } else if (code < 128 ? !/^[A-Za-z]$/.test(ch) : (symbols.test(ch) || code >= 0x1f000)) {
+      kind = "symbol"
+    } else if (code >= 0x300 && code <= 0x36f) {
+      // A combining mark on its own, drawn on a dotted circle.
+      display = "\u25cc" + ch
+      kind = "symbol"
+    }
+    return { ch: ch, display: display, kind: kind, index: i + 1 }
+  })
 }
 
 // What the palette's box leaves of `actions`: every word of the query within

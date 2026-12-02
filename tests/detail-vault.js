@@ -64,6 +64,7 @@ function makeVault(items, fallback) {
     queries: [], answers: [], copied: [], edits: [], flashes: [], formResets: 0, verify: null,
     closeFilterGroup() {}, learnFromPick() {},
     previewing: false, markCopied() {}, reselectId: "",
+    closeLargeType() {}, showLargeType() {}, recheckLargeType() {}, largeTypeFieldKey: "", largeTypeItemId: "",
     resetAutoLockTimer() {}, flashNotification(text) { v.flashes.push(text) },
     startTotpFetch(id) { v.queries.push({ kind: "bw get totp", args: { id } }) },
     noteSensitiveCopy() {},

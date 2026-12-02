@@ -19,14 +19,14 @@ const login = { typeCode: 1, type: "login", username: "me", hasPassword: true, h
 
 // --- list context: the letters runShortcut() has ---------------------------------
 
-check("list login: password, username, TOTP, website, details",
+check("list login: password, username, TOTP, large type, website, details",
   JSON.stringify(Model.itemActions(login, LIST).map(a => [a.id, a.key])) ===
-  JSON.stringify([["copyPassword", "p"], ["copyUsername", "u"], ["copyTotp", "m"], ["openWebsite", "w"], ["openAndArm", ""], ["toggleFavorite", "*"], ["openDetail", "e"]]))
+  JSON.stringify([["copyPassword", "p"], ["copyUsername", "u"], ["copyTotp", "m"], ["largePassword", ""], ["largeTotp", ""], ["openWebsite", "w"], ["openAndArm", ""], ["toggleFavorite", "*"], ["openDetail", "e"]]))
 check("list: nothing the item lacks",
   JSON.stringify(ids({ typeCode: 1, type: "login", hasPassword: false, uris: [] }, LIST)) === JSON.stringify(["toggleFavorite", "openDetail"]))
 check("list: a non-web link is not offered as a website",
   !ids(Object.assign({}, login, { uris: ["ssh://host"] }), LIST).includes("openWebsite"))
-check("list: card offers only details", JSON.stringify(ids({ typeCode: 3, card: { number: "4" } }, LIST)) === JSON.stringify(["toggleFavorite", "openDetail"]))
+check("list: card offers large type, favorite and details", JSON.stringify(ids({ typeCode: 3, card: { number: "4" } }, LIST)) === JSON.stringify(["largeCard", "toggleFavorite", "openDetail"]))
 check("null item gives none", Model.itemActions(null, LIST).length === 0)
 
 // --- detail context -------------------------------------------------------------
@@ -40,7 +40,7 @@ check("Edit and Delete come last", d.slice(-2).join() === "edit,delete")
 check("reveal flips to hide", Model.itemActions(login, { screen: "detail", revealed: true }).find(a => a.id === "reveal").label === "Hide password")
 
 const card = { typeCode: 3, type: "card", hasPassword: false, card: { number: "4111", code: "123", brand: "Visa", cardholderName: "A B", expMonth: "1", expYear: "30" } }
-check("card actions", JSON.stringify(Model.itemActions(card, DETAIL).map(a => a.key)) === JSON.stringify(["n", "k", "v", "", "", "", "*", "e", "x"]))
+check("card actions", JSON.stringify(Model.itemActions(card, DETAIL).map(a => a.key)) === JSON.stringify(["n", "k", "v", "", "", "", "", "*", "e", "x"]))
 check("card: number and code letters", keyOf(card, DETAIL, "copyCardNumber") === "n" && keyOf(card, DETAIL, "copyCardCode") === "k")
 check("card without a code omits it", !ids(Object.assign({}, card, { card: { number: "4111", code: "" } }), DETAIL).includes("copyCardCode"))
 check("card reveal names the number", Model.itemActions(card, DETAIL).find(a => a.id === "reveal").label === "Reveal card number")
@@ -151,7 +151,9 @@ check("detail: agreeing re-prompt flags resolve to the open item",
 // The list: the palette was opened on row 0 (the login); by the time the action
 // runs a sync has put another item there and moved the login down.
 const other = Object.assign({}, login, { id: "other", name: "Other", username: "them", uris: ["https://other.example/"] })
+// Large type goes by its own call (large-type.test.js).
 const listActions = Model.itemActions(Object.assign({ id: "a" }, login), LIST)
+  .filter(a => a.id.indexOf("large") !== 0)
 const expectCall = { copyPassword: "copyPassword", copyUsername: "copyUsername", copyTotp: "copyTotpCode",
   openWebsite: "openUrl", openDetail: "openDetail",
   openAndArm: "openAndArm", toggleFavorite: "toggleFavorite" }

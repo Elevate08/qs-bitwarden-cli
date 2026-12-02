@@ -516,6 +516,157 @@ Item {
   }
 
   // -------------------------------------------------------------------------
+  // Large type
+  // -------------------------------------------------------------------------
+  //
+  // One secret spelled out character by character (LargeTypeOverlay.qml), to
+  // copy by hand to a phone, a console or a BIOS prompt. Only the value asked
+  // for is fetched, after any re-prompt, and closeLargeType() is the single
+  // place it is dropped: Escape, a click outside, the timeout, a screen
+  // change, an SSH or pinentry prompt, a screen lock, lock, logout and account
+  // switch. Closing the panel does not: the overlay stands on its own.
+  property bool largeTypeActive: false
+  property string largeTypeTitle: ""
+  property string largeTypeLabel: ""
+  property string largeTypeText: ""
+  // While the value is being fetched, when to give up on it; once shown, when
+  // it is dismissed.
+  property double largeTypeExpiresAt: 0
+  property int largeTypeSecondsLeft: 0
+  property string largeTypeItemId: ""
+  property string largeTypeFieldKey: ""
+  property int largeTypeSeq: 0
+  // Whether the item asked for the master password when this was read (and
+  // so was asked): recheckLargeType().
+  property bool largeTypeReprompt: false
+  property double largeTypeTotpStep: 0
+  readonly property int largeTypeTimeoutSec: 60
+
+  // An SSH request's card must not be covered by it, nor cover it.
+  readonly property bool largeTypeBlocked: sshPrompt !== null || sshUnlockRequest !== null
+  onLargeTypeBlockedChanged: if (largeTypeBlocked) closeLargeType()
+
+  // `fieldKey` is a key as the helper names them (detailSecretValue()), or
+  // "totp" for the live code.
+  function openLargeType(item, fieldKey, label) {
+    closeLargeType()
+    if (!item || !item.id || !fieldKey || status !== "unlocked") return
+    withReprompt(item, function() { root.loadLargeType(item, String(fieldKey), String(label || "")) })
+  }
+
+  // Ctrl+L: the password of a login or the number of a card, of the open item
+  // or the highlighted row.
+  function showPrimaryLargeType() {
+    var item = currentScreen === "detail" ? detailItem : (currentScreen === "main" ? getSelectedItem() : null)
+    var primary = Model.largeTypePrimary(item)
+    if (primary) openLargeType(item, primary.key, primary.label)
+  }
+
+  // Past the re-prompt only (openLargeType()).
+  function loadLargeType(item, key, label) {
+    var id = String(item.id)
+    largeTypeSeq += 1
+    largeTypeItemId = id
+    largeTypeFieldKey = key
+    largeTypeReprompt = itemNeedsReprompt(Model.findItemById(items, id) || item) || repromptConfirmedFor(id)
+    largeTypeTitle = String(item.name || "")
+    largeTypeLabel = label
+    largeTypeExpiresAt = Date.now() + 10000
+    resetAutoLockTimer()
+
+    if (key === "totp") {
+      // applyTotpCode() delivers it, however it is computed.
+      largeTypeTotpStep = Math.floor(Date.now() / 30000)
+      fetchTotp(id)
+      return
+    }
+    if (helperRow(id)) {
+      var seq = largeTypeSeq
+      var epoch = vaultEpoch
+      vaultQuery("field", { id: id, field: key }, function(ok, value) {
+        if (seq !== root.largeTypeSeq || epoch !== root.vaultEpoch) return
+        root.showLargeType(ok ? String(value) : "")
+      })
+      return
+    }
+    // No helper: the open detail or the list's own item holds the value.
+    var row = Model.findItemById(items, id) || item
+    var source = detailItem && String(detailItem.id) === id && !detailItem.secretsWithheld ? detailItem
+      : (row.rawObject ? Model.itemDetailFromObject(row.rawObject) : null)
+    var local = source ? Model.detailSecretValue(source, key) : null
+    if (local === null && key === "password") local = row.password
+    showLargeType(local || "")
+  }
+
+  // Against the list just accepted: an item gone, or one that asks for the
+  // master password now and did not when this was read, takes it down.
+  function recheckLargeType() {
+    if (largeTypeItemId === "") return
+    var row = Model.findItemById(items, largeTypeItemId)
+    if (!row || (!largeTypeReprompt && itemNeedsReprompt(row))) closeLargeType()
+  }
+
+  function showLargeType(value) {
+    recheckLargeType()
+    if (largeTypeItemId === "") return
+    if (largeTypeBlocked) {
+      closeLargeType()
+      return
+    }
+    if (!value) {
+      closeLargeType()
+      errorMessage = "Could not read this value"
+      return
+    }
+    largeTypeText = value
+    largeTypeExpiresAt = Date.now() + largeTypeTimeoutSec * 1000
+    largeTypeSecondsLeft = largeTypeTimeoutSec
+    largeTypeActive = true
+  }
+
+  function onLargeTypeTick() {
+    var now = Date.now()
+    if (now >= largeTypeExpiresAt) {
+      closeLargeType()
+      return
+    }
+    if (!largeTypeActive) return
+    largeTypeSecondsLeft = Math.ceil((largeTypeExpiresAt - now) / 1000)
+    // A shown code is replaced when it rolls over; the deadline stands.
+    var step = Math.floor(now / 30000)
+    if (largeTypeFieldKey === "totp" && step !== largeTypeTotpStep) {
+      largeTypeTotpStep = step
+      fetchTotp(largeTypeItemId)
+    }
+  }
+
+  function copyLargeType() {
+    if (!largeTypeActive) return
+    copyToClipboard(largeTypeText, largeTypeFieldKey === "totp" ? "TOTP code" : largeTypeLabel)
+  }
+
+  function closeLargeType() {
+    largeTypeSeq += 1
+    largeTypeActive = false
+    largeTypeText = ""
+    largeTypeTitle = ""
+    largeTypeLabel = ""
+    largeTypeItemId = ""
+    largeTypeFieldKey = ""
+    largeTypeReprompt = false
+    largeTypeExpiresAt = 0
+    largeTypeSecondsLeft = 0
+  }
+
+  Timer {
+    id: largeTypeTimer
+    interval: 500
+    repeat: true
+    running: root.status === "unlocked" && root.largeTypeItemId !== ""
+    onTriggered: root.onLargeTypeTick()
+  }
+
+  // -------------------------------------------------------------------------
   // Master password re-prompt
   // -------------------------------------------------------------------------
   //
@@ -3624,6 +3775,7 @@ Item {
     if (status === "unlocked") probeBwCompileCache()
     promoteUnlockToApproval()
     maybeStartupLoad()
+    if (status !== "unlocked") closeLargeType()
   }
   onSshPendingCountChanged: if (sshPendingCount === 0) maybeStartupLoad()
 
@@ -3796,6 +3948,7 @@ Item {
   // -------------------------------------------------------------------------
 
   function open(view) {
+    closeLargeType()
     // The user asking for the panel while pinentry is up: the panel wins.
     cancelPinentry()
     pinentryReturning = false
@@ -6762,6 +6915,7 @@ Item {
   // close: nothing is abandoned (see onOpenedChanged).
   function beginPinentry() {
     if (pinentryActive) return
+    closeLargeType()
     pinentryActive = true
     pinentryWasOpen = false
     pinentryView = null
@@ -7328,6 +7482,7 @@ Item {
   // it: generated values, half-typed forms, payload JSON, setup passwords. The
   // shell lives all session, so anything surviving a lock survives everything.
   function dropVaultSecrets() {
+    closeLargeType()
     detailPassword = ""
     clearRepromptGrant()
     liveTotp = ""
@@ -7619,6 +7774,7 @@ Item {
     reconcileOpenDetail()
     recheckArmedAutoType()
     recheckTotpFollowup()
+    recheckLargeType()
     if (syncReloadPending) {
       syncReloadPending = false
       isSyncing = false
@@ -7950,6 +8106,7 @@ Item {
   onCurrentScreenChanged: {
     if (currentScreen === "setup" && autoTypeEnabled) inspectAutoTypeKeybind()
     if (previewing && currentScreen !== "main") clearPreview()
+    closeLargeType()
     // Only while its screen is up: `bw serve` answers anything that reaches
     // its socket (the account email even when locked, and /unlock), so it
     // does not idle for the whole session.
@@ -8469,9 +8626,15 @@ Item {
     var itemId = totpRequestItemId
     totpRequestItemId = ""
     if (exitCode === 0) onTotpFinished(itemId, code)
-    else if (totpCopyItemId === itemId) {
-      totpCopyItemId = ""
-      errorMessage = "Could not read this TOTP code"
+    else {
+      if (largeTypeFieldKey === "totp" && largeTypeItemId === itemId) {
+        closeLargeType()
+        errorMessage = "Could not read this TOTP code"
+      }
+      if (totpCopyItemId === itemId) {
+        totpCopyItemId = ""
+        errorMessage = "Could not read this TOTP code"
+      }
     }
 
     continueTotpQueue(false)
@@ -8523,6 +8686,10 @@ Item {
 
   function applyTotpCode(itemId, code) {
     var c = String(code || "").trim()
+    if (largeTypeFieldKey === "totp" && largeTypeItemId === itemId) {
+      if (largeTypeActive && c) largeTypeText = c
+      else showLargeType(c)
+    }
     // Shown only on the detail of that item, while it is up (an SSH approval
     // may cover it): an answer arriving after it was left is not kept.
     var screen = currentScreen === "sshApproval" ? screenBeforeSshApproval : currentScreen
@@ -10212,6 +10379,7 @@ Item {
   function onScreenLockState(raw) {
     root.screenIsLocked = Model.screenIsLocked(raw)
     root.screenLockCheckedAt = Date.now()
+    if (root.screenIsLocked) closeLargeType()
     if (!lockOnScreenLock || status !== "unlocked") return
     if (root.screenIsLocked) lockVault()
   }

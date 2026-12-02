@@ -293,6 +293,11 @@ Panel {
   function runPaletteAction(action, screen, itemId) {
     var item = root.paletteItem(screen, itemId)
     if (!item) return
+    switch (action.id) {
+      case "largePassword": root.vault.openLargeType(item, "password", "Password"); return
+      case "largeCard": root.vault.openLargeType(item, "cardNumber", "Card number"); return
+      case "largeTotp": root.vault.openLargeType(item, "totp", "Verification code"); return
+    }
     if (screen !== "detail") {
       // The list's letters (p u m w e), on this item rather than the cursor's.
       switch (action.id) {
@@ -344,6 +349,11 @@ Panel {
         return
       }
     }
+  }
+
+  // A value of the open item in large type; the vault asks any re-prompt.
+  function showDetailLargeType(key, label) {
+    root.vault.openLargeType(root.vault.detailItem, key, label)
   }
 
   // Whether an item carries the flag, for the lock glyph and masking.
@@ -869,6 +879,12 @@ Panel {
   // Popup window
   // -------------------------------------------------------------------------
 
+  LargeTypeOverlay {
+    panel: root
+    vault: root.vault
+    anchorItem: button
+  }
+
   SshApprovalPopup {
     id: sshApprovalPopup
     panel: root
@@ -964,6 +980,13 @@ Panel {
             && (root.vault.currentScreen === "main" || root.vault.currentScreen === "detail")) {
           root.openAndArmOrEnter(root.vault.currentScreen === "main"
             ? root.vault.getSelectedItem() : root.vault.detailItem)
+          event.accepted = true
+          return
+        }
+
+        // Ctrl+L: the primary secret in large type.
+        if ((event.modifiers & ~Qt.KeypadModifier) === Qt.ControlModifier && event.key === Qt.Key_L) {
+          if (!actionPalette.shown) root.vault.showPrimaryLargeType()
           event.accepted = true
           return
         }
@@ -3401,6 +3424,11 @@ Panel {
                   event.accepted = true
                   return
                 }
+                if ((event.modifiers & ~Qt.KeypadModifier) === Qt.ControlModifier && event.key === Qt.Key_L) {
+                  root.vault.showPrimaryLargeType()
+                  event.accepted = true
+                  return
+                }
                 // Alt+letter runs the same shortcuts without leaving the box.
                 if (!(event.modifiers & Qt.AltModifier)) return
                 if (!event.text) return
@@ -4189,6 +4217,13 @@ Panel {
                         }
 
                         PanelActionButton {
+                          iconText: "󰬴"
+                          tooltipText: "Large Type (Ctrl+L)"
+                          fontFamily: root.fontFamily
+                          onClicked: root.showDetailLargeType("password", "Password")
+                        }
+
+                        PanelActionButton {
                           iconText: "󰌆"
                           tooltipText: "Copy password (y / Enter)"
                           fontFamily: root.fontFamily
@@ -4260,6 +4295,13 @@ Panel {
                           tooltipText: root.vault.isFieldRevealed("totp") ? "Hide code" : "Reveal code"
                           fontFamily: root.fontFamily
                           onClicked: root.toggleProtectedReveal("totp")
+                        }
+
+                        PanelActionButton {
+                          iconText: "󰬴"
+                          tooltipText: "Large Type"
+                          fontFamily: root.fontFamily
+                          onClicked: root.showDetailLargeType("totp", "Verification code")
                         }
 
                         PanelActionButton {
@@ -4529,6 +4571,7 @@ Panel {
                   onRevealToggled: root.toggleProtectedReveal("cardNumber")
                   onCopyRequested: root.copyDetailSecret("cardNumber", "Card number")
                   copied: root.vault.isCopied("cardNumber")
+                  onLargeTypeRequested: root.showDetailLargeType("cardNumber", "Card number")
                 }
 
                 VaultField {
@@ -4550,6 +4593,7 @@ Panel {
                   onRevealToggled: root.toggleProtectedReveal("cardCode")
                   onCopyRequested: root.copyDetailSecret("cardCode", "Security code")
                   copied: root.vault.isCopied("cardCode")
+                  onLargeTypeRequested: root.showDetailLargeType("cardCode", "Security code")
                 }
 
                 // -----------------------------------------------------------
@@ -4609,6 +4653,7 @@ Panel {
                   onRevealToggled: root.toggleProtectedReveal("ssn")
                   onCopyRequested: root.copyDetailSecret("ssn", "SSN")
                   copied: root.vault.isCopied("ssn")
+                  onLargeTypeRequested: root.showDetailLargeType("ssn", "SSN")
                 }
 
                 VaultField {
@@ -4621,6 +4666,7 @@ Panel {
                   onRevealToggled: root.toggleProtectedReveal("passportNumber")
                   onCopyRequested: root.copyDetailSecret("passportNumber", "Passport number")
                   copied: root.vault.isCopied("passportNumber")
+                  onLargeTypeRequested: root.showDetailLargeType("passportNumber", "Passport number")
                 }
 
                 VaultField {
@@ -4633,6 +4679,7 @@ Panel {
                   onRevealToggled: root.toggleProtectedReveal("licenseNumber")
                   onCopyRequested: root.copyDetailSecret("licenseNumber", "Licence number")
                   copied: root.vault.isCopied("licenseNumber")
+                  onLargeTypeRequested: root.showDetailLargeType("licenseNumber", "Licence number")
                 }
 
                 PanelSectionHeader {
@@ -4702,6 +4749,7 @@ Panel {
                       sensitive: Boolean(modelData.sensitive)
                       revealed: root.vault.isFieldRevealed(revealKey)
                       onRevealToggled: root.toggleProtectedReveal(revealKey)
+                      onLargeTypeRequested: root.showDetailLargeType(revealKey, modelData.name)
                       // Hidden fields are protected; plain ones are not.
                       onCopyRequested: {
                         if (sensitive) root.copyDetailSecret(revealKey, modelData.name)
