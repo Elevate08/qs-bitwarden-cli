@@ -80,6 +80,11 @@ Search by name, username, URL, public key or fingerprint. <kbd>Enter</kbd>
 copies the password and arms the TOTP follow-up; press it again within the
 window and the live 2FA code replaces it on the clipboard.
 
+Filters can go in the query too, shown as chips under the box (click one to
+drop it): `type:login` (or `card`, `note`, `identity`, `ssh`),
+`folder:"Client Work"` or `folder:none`, `org:Acme` or `org:personal`,
+`has:totp`, `has:attachment` and `is:fav`.
+
 Items show their folder and organization inline. The bottom bar filters by
 folder, organization and type without leaving the keyboard.
 
@@ -661,7 +666,8 @@ not in a separate block:
 
 ## Global hotkey
 
-Two IPC calls are worth a key: `toggle`, which opens and closes the panel, and
+Three IPC calls are worth a key: `toggle`, which opens and closes the panel,
+`quickAccess`, which opens a centered search over the whole vault, and
 `autoType`, which types an armed login (with [auto-type](#auto-type) on).
 Omarchy keeps your own keybindings in `~/.config/hypr/bindings.lua`, and
 Hyprland reloads its config when that file is saved (`hyprctl reload` forces
@@ -707,6 +713,17 @@ open this panel instead, put this in `~/.config/hypr/bindings.lua`:
 ```lua
 hl.unbind("SUPER + SHIFT + SLASH")
 o.bind("SUPER + SHIFT + SLASH", "Bitwarden vault", "omarchy-shell io.github.elevate08.qs-bitwarden-cli toggle")
+```
+
+**Quick Access.** A centered search on the focused monitor, with the
+highlighted item's details beside the list; with nothing typed, the items you
+used since unlocking come first. <kbd>Enter</kbd> copies the password,
+<kbd>Alt</kbd>+<kbd>U</kbd> / <kbd>M</kbd> / <kbd>W</kbd> the username, the
+TOTP code or opens the URL, <kbd>Ctrl</kbd>+<kbd>K</kbd> opens the actions and
+<kbd>Esc</kbd> clears, then closes. A locked vault asks to unlock first.
+
+```lua
+o.bind("SUPER + SHIFT + BACKSLASH", "Bitwarden Quick Access", "omarchy-shell io.github.elevate08.qs-bitwarden-cli quickAccess")
 ```
 
 No window rule is needed: the panel is a shell layer surface, not a window.
@@ -808,6 +825,10 @@ You can control and query the Bitwarden plugin from the terminal, scripts, or wi
 omarchy-shell io.github.elevate08.qs-bitwarden-cli open
 omarchy-shell io.github.elevate08.qs-bitwarden-cli close
 omarchy-shell io.github.elevate08.qs-bitwarden-cli toggle
+
+# Open or close Quick Access (see Global hotkey)
+omarchy-shell io.github.elevate08.qs-bitwarden-cli quickAccess        # -> "opened" | "closed" | "unlocking"
+omarchy-shell io.github.elevate08.qs-bitwarden-cli closeQuickAccess   # -> "closed"
 
 # Jump straight to a screen
 omarchy-shell io.github.elevate08.qs-bitwarden-cli settings     # -> "settings"
