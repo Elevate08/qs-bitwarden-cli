@@ -5154,6 +5154,7 @@ function itemActions(item, context) {
     if (login && item.hasTotp) push("copyTotp", "Copy TOTP code", "m")
     if (openable) push("openWebsite", "Open website", "w")
     push("openDetail", "Open details", "e")
+    if (shareSendOptions(item).length > 0) push("share", "Share via Send")
     return out
   }
 
@@ -5193,6 +5194,7 @@ function itemActions(item, context) {
     push("customField:" + f.index, "Copy field: " + f.name)
   }
 
+  if (shareSendOptions(item).length > 0) push("share", "Share via Send")
   // An SSH key is read-only here.
   if (type !== 5) {
     push("edit", "Edit", "e")
@@ -8559,6 +8561,102 @@ function buildSendPayload(name, text, hidden, deleteInDays, maxAccessCount, pass
     disabled: false,
     hideEmail: false
   }
+}
+
+// "Share via Send": a text Send made from a vault item.
+//
+// One table drives the confirmation's wording, the secrets read and the draft,
+// so the question cannot under-describe what is pulled. `keys` are the secret
+// field names (detailSecretValue()) the draft needs; everything else in it is
+// public. TOTP keys, custom fields, a login's notes, an identity's government
+// numbers and an SSH private key are never offered.
+function shareSendOptions(item) {
+  if (!item || typeof item !== "object" || isPendingItemId(item.id)) return []
+  var type = Number(item.typeCode || 1)
+  var hasNotes = Boolean(item.hasNotes) || Boolean(item.notes)
+  var out = []
+  var option = function(id, label, includes, keys) {
+    out.push({ id: id, label: label, includes: includes, keys: keys })
+  }
+  if (type === 1) {
+    var hasPassword = item.hasPassword !== undefined ? Boolean(item.hasPassword) : Boolean(item.password)
+    var parts = []
+    if (item.username) parts.push("username")
+    if (hasPassword) parts.push("password")
+    if (toList(item.uris).length > 0) parts.push("website")
+    if (hasPassword) option("password", "Password only", "the password", ["password"])
+    if (parts.length > (hasPassword ? 1 : 0)) {
+      option("login", "Login details", parts.join(", "), hasPassword ? ["password"] : [])
+    }
+  } else if (type === 2) {
+    if (hasNotes) option("note", "Confirm Share", "the note text", ["notes"])
+  } else if (type === 3 && item.card) {
+    var cardKeys = []
+    if (item.card.number) cardKeys.push("cardNumber")
+    if (item.card.code) cardKeys.push("cardCode")
+    option("card", "Confirm Share", "cardholder, brand, number, expiry and security code", cardKeys)
+  } else if (type === 4 && item.identity) {
+    option("identity", "Confirm Share",
+      "name, username, company, email, phone and address (no SSN, passport or licence number)", [])
+  } else if (type === 5) {
+    if (item.publicKey || item.fingerprint) {
+      option("sshPublic", "Confirm Share", "the public key and fingerprint only", [])
+    }
+  }
+  return out
+}
+
+// { name, text } for the Send form, or null if there is nothing to send or a
+// secret the scope needs is missing. Secret values come only from `secrets`
+// (by field name): `item` may hold stand-ins for them.
+function buildItemSendDraft(item, secrets, scope) {
+  var chosen = findBy(shareSendOptions(item), "id", scope)
+  if (!chosen) return null
+  var held = secrets || {}
+  for (var k = 0; k < chosen.keys.length; k++) {
+    if (!held[chosen.keys[k]]) return null
+  }
+  var secret = function(key) { return chosen.keys.indexOf(key) >= 0 ? String(held[key]) : "" }
+  var lines = []
+  var line = function(label, value) { if (value) lines.push(label + ": " + value) }
+  var text = ""
+  if (scope === "password") {
+    text = secret("password")
+  } else if (scope === "note") {
+    text = secret("notes")
+  } else if (scope === "login") {
+    line("Username", item.username)
+    line("Password", secret("password"))
+    var uris = toList(item.uris)
+    for (var u = 0; u < uris.length; u++) line("Website", uris[u])
+  } else if (scope === "card") {
+    var card = item.card
+    line("Cardholder", card.cardholderName)
+    line("Brand", card.brand)
+    line("Number", secret("cardNumber"))
+    line("Expiry", nonEmptyParts([card.expMonth, card.expYear]).join("/"))
+    line("Security code", secret("cardCode"))
+  } else if (scope === "identity") {
+    var id = item.identity
+    line("Name", identityFullName(id))
+    line("Username", id.username)
+    line("Company", id.company)
+    line("Email", id.email)
+    line("Phone", id.phone)
+    line("Address", nonEmptyParts([id.address1, id.address2, id.address3, id.city,
+      id.state, id.postalCode, id.country]).join(", "))
+  } else if (scope === "sshPublic") {
+    line("Public key", item.publicKey)
+    line("Fingerprint", item.fingerprint)
+  }
+  if (!text) text = lines.join("\n")
+  if (!text) return null
+  return { name: String(item.name || "").trim() || "Shared item", text: text }
+}
+
+// A shared secret expires quickly unless the user raises these in the form.
+function shareSendDefaults() {
+  return { hidden: true, days: 1, maxAccess: 1 }
 }
 
 function parseSends(raw) {

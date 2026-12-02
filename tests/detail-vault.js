@@ -32,7 +32,8 @@ const names = ["itemNeedsReprompt", "repromptSatisfied", "withReprompt", "submit
   "leaveProvisionalDetail", "settleOwedListRead", "listSnapshotOutdated",
   "reconcileOpenDetail", "onListFinished", "itemChangeRunning",
   "recheckArmedAutoType", "autoTypeArmed", "disarmAutoType", "recheckTotpFollowup",
-  "closeAccounts", "closeSettings", "reopenFailedSave"]
+  "closeAccounts", "closeSettings", "reopenFailedSave",
+  "cancelShareViaSend", "discardShareDraft"]
 
 // `items`: the list (rows from Model.parseItems). `fallback`: no helper.
 function makeVault(items, fallback) {
@@ -44,6 +45,7 @@ function makeVault(items, fallback) {
     repromptCallback: null, repromptEpoch: -1, repromptVerifiedId: "", repromptActionId: "",
     detailItem: null, detailPassword: "", liveTotp: "", revealedFields: {}, errorMessage: "", isLoading: false,
     showDeleteConfirm: false, attachmentQueue: [], attachmentSaved: {},
+    pendingShare: null, shareToken: 0, shareDraftActive: false,
     totpFollowupActive: false, totpFollowupItem: null, totpFollowupCode: "", totpCopyItemId: "",
     totpRequestItemId: "", totpQueuedItemId: "", totpQueuedEpoch: -1, totpRestartPending: false,
     getTotpProc: { running: false }, getItemProc: { running: false, command: [] },

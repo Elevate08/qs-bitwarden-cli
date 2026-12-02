@@ -741,6 +741,15 @@ Item {
   property string formNewCustomFieldName: ""
   property string formCustomFieldLabelDraft: ""
   property bool showDeleteConfirm: false
+  onShowDeleteConfirmChanged: if (showDeleteConfirm) cancelShareViaSend()
+
+  // Share via Send. `pendingShare` is the question on screen ({ id, name,
+  // options }), which holds no secret; `shareToken` moves on every cancel so a
+  // read still running is dropped. `shareDraftActive`: the Send form holds a
+  // shared item's secret and is cleared when it is left.
+  property var pendingShare: null
+  property int shareToken: 0
+  property bool shareDraftActive: false
 
   // Card and identity fields, flat like the rest of the form; formTypeFields()
   // gathers them for the payload builders.
@@ -890,6 +899,7 @@ Item {
   property int sendFormMaxAccess: 0
   property string sendFormPassword: ""
   property int sendIndex: 0
+  onSendModeChanged: if (sendMode !== "create") discardShareDraft()
 
   // Generator state (the browser extension's options). The options are kept
   // in shell.json (`generatorOptions`), restored on the first visit and saved
@@ -3679,6 +3689,7 @@ Item {
     revealedFields = ({})
     cursorActive = true
     showDeleteConfirm = false
+    clearShareState()
     totpFollowupActive = false
     isUnlocking = false
     suggestionsDismissed = false
@@ -3697,6 +3708,7 @@ Item {
     errorMessage = ""
     revealedFields = ({})
     showDeleteConfirm = false
+    clearShareState()
     totpFollowupActive = false
     isUnlocking = false
     cancelAuthPrewarm()
@@ -3886,6 +3898,7 @@ Item {
       cancelAuthPrewarm()
       if (pendingSecondFactorLogin()) suspendPendingLogin()
       else abandonAuthSecrets()
+      clearShareState()
       // A closed panel must not keep a field focused, or the next open would
       // count as "already typing here" and skip the field the screen opens on.
       presenter.focusField("keyCatcher")
@@ -5210,6 +5223,107 @@ Item {
     if (vaultReadIsStale("sends")) return
     sends = Model.parseSends(raw)
     if (sendIndex >= sends.length) sendIndex = Math.max(0, sends.length - 1)
+  }
+
+  // Asks before anything is read. `mode` (a Model.shareSendOptions() id)
+  // narrows the question to that one choice. Only for the open item.
+  function prepareShareViaSend(item, mode) {
+    cancelShareViaSend()
+    if (status !== "unlocked" || currentScreen !== "detail" || !item || !detailItem
+        || String(detailItem.id) !== String(item.id)) return
+    var options = Model.shareSendOptions(detailItem).filter(function(o) { return !mode || o.id === mode })
+    if (options.length === 0) return
+    showDeleteConfirm = false
+    pendingShare = { id: String(detailItem.id), name: String(detailItem.name || ""), options: options }
+  }
+
+  function cancelShareViaSend() {
+    shareToken += 1
+    pendingShare = null
+  }
+
+  // The confirmation: the re-prompt if the item asks for it, then the reads.
+  function confirmShareViaSend(mode) {
+    var share = pendingShare
+    if (!share) return
+    var option = share.options.filter(function(o) { return o.id === mode })[0]
+    if (!option) return
+    var item = detailItem
+    if (!item || String(item.id) !== share.id) { cancelShareViaSend(); return }
+    if (sendBusy || vaultProcBusy(createSendProc)) {
+      errorMessage = "Still creating the last Send -- one moment"
+      return
+    }
+    cancelShareViaSend()
+    var token = shareToken
+    withReprompt(item, function() { root.readShareSecrets(share.id, option, token) })
+  }
+
+  function shareStillWanted(id, token, epoch) {
+    return token === shareToken && epoch === vaultEpoch && status === "unlocked" && currentScreen === "detail"
+      && detailItem !== null && String(detailItem.id) === id && repromptSatisfied(detailItem)
+  }
+
+  // Exactly the chosen option's secrets, from the helper when it holds the
+  // item, else from the detail. Any one missing makes no draft.
+  function readShareSecrets(id, option, token) {
+    var epoch = vaultEpoch
+    if (!shareStillWanted(id, token, epoch)) return
+    var secrets = ({})
+    var held = helperRow(id) !== null
+    var failed = function() { root.errorMessage = "Could not read this value" }
+    var next = function(i) {
+      if (i >= option.keys.length) {
+        root.openShareDraft(Model.buildItemSendDraft(root.detailItem, secrets, option.id))
+        return
+      }
+      var key = option.keys[i]
+      var take = function(value) {
+        if (!value) { failed(); return }
+        secrets[key] = String(value)
+        next(i + 1)
+      }
+      if (!held) {
+        take(root.detailItem.secretsWithheld ? null : Model.detailSecretValue(root.detailItem, key))
+        return
+      }
+      root.vaultQuery("field", { id: id, field: key }, function(ok, value) {
+        if (root.shareStillWanted(id, token, epoch)) take(ok ? value : null)
+      })
+    }
+    next(0)
+  }
+
+  // The Send form, filled in for review. Nothing is sent until Create.
+  function openShareDraft(draft) {
+    if (!draft) {
+      errorMessage = "Nothing to share from this item"
+      return
+    }
+    openSends()
+    beginCreateSend()
+    var defaults = Model.shareSendDefaults()
+    shareDraftActive = true
+    sendFormName = draft.name
+    sendFormText = draft.text
+    sendFormHidden = defaults.hidden
+    sendFormDays = defaults.days
+    sendFormMaxAccess = defaults.maxAccess
+  }
+
+  function discardShareDraft() {
+    if (!shareDraftActive) return
+    shareDraftActive = false
+    sendFormName = ""
+    sendFormText = ""
+    sendFormPassword = ""
+    sendError = ""
+    sendMode = "list"
+  }
+
+  function clearShareState() {
+    cancelShareViaSend()
+    discardShareDraft()
   }
 
   function beginCreateSend() {
@@ -7221,6 +7335,7 @@ Item {
     formNewCustomFieldName = ""
     formCustomFieldLabelDraft = ""
     itemPayloadJson = ""
+    clearShareState()
     sends = []
     sendPayloadJson = ""
     sendFormName = ""
@@ -7773,6 +7888,10 @@ Item {
       closeFilterGroup()
       return
     }
+    if (pendingShare) {
+      cancelShareViaSend()
+      return
+    }
     if (currentScreen === "edit" && formPicker !== "") {
       formPicker = ""
       return
@@ -7838,6 +7957,8 @@ Item {
     var inItem = screen === "detail" || screen === "history" || screen === "edit"
       || (screen === "generator" && generatorReturnScreen === "edit")
     if (repromptPending) cancelReprompt()
+    if (screen !== "detail") cancelShareViaSend()
+    if (screen !== "sends") discardShareDraft()
     if (!inItem) {
       clearRepromptGrant()
       liveTotp = ""
@@ -8073,6 +8194,7 @@ Item {
     errorMessage = ""
     revealedFields = ({})
     showDeleteConfirm = false
+    cancelShareViaSend()
     detailItem = null
     detailPassword = ""
     liveTotp = ""
