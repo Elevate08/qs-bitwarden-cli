@@ -53,18 +53,23 @@ check("build-agent.sh needs cargo only where it builds, not to re-enter the imag
   /require_native\(\) \{[\s\S]{0,700}?command -v cargo[^\n]*fail "cargo is not on PATH"\n\}/.test(buildScript)
     && !/^main\(\) \{[\s\S]*command -v cargo/m.test(buildScript), "")
 
-// Every helper the script checks is one the release ships.
+// Every helper the script checks is one the release ships. qs-bitwarden-run
+// is new in 2.0.0: until CI's rebuild lands in bin/, it has no line yet.
 const sums = read("bin/SHA256SUMS")
-for (const name of ["qs-bitwarden-ssh-agent", "qs-bitwarden-unlock-key", "qs-bitwarden-vault"]) {
-  for (const arch of ["x86_64", "aarch64"]) {
-    check(`SHA256SUMS lists ${arch}-linux/${name}`, sums.includes(`  ${arch}-linux/${name}\n`), sums)
+const helpers = ["qs-bitwarden-ssh-agent", "qs-bitwarden-unlock-key", "qs-bitwarden-vault", "qs-bitwarden-run"]
+for (const name of helpers) {
+  if (name !== "qs-bitwarden-run" || fs.existsSync(path.join(repoRoot, "bin/x86_64-linux", name))) {
+    for (const arch of ["x86_64", "aarch64"]) {
+      check(`SHA256SUMS lists ${arch}-linux/${name}`, sums.includes(`  ${arch}-linux/${name}\n`), sums)
+    }
   }
   check(`REVIEWING.md names ${name}`, reviewing.includes(name), "")
 }
+eq("the script checks every helper", (script.match(/^HELPERS=\((.*)\)$/m) || [])[1], helpers.join(" "))
 
 // The files an automated marketplace review flagged.
 for (const file of ["BitwardenModel.js", "README.md", "scripts/build-agent.sh", "bin/*/qs-bitwarden-*",
-  "scripts/verify-helpers.sh", "docs/ssh-agent.md", "docs/vault-helper.md"]) {
+  "scripts/verify-helpers.sh", "docs/ssh-agent.md", "docs/vault-helper.md", "docs/secret-injection.md"]) {
   check(`REVIEWING.md references ${file}`, reviewing.includes(file), "")
 }
 
@@ -103,6 +108,8 @@ const cites = [
   ["agent/src/main.rs", "harden_process()"],
   ["unlock-key/src/main.rs", "harden_process()"],
   ["vault/src/main.rs", "harden_process()"],
+  ["secret-run/src/lib.rs", "pub fn disable_core_dumps()"],
+  ["secret-run/src/lib.rs", "pub fn make_undumpable()"],
 ]
 for (const [file, text] of cites) {
   check(`${file} still holds ${text}`, read(file).includes(text),
@@ -111,7 +118,8 @@ for (const [file, text] of cites) {
 for (const name of ["helperInspectCommand", "DEPENDENCIES", "isPlainPackageName", "installPackagesCommand",
   "confirmedInstallCommand", "installNeedsConfirmation", "dependencyInstallHint", "fingerprintSetupCommand",
   "generateServeRequestCommand", "installMissing", "installOne", "fidoSetupCommand", "container_runtime",
-  "PINNED_IMAGE", "harden_process", "allowVaultWithoutHelper", "BITWARDENCLI_APPDATA_DIR"]) {
+  "PINNED_IMAGE", "harden_process", "allowVaultWithoutHelper", "BITWARDENCLI_APPDATA_DIR",
+  "disable_core_dumps", "make_undumpable"]) {
   check(`REVIEWING.md cites ${name}`, reviewing.includes("`" + name), "")
 }
 // Line numbers only where they quote the scan's own evidence at 8e1ab7b.

@@ -4,7 +4,7 @@
 #
 # Only a same-repository PR into a release branch whose every changed file is
 # either ordinary (QML, JS, docs, tests: anything the build never reads) or
-# plain Rust source under {agent,unlock-key,vault}/src/. This is an allow-list
+# plain Rust source under {agent,unlock-key,vault,secret-run}/src/. This is an allow-list
 # on purpose: build-agent.sh archives the whole tree and runs cargo inside
 # each package, and cargo and rustup read configuration from every parent
 # directory too, so a deny-list of known file names misses a repo-root
@@ -18,9 +18,9 @@
 #   anything under scripts/ (the build definition, image pin included, and
 #   this gate) or .github/ (the workflows that run the gate and the build),
 #   a symlink, and
-#   any file inside agent/, unlock-key/ or vault/ other than src/** (tests,
-#   benches and examples are not shipped, but are kept out to stay
-#   conservative).
+#   any file inside agent/, unlock-key/, vault/ or secret-run/ other than
+#   src/** (tests, benches and examples are not shipped, but are kept out to
+#   stay conservative).
 #
 # This decides what an honest pull request gets committed for it. It is not
 # a boundary against someone who can push to the repository: a pull request
@@ -84,8 +84,8 @@ while IFS= read -r -d '' meta && IFS= read -r -d '' path; do
   esac
   case "$path" in
     scripts/*|.github/*) blocked+=("$path") ;;
-    agent/src/*|unlock-key/src/*|vault/src/*) ;;
-    agent/*|unlock-key/*|vault/*) blocked+=("$path") ;;
+    agent/src/*|unlock-key/src/*|vault/src/*|secret-run/src/*) ;;
+    agent/*|unlock-key/*|vault/*|secret-run/*) blocked+=("$path") ;;
   esac
 done <"$raw"
 # The names are the pull request's: every character outside a plain path's

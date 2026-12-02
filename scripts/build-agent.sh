@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# Build the plugin's helpers reproducibly: the SSH agent (agent/) and the
-# quick-unlock envelope tool (unlock-key/).
+# Build the plugin's helpers reproducibly: the SSH agent (agent/), the
+# quick-unlock envelope tool (unlock-key/), the vault helper (vault/) and the
+# secret injection command (secret-run/).
 #
 # The helpers are committed, which is only defensible if anyone can rebuild the
 # same bytes from source. This script is the single definition of the release
@@ -69,6 +70,7 @@ ARTIFACTS=(
   "agent:qs-bitwarden-ssh-agent"
   "unlock-key:qs-bitwarden-unlock-key"
   "vault:qs-bitwarden-vault"
+  "secret-run:qs-bitwarden-run"
 )
 # One SHA256SUMS for every artifact, in `sha256sum -c` format.
 SUMS_FILE="$REPO_ROOT/bin/SHA256SUMS"

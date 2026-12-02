@@ -110,6 +110,19 @@ updates:
     commit-message:
       prefix: "deps"
 
+  - package-ecosystem: cargo
+    directory: /secret-run
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
+    versioning-strategy: lockfile-only
+    groups:
+      rust-dependencies:
+        patterns: ["*"]
+    labels: ["dependencies", "needs-binary-rebuild"]
+    commit-message:
+      prefix: "deps"
+
   - package-ecosystem: github-actions
     directory: /
     schedule:

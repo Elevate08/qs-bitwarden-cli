@@ -106,7 +106,7 @@ jobs:
           ( cd bin && sha256sum -c SHA256SUMS )
           for pair in "x86_64:x86-64" "aarch64:ARM aarch64"; do
             arch="${pair%%:*}"; machine="${pair#*:}"
-            for name in qs-bitwarden-ssh-agent qs-bitwarden-unlock-key qs-bitwarden-vault; do
+            for name in qs-bitwarden-ssh-agent qs-bitwarden-unlock-key qs-bitwarden-vault qs-bitwarden-run; do
               binary="bin/$arch-linux/$name"
               test -f "$binary" || { echo "::error::no tracked helper at $binary"; exit 1; }
               test -x "$binary" || { echo "::error::$binary is not executable"; exit 1; }
@@ -123,18 +123,20 @@ jobs:
             done
           done
           # Nothing else under bin/: an architecture the panel does not know,
-          # a seventh file inside a known one, or a symlink would ship
-          # unchecked. The listing must be exactly SHA256SUMS and the six.
+          # a ninth file inside a known one, or a symlink would ship
+          # unchecked. The listing must be exactly SHA256SUMS and the eight.
           expected="$(printf '%s\n' SHA256SUMS \
             x86_64-linux/qs-bitwarden-ssh-agent \
             x86_64-linux/qs-bitwarden-unlock-key \
             x86_64-linux/qs-bitwarden-vault \
+            x86_64-linux/qs-bitwarden-run \
             aarch64-linux/qs-bitwarden-ssh-agent \
             aarch64-linux/qs-bitwarden-unlock-key \
-            aarch64-linux/qs-bitwarden-vault | LC_ALL=C sort)"
+            aarch64-linux/qs-bitwarden-vault \
+            aarch64-linux/qs-bitwarden-run | LC_ALL=C sort)"
           actual="$(cd bin && find . -mindepth 1 ! -type d -printf '%P\n' | LC_ALL=C sort)"
           [ "$actual" = "$expected" ] || {
-            echo "::error::bin/ does not hold exactly SHA256SUMS and the six helpers"
+            echo "::error::bin/ does not hold exactly SHA256SUMS and the eight helpers"
             printf '%s\n' "$actual" | sed 's/^/  found: /'
             exit 1
           }
@@ -168,16 +170,19 @@ jobs:
           cargo-deny --version
           cargo deny --manifest-path agent/Cargo.toml --config deny.toml \
             list --layout crate --format json > dist/dependency-licences.json
-          # The unlock tool and the vault helper are their own packages with
-          # their own dependency sets. deny.toml's graph covers every target.
+          # The unlock tool, the vault helper and the secret injection
+          # command are their own packages with their own dependency sets.
+          # deny.toml's graph covers every target.
           cargo deny --manifest-path unlock-key/Cargo.toml --config deny.toml \
             list --layout crate --format json > dist/unlock-key-dependency-licences.json
           cargo deny --manifest-path vault/Cargo.toml --config deny.toml \
             list --layout crate --format json > dist/vault-dependency-licences.json
+          cargo deny --manifest-path secret-run/Cargo.toml --config deny.toml \
+            list --layout crate --format json > dist/secret-run-dependency-licences.json
           # The resolved tree per shipped target, since a dependency can be
           # target-specific.
           for arch in x86_64 aarch64; do
-            for package in agent unlock-key vault; do
+            for package in agent unlock-key vault secret-run; do
               prefix="$package-"; [ "$package" = agent ] && prefix=""
               cargo tree --manifest-path "$package/Cargo.toml" --locked \
                 --edges normal --target "$arch-unknown-linux-gnu" \
@@ -190,7 +195,8 @@ jobs:
           cargo install cargo-cyclonedx --version 0.5.9 --locked
           # One SBOM per helper per shipped target.
           for arch in x86_64 aarch64; do
-            for spec in agent:qs-bitwarden-ssh-agent unlock-key:qs-bitwarden-unlock-key vault:qs-bitwarden-vault; do
+            for spec in agent:qs-bitwarden-ssh-agent unlock-key:qs-bitwarden-unlock-key vault:qs-bitwarden-vault \
+                        secret-run:qs-bitwarden-run; do
               package="${spec%%:*}"; name="${spec#*:}"
               cargo cyclonedx --manifest-path "$package/Cargo.toml" --format json \
                 --describe binaries --target "$arch-unknown-linux-gnu"
@@ -244,7 +250,8 @@ jobs:
         run: |
           mkdir -p dist
           src="$PWD"
-          for spec in agent:qs-bitwarden-ssh-agent unlock-key:qs-bitwarden-unlock-key vault:qs-bitwarden-vault; do
+          for spec in agent:qs-bitwarden-ssh-agent unlock-key:qs-bitwarden-unlock-key vault:qs-bitwarden-vault \
+                      secret-run:qs-bitwarden-run; do
             package="${spec%%:*}"; name="${spec#*:}"
             CARGO_TARGET_DIR="$src/target-debuginfo" \
             CARGO_PROFILE_RELEASE_STRIP=none \
@@ -261,8 +268,9 @@ jobs:
           cat > dist/DEBUG-SYMBOLS.md <<'NOTE'
           # Debug symbols
 
-          `qs-bitwarden-ssh-agent-<arch>-linux.debug.gz`, `qs-bitwarden-unlock-key-<arch>-linux.debug.gz` and
-          `qs-bitwarden-vault-<arch>-linux.debug.gz`, one set per shipped architecture (`x86_64`, `aarch64`),
+          `qs-bitwarden-ssh-agent-<arch>-linux.debug.gz`, `qs-bitwarden-unlock-key-<arch>-linux.debug.gz`,
+          `qs-bitwarden-vault-<arch>-linux.debug.gz` and `qs-bitwarden-run-<arch>-linux.debug.gz`, one set per
+          shipped architecture (`x86_64`, `aarch64`),
           come from companion builds of the tagged commit: the same source, the same pinned container, the same
           `--remap-path-prefix` flags, but built with debug information instead
           of the release profile's `strip = "symbols"`.
@@ -273,10 +281,10 @@ jobs:
           these symbols to debug this version of the source; do not use them to
           translate an address taken from a shipped helper.
 
-          The shipped binaries deliberately carry no symbols: one holds
-          decrypted private keys and the other the master password, and both
-          release profiles also set `panic = "abort"` and disable core dumps at
-          startup.
+          The shipped binaries deliberately carry no symbols: they hold
+          decrypted private keys, the master password, vault items and the
+          secrets they hand to commands, and every release profile also sets
+          `panic = "abort"`; each helper disables core dumps at startup.
           NOTE
 
       - name: Upload the debug symbols
@@ -321,7 +329,8 @@ jobs:
           ldd --version | head -1
           for binary in "bin/$ARCH-linux/qs-bitwarden-ssh-agent" \
                         "bin/$ARCH-linux/qs-bitwarden-unlock-key" \
-                        "bin/$ARCH-linux/qs-bitwarden-vault"; do
+                        "bin/$ARCH-linux/qs-bitwarden-vault" \
+                        "bin/$ARCH-linux/qs-bitwarden-run"; do
             test -x "$binary" || { echo "::error::$binary is not executable"; exit 1; }
             ldd "$binary" || true
             "./$binary" --version
@@ -380,6 +389,25 @@ jobs:
           }
           echo "$reported" | grep -qF "(protocol $panel)" || {
             echo "::error::the vault helper's protocol is not the $panel the panel speaks"
+            exit 1
+          }
+          "./$binary" --self-test
+
+      - name: The secret injection command reports the versions the panel expects
+        # The same for qs-bitwarden-run and the socket protocol it speaks to
+        # the vault helper (which the panel checks before naming it).
+        run: |
+          binary=bin/$ARCH-linux/qs-bitwarden-run
+          reported="$("./$binary" --version)"
+          echo "$reported"
+          crate="$(grep -oP '^version\s*=\s*"\K[^"]+' secret-run/Cargo.toml | head -1)"
+          panel="$(grep -oP 'SECRET_RUN_PROTOCOL\s*=\s*\K\d+' BitwardenModel.js | head -1)"
+          echo "$reported" | grep -qF "qs-bitwarden-run $crate" || {
+            echo "::error::the secret injection command reports a version that is not secret-run/Cargo.toml's $crate"
+            exit 1
+          }
+          echo "$reported" | grep -qF "(protocol $panel)" || {
+            echo "::error::the secret injection command's protocol is not the $panel the panel expects"
             exit 1
           }
           "./$binary" --self-test
@@ -541,17 +569,19 @@ jobs:
         # Binds these digests to this repo, workflow and commit. Verify with
         #   gh attestation verify bin/x86_64-linux/qs-bitwarden-ssh-agent \
         #      --repo ${{ github.repository }}
-        # and the same for the unlock tool, the vault helper and the
-        # aarch64-linux builds.
+        # and the same for the unlock tool, the vault helper, the secret
+        # injection command and the aarch64-linux builds.
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
           subject-path: |
             bin/x86_64-linux/qs-bitwarden-ssh-agent
             bin/x86_64-linux/qs-bitwarden-unlock-key
             bin/x86_64-linux/qs-bitwarden-vault
+            bin/x86_64-linux/qs-bitwarden-run
             bin/aarch64-linux/qs-bitwarden-ssh-agent
             bin/aarch64-linux/qs-bitwarden-unlock-key
             bin/aarch64-linux/qs-bitwarden-vault
+            bin/aarch64-linux/qs-bitwarden-run
 
       - name: Publish the release
         env:
@@ -590,7 +620,7 @@ jobs:
           gh attestation verify bin/<arch>-linux/<name> --repo @REPO@
           ```
 
-          From a checkout of this tag, `scripts/verify-helpers.sh --attestations` checks all six attestations and `scripts/verify-helpers.sh --rebuild` repeats the pinned rebuild and byte comparison locally. `REVIEWING.md` describes the full source review and provenance path.
+          From a checkout of this tag, `scripts/verify-helpers.sh --attestations` checks all eight attestations and `scripts/verify-helpers.sh --rebuild` repeats the pinned rebuild and byte comparison locally. `REVIEWING.md` describes the full source review and provenance path.
           EOF
           )"
           section="${section//@RUN_URL@/$RUN_URL}"
@@ -609,7 +639,7 @@ jobs:
           # architecture's helper has the same one, so each is attached as
           # <name>-<arch>-linux: the same bytes as bin/<arch>-linux/<name>.
           for arch in x86_64 aarch64; do
-            for name in qs-bitwarden-ssh-agent qs-bitwarden-unlock-key qs-bitwarden-vault; do
+            for name in qs-bitwarden-ssh-agent qs-bitwarden-unlock-key qs-bitwarden-vault qs-bitwarden-run; do
               cp "bin/$arch-linux/$name" "$dist/$name-$arch-linux"
               cmp "bin/$arch-linux/$name" "$dist/$name-$arch-linux"
             done

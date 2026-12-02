@@ -891,8 +891,8 @@ label.
 For other source changes CI does it: on a pull request into a release branch
 from this repository, `helper-rebuild.yml` rebuilds the helpers in the pinned
 image and commits them to the PR branch. It does so only when the Rust
-changes are plain source under `agent/src/`, `unlock-key/src/` or `vault/src/`
-(QML, JS and docs beside them are fine). Any `Cargo.toml`, `Cargo.lock`,
+changes are plain source under `agent/src/`, `unlock-key/src/`, `vault/src/` or
+`secret-run/src/` (QML, JS and docs beside them are fine). Any `Cargo.toml`, `Cargo.lock`,
 `rust-toolchain` or `rust-toolchain.toml` at any depth (the repo root
 included), any `.cargo` directory, a `build.rs`, `.gitattributes`, anything
 under `scripts/` (the build script is there) or `.github/`, a symlink, or any

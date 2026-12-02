@@ -40,6 +40,7 @@ The helpers have their own Rust tests:
 cargo test --manifest-path agent/Cargo.toml
 cargo test --manifest-path unlock-key/Cargo.toml
 cargo test --manifest-path vault/Cargo.toml
+cargo test --manifest-path secret-run/Cargo.toml
 ```
 
 Shared helpers live in `tests/harness.js`: `loadModule()` evaluates a
