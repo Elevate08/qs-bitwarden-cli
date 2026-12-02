@@ -161,6 +161,11 @@ struct Held {
     haystack: Zeroizing<String>,
     /// A card number's digits, for the last-four search rule.
     card_digits: Zeroizing<String>,
+    /// The item's name, which the panel shows too: a secret reference names
+    /// an item by it (`find`).
+    name: String,
+    /// Whether the item asks for the master password (`reprompt`).
+    reprompt: bool,
 }
 
 /// The items of a staged list read, wiped when dropped as `Held` is.
@@ -194,11 +199,125 @@ pub struct Store {
     /// a vault the panel has since locked, logged out of or switched away
     /// from.
     generation: u64,
+    /// Counts every change to the held items: a lock, a read, a save, a
+    /// delete. A secret request remembers the count its card was drawn
+    /// under, and a grant the count it was given under; neither is honoured
+    /// once it has moved on.
+    revision: u64,
+}
+
+/// What a secret reference's item part names (`Store::find`).
+#[derive(Debug, PartialEq, Eq)]
+pub enum Found<'a> {
+    One {
+        id: &'a str,
+        name: &'a str,
+        reprompt: bool,
+    },
+    Missing,
+    /// More than one item has that name, and none that id.
+    Several,
+}
+
+/// The field part of a secret reference (`bw://<item>/<field>`): a fixed
+/// set of names, and a custom field by its name.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum RefField {
+    Password,
+    Username,
+    /// The current code, computed here: the key never leaves.
+    Totp,
+    Notes,
+    /// A card's number.
+    Number,
+    /// A card's security code.
+    Code,
+    Custom(String),
+}
+
+/// The longest custom-field name a reference may give.
+pub const MAX_CUSTOM_NAME: usize = 128;
+
+impl RefField {
+    pub fn parse(name: &str) -> Option<Self> {
+        Some(match name {
+            "password" => Self::Password,
+            "username" => Self::Username,
+            "totp" => Self::Totp,
+            "notes" => Self::Notes,
+            "number" => Self::Number,
+            "code" => Self::Code,
+            other => {
+                let custom = other.strip_prefix("custom:")?;
+                if custom.is_empty()
+                    || custom.chars().count() > MAX_CUSTOM_NAME
+                    || custom.chars().any(char::is_control)
+                {
+                    return None;
+                }
+                Self::Custom(custom.to_owned())
+            }
+        })
+    }
+
+    pub fn name(&self) -> String {
+        match self {
+            Self::Password => "password".into(),
+            Self::Username => "username".into(),
+            Self::Totp => "totp".into(),
+            Self::Notes => "notes".into(),
+            Self::Number => "number".into(),
+            Self::Code => "code".into(),
+            Self::Custom(name) => format!("custom:{name}"),
+        }
+    }
 }
 
 impl Store {
     pub fn generation(&self) -> u64 {
         self.generation
+    }
+
+    pub fn revision(&self) -> u64 {
+        self.revision
+    }
+
+    /// The item a secret reference names: by id, else by exact name.
+    pub fn find(&self, item: &str) -> Found<'_> {
+        if let Some(at) = self.index.get(item) {
+            let held = &self.items[*at];
+            return Found::One {
+                id: &held.id,
+                name: &held.name,
+                reprompt: held.reprompt,
+            };
+        }
+        let mut named = self.items.iter().filter(|held| held.name == item);
+        match (named.next(), named.next()) {
+            (None, _) => Found::Missing,
+            (Some(held), None) => Found::One {
+                id: &held.id,
+                name: &held.name,
+                reprompt: held.reprompt,
+            },
+            (Some(_), Some(_)) => Found::Several,
+        }
+    }
+
+    /// The value a secret reference's field names in the held item `id`;
+    /// `now` (Unix seconds) is for a TOTP code. The error says why there is
+    /// none, without any of the item in it.
+    pub fn reference(
+        &self,
+        id: &str,
+        field: &RefField,
+        now: u64,
+    ) -> Result<Zeroizing<String>, &'static str> {
+        let full = self.item(id).ok_or("no such item")?;
+        let mut item: Value = serde_json::from_str(full).map_err(|_| "no such item")?;
+        let value = reference_in(&item, field, now);
+        wipe_value(&mut item);
+        value
     }
 
     pub fn session(&self) -> Option<&str> {
@@ -231,6 +350,7 @@ impl Store {
     /// or an account switch.
     pub fn forget(&mut self, keep: &[String]) {
         self.generation = self.generation.wrapping_add(1);
+        self.revision = self.revision.wrapping_add(1);
         self.session = None;
         self.secrets.retain(|name, _| keep.contains(name));
         // The generation now fences every run that started before this.
@@ -245,6 +365,7 @@ impl Store {
     /// (a delete that finished after its vault was closed) changes nothing:
     /// the staged read stays as it is, and can still be committed.
     pub fn forget_item(&mut self, id: &str) {
+        self.revision = self.revision.wrapping_add(1);
         remove_held(&mut self.items, &mut self.index, id);
         if let Some(staged) = self.staged.as_mut() {
             remove_held(&mut staged.items, &mut staged.index, id);
@@ -335,15 +456,17 @@ impl Store {
     /// staged read is dropped: it is from before this one.
     pub fn strip_vault(&mut self, raw: &str, replace: bool) -> Option<Zeroizing<String>> {
         self.staged = None;
-        if replace {
+        let out = if replace {
             let (mut items, mut index) = (Vec::new(), HashMap::new());
             let out = strip_into(raw, &mut items, &mut index)?;
             self.items = items;
             self.index = index;
-            Some(out)
+            out
         } else {
-            strip_into(raw, &mut self.items, &mut self.index)
-        }
+            strip_into(raw, &mut self.items, &mut self.index)?
+        };
+        self.revision = self.revision.wrapping_add(1);
+        Some(out)
     }
 
     /// A staged read is asked for: the one staged before it ends here,
@@ -378,6 +501,7 @@ impl Store {
             Some(staged) if staged.id == id => {
                 self.items = staged.items;
                 self.index = staged.index;
+                self.revision = self.revision.wrapping_add(1);
                 true
             }
             other => {
@@ -458,6 +582,8 @@ fn hold(items: &mut Vec<Held>, index: &mut HashMap<String, usize>, item: &mut Ma
                 .collect(),
         ),
         full: Zeroizing::new(full),
+        name: text(item, &["name"]).to_owned(),
+        reprompt: asks_for_master_password(item),
         id: id.clone(),
     };
     match index.get(&id) {
@@ -504,6 +630,63 @@ fn keep_plain(map: &mut Map<String, Value>, keys: &[&str]) {
         }
         keep
     });
+}
+
+/// `Store::reference` on a parsed item.
+fn reference_in(
+    item: &Value,
+    field: &RefField,
+    now: u64,
+) -> Result<Zeroizing<String>, &'static str> {
+    let string = |value: Option<&Value>| -> Result<Zeroizing<String>, &'static str> {
+        match value {
+            Some(Value::String(text)) => Ok(Zeroizing::new(text.clone())),
+            Some(Value::Bool(flag)) => Ok(Zeroizing::new(flag.to_string())),
+            _ => Err("the item has no such value"),
+        }
+    };
+    match field {
+        RefField::Password => string(get_value(item, &["login", "password"])),
+        RefField::Username => string(get_value(item, &["login", "username"])),
+        RefField::Notes => string(get_value(item, &["notes"])),
+        RefField::Number => string(get_value(item, &["card", "number"])),
+        RefField::Code => string(get_value(item, &["card", "code"])),
+        RefField::Totp => {
+            let key = get_value(item, &["login", "totp"])
+                .and_then(Value::as_str)
+                .ok_or("the item has no TOTP key")?;
+            crate::totp::generate(key, now)
+                .map(|(code, _)| Zeroizing::new(code))
+                .ok_or("the item's TOTP key is not understood")
+        }
+        RefField::Custom(name) => {
+            let fields = item.get("fields").and_then(Value::as_array);
+            let mut named = fields
+                .into_iter()
+                .flatten()
+                .filter(|custom| custom.get("name").and_then(Value::as_str) == Some(name));
+            let custom = named
+                .next()
+                .ok_or("the item has no custom field of that name")?;
+            if named.next().is_some() {
+                return Err("the item has more than one custom field of that name");
+            }
+            match custom.get("type").and_then(Value::as_u64) {
+                Some(0..=2) => string(custom.get("value")),
+                Some(3) => {
+                    let path = match custom.get("linkedId").and_then(Value::as_u64) {
+                        Some(100) => &["login", "username"][..],
+                        Some(linked) => {
+                            linked_secret_path(linked).ok_or("the linked field is not supported")?
+                        }
+                        None => return Err("the linked field is not supported"),
+                    };
+                    string(get_value(item, path))
+                }
+                _ => Err("the custom field's type is not supported"),
+            }
+        }
+    }
 }
 
 fn get<'a>(item: &'a Map<String, Value>, path: &[&str]) -> Option<&'a Value> {
@@ -919,6 +1102,57 @@ mod tests {
             "passwordHistory:a",
         ] {
             assert_eq!(SecretField::parse(name), None, "{name:?}");
+        }
+    }
+
+    #[test]
+    fn a_secret_reference_finds_its_item_and_field() {
+        let mut store = Store::default();
+        let read = r#"{"items":[
+            {"id":"a","name":"Bank","reprompt":1,"login":{"username":"me","password":"hunter2",
+             "totp":"otpauth://totp/x?secret=GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ&digits=8"},
+             "fields":[{"name":"API_KEY","value":"k1","type":1},{"name":"who","type":3,"linkedId":100},
+                       {"name":"dup","value":"x","type":0},{"name":"dup","value":"y","type":0}]},
+            {"id":"b","name":"Twin"},{"id":"c","name":"Twin"},
+            {"id":"d","name":"Card","card":{"number":"4111","code":"123"}}],"sshKeys":[]}"#;
+        let before = store.revision();
+        store.strip_vault(read, true).unwrap();
+        assert_ne!(store.revision(), before, "a read moves the revision on");
+        assert_eq!(
+            store.find("Bank"),
+            Found::One {
+                id: "a",
+                name: "Bank",
+                reprompt: true
+            }
+        );
+        assert_eq!(
+            store.find("d"),
+            Found::One {
+                id: "d",
+                name: "Card",
+                reprompt: false
+            }
+        );
+        assert_eq!(store.find("Twin"), Found::Several);
+        assert_eq!(store.find("nope"), Found::Missing);
+        let value = |id: &str, field: &str| {
+            store
+                .reference(id, &RefField::parse(field).unwrap(), 59)
+                .map(|value| value.to_string())
+        };
+        assert_eq!(value("a", "password").as_deref(), Ok("hunter2"));
+        assert_eq!(value("a", "username").as_deref(), Ok("me"));
+        assert_eq!(value("a", "totp").as_deref(), Ok("94287082"));
+        assert_eq!(value("a", "custom:API_KEY").as_deref(), Ok("k1"));
+        assert_eq!(value("a", "custom:who").as_deref(), Ok("me"));
+        assert_eq!(value("d", "number").as_deref(), Ok("4111"));
+        assert_eq!(value("d", "code").as_deref(), Ok("123"));
+        assert!(value("a", "custom:dup").is_err());
+        assert!(value("a", "notes").is_err());
+        assert!(value("d", "totp").is_err());
+        for bad in ["", "Password", "custom:", "custom:a\nb", "login.password"] {
+            assert_eq!(RefField::parse(bad), None, "{bad:?}");
         }
     }
 

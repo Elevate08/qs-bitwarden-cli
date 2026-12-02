@@ -2,13 +2,16 @@
 //! cannot write the session key or the decrypted items into a core dump.
 //!
 //! The panel starts this as a child and talks to it only on stdin/stdout:
-//! no socket, no FIFO, no port. It runs the panel's `bw` commands with the
+//! no FIFO, no port, and no socket unless the panel opens the opt-in secret
+//! socket for `qs-bitwarden-run` (`secret_socket`, docs/secret-injection.md). It runs the panel's `bw` commands with the
 //! session key added to their environment, keeps each item's secrets, and
 //! answers for one item, one password copy or auto-type, one TOTP code or
 //! one search at a time. See docs/vault-helper.md.
 
 pub mod assuan;
 pub mod control;
+pub mod peer;
+pub mod secret_socket;
 pub mod store;
 pub mod totp;
 
@@ -70,6 +73,13 @@ pub fn self_test() -> Result<(), &'static str> {
             .any(|held| held.is_none_or(|item| item.contains("secret-")))
     {
         return Err("an SSH private key would reach the panel");
+    }
+    // What the secret socket's card shows of a program and of a reference.
+    if peer::visible_text("/tmp/\u{202e}x") != "/tmp/\\u202ex"
+        || store::RefField::parse("custom:API_KEY").is_none()
+        || store::RefField::parse("login.password").is_some()
+    {
+        return Err("secret references are not checked as written");
     }
     Ok(())
 }

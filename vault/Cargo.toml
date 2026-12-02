@@ -18,7 +18,7 @@ serde_json = { version = "1", default-features = false, features = ["alloc"] }
 zeroize = { version = "1.9", default-features = false, features = ["alloc"] }
 # RLIMIT_CORE=0 and PR_SET_DUMPABLE=0 before the first secret is read, and
 # killing a run's whole process group.
-rustix = { version = "1.1", default-features = false, features = ["std", "process"] }
+rustix = { version = "1.1", default-features = false, features = ["std", "process", "net"] }
 # TOTP codes: HMAC over SHA-1 or SHA-256, as the Bitwarden SDK computes them.
 hmac = { version = "0.12", default-features = false }
 sha1 = { version = "0.10", default-features = false }

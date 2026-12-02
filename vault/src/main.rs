@@ -3,6 +3,7 @@
 
 use qs_bitwarden_vault::assuan;
 use qs_bitwarden_vault::control::{self, Capture, Request, Source};
+use qs_bitwarden_vault::secret_socket;
 use qs_bitwarden_vault::store::{self, Store};
 use qs_bitwarden_vault::{harden_process, self_test, totp};
 use serde_json::{json, Value};
@@ -61,6 +62,9 @@ struct Helper {
     typing_group: Shared<Option<u32>>,
     /// Reply lines; each is wiped once written, as any may carry a secret.
     out: Sender<Line>,
+    /// The opt-in socket `qs-bitwarden-run` asks on; closed until the panel
+    /// opens it.
+    secret: secret_socket::Server,
 }
 
 /// One reply line. Those that carry a secret are built with `json_line`,
@@ -167,6 +171,7 @@ fn main() {
     // started in their own groups.
     // Signalled with the runs lock held: a run takes itself off the list
     // before it is reaped, so a group listed here is still ours.
+    helper.secret.shutdown();
     helper.stop_typing();
     let any = {
         let runs = helper.runs.lock().unwrap();
@@ -236,6 +241,7 @@ impl Helper {
     /// With nothing running, answering on `out`.
     fn new(store: Shared<Store>, out: Sender<Line>) -> Self {
         Self {
+            secret: secret_socket::Server::new(Arc::clone(&store), out.clone()),
             store,
             runs: Arc::default(),
             detached: Arc::default(),
@@ -296,6 +302,8 @@ impl Helper {
                 // The arm is dropped with the vault: a `wtype` still typing
                 // its password stops here, however much is left.
                 self.stop_typing();
+                // Waiting requests and grants were for this vault.
+                self.secret.close("forget");
                 self.store.lock().unwrap().forget(&keep);
             }
             Request::HoldSession { name, .. } => {
@@ -356,6 +364,13 @@ impl Helper {
                 drop(store);
                 self.result(q, Some(Value::Array(ids)));
             }
+            Request::SecretSocket {
+                enabled,
+                approval_window_sec,
+                ..
+            } => self.secret.configure(enabled, approval_window_sec),
+            Request::SecretDecision { id, decision, .. } => self.secret.decide(id, decision),
+            Request::SecretRevoke { grant, .. } => self.secret.revoke(grant),
             Request::Shutdown { .. } => {}
         }
     }
