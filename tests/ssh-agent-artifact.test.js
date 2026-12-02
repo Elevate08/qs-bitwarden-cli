@@ -231,7 +231,7 @@ check("a build replaces only its own architecture's lines in SHA256SUMS",
 // tool changed the SSH helper's bytes with no SSH source change -- which is
 // exactly the unexplained bin/ change the trust path exists to flag.
 check("every shipped helper is built, from its own package",
-  /ARTIFACTS=\([\s\S]*?"agent:qs-bitwarden-ssh-agent"[\s\S]*?"unlock-key:qs-bitwarden-unlock-key"[\s\S]*?"vault:qs-bitwarden-vault"[\s\S]*?\)/.test(script),
+  /ARTIFACTS=\([\s\S]*?"agent:qs-bitwarden-ssh-agent"[\s\S]*?"unlock-key:qs-bitwarden-unlock-key"[\s\S]*?"vault:qs-bitwarden-vault"[\s\S]*?"secret-run:qs-bitwarden-run"[\s\S]*?\)/.test(script),
   "the build script does not list every helper")
 check("every package is built with the same procedure",
   /for spec in "\$\{ARTIFACTS\[@\]\}"[\s\S]{0,200}?cd "\$src\/\$package"[\s\S]{0,200}?cargo build --locked --release/.test(script),
@@ -258,7 +258,8 @@ function functionBodyOf(source, name) {
   return source.slice(at, source.indexOf("\n}\n", at))
 }
 check("the gates name every helper package",
-  /HELPERS: agent unlock-key vault/.test(workflow), "a helper's package is left out of the gates")
+  (workflow.match(/HELPERS: agent unlock-key vault secret-run\n/g) || []).length === 2,
+  "a helper's package is left out of the gates")
 for (const step of [/cargo fmt --check/, /cargo clippy --locked --all-targets/, /cargo test --locked --all-targets/]) {
   check(`CI runs ${step.source.replace(/\\/g, "")} for every package`,
     new RegExp(`for package in \\$HELPERS; do[\\s\\S]{0,120}?${step.source}`).test(workflow),
@@ -268,7 +269,7 @@ check("CI applies the dependency policy to every package",
   /for package in \$HELPERS; do\s*\n\s*cargo deny --manifest-path "\$package\/Cargo\.toml" --config deny\.toml check/.test(workflow),
   "a package's dependencies are not checked against deny.toml")
 check("the uploaded candidate carries every helper and the checksum file",
-  /bin\/\$\{\{ matrix\.arch \}\}-linux\/qs-bitwarden-ssh-agent\s*\n\s*bin\/\$\{\{ matrix\.arch \}\}-linux\/qs-bitwarden-unlock-key\s*\n\s*bin\/\$\{\{ matrix\.arch \}\}-linux\/qs-bitwarden-vault\s*\n\s*bin\/SHA256SUMS/.test(workflow),
+  /bin\/\$\{\{ matrix\.arch \}\}-linux\/qs-bitwarden-ssh-agent\s*\n\s*bin\/\$\{\{ matrix\.arch \}\}-linux\/qs-bitwarden-unlock-key\s*\n\s*bin\/\$\{\{ matrix\.arch \}\}-linux\/qs-bitwarden-vault\s*\n\s*bin\/\$\{\{ matrix\.arch \}\}-linux\/qs-bitwarden-run\s*\n\s*bin\/SHA256SUMS/.test(workflow),
   "a maintainer committing the candidate would commit a SHA256SUMS naming a binary not in it")
 // Every shipped architecture is built, natively, on its own runner, in CI,
 // both by the gates and by the rebuild that commits bytes.

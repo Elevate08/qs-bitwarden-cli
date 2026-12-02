@@ -1,0 +1,141 @@
+#!/usr/bin/env node
+// Secret injection on the panel's side: the two settings, the card's view of a
+// request (names and fields, never a value), the decisions sent back, and the
+// popup's guards. tests/secret-run-bundle.test.js drives the real binaries.
+//
+//   node tests/secret-injection.test.js
+
+const { createSuite, loadModule, read, functionBody } = require("./harness")
+
+const Model = loadModule()
+const { check, eq, done } = createSuite("secret-injection")
+
+const service = read("Service.qml")
+const popup = read("SecretApprovalPopup.qml")
+const panel = read("Panel.qml")
+
+// --- the settings ------------------------------------------------------------
+
+const manifest = JSON.parse(read("manifest.json")).barWidget
+for (const [key, type, manifestType, defaultValue] of [
+  ["secretInjectionEnabled", "bool", "boolean", false],
+  ["secretInjectionApprovalWindowSec", "int", "integer", 120]]) {
+  const model = Model.settingSchemaEntry(key)
+  const listed = manifest.schema.find(e => e.key === key)
+  check(`${key} agrees across the model, the manifest and its defaults`,
+    model && listed && model.group === "secretInjection" && model.type === type && listed.type === manifestType
+      && model.defaultValue === defaultValue && listed.defaultValue === defaultValue
+      && manifest.defaults[key] === defaultValue
+      && (type !== "int" || (model.min === 0 && model.max === 900 && model.step === 30
+        && listed.min === 0 && listed.max === 900 && listed.step === 30)),
+    JSON.stringify({ model, listed, defaultValue: manifest.defaults[key] }))
+}
+eq("secret injection is off unless shell.json holds a real true",
+  [undefined, "true", 1, true].map(v => Model.boolSetting("secretInjectionEnabled", v)).join(), "false,false,false,true")
+eq("the window clamps to the helper's limit", Model.intSetting("secretInjectionApprovalWindowSec", 5000), 900)
+eq("the settings screen heads the section SECRET INJECTION",
+  Model.SETTINGS_GROUPS.find(g => g.id === "secretInjection").label.toUpperCase(), "SECRET INJECTION")
+
+// --- what the helper is told --------------------------------------------------
+
+eq("the socket request carries the clamped window",
+  Model.secretSocketLine(true, 99999), '{"type":"secretSocket","v":1,"enabled":true,"approvalWindowSec":900}\n')
+eq("only the three decisions, for a request id, are sent",
+  [Model.secretDecisionLine(4, "allowOnce"), Model.secretDecisionLine(4, "allow"), Model.secretDecisionLine("4", "deny")]
+    .map(l => l.trim()).join("|"), '{"type":"secretDecision","v":1,"id":4,"decision":"allowOnce"}||')
+eq("revoking without a grant id revokes every grant", Model.secretRevokeLine(-1).trim(), '{"type":"secretRevoke","v":1}')
+
+// --- the card's view ----------------------------------------------------------
+
+const request = {
+  type: "secretRequest", id: 7, pid: 4242, processPath: "/usr/bin/bash", command: "/usr/bin/env", mode: "run",
+  items: [{ item: "Prod‮DB", field: "password", found: true, reprompt: false, problem: "" },
+    { item: "Gone", field: "custom:API_KEY", found: false, reprompt: false, problem: "no such item" }],
+  reprompt: false, grantOffered: true, windowSec: 120, deadlineMs: 120000
+}
+const view = Model.secretPromptView(request)
+check("the card names the program, the command and each item and field, with invisible characters shown",
+  view.id === 7 && view.processName === "bash" && view.commandName === "env" && view.items.length === 2
+    && view.items[0].label !== "Prod‮DB · password" && /password$/.test(view.items[0].label)
+    && view.missingCount === 1 && view.provenanceNote === "Reported by the system, not verified",
+  JSON.stringify(view))
+check("a grant is offered for the window", view.grantOffered && view.grantSeconds === 120 && view.grantShortLabel === "Approve 2m",
+  JSON.stringify(view))
+const reprompted = Model.secretPromptView(Object.assign({}, request, { reprompt: true }))
+check("never for an item that re-prompts, and the card says the master password is not asked",
+  !reprompted.grantOffered && /once only/.test(reprompted.repromptNote), JSON.stringify(reprompted))
+check("nor with no window", !Model.secretPromptView(Object.assign({}, request, { windowSec: 0 })).grantOffered, "")
+
+// --- the service's handling ------------------------------------------------------
+
+const names = ["onSecretEvent", "showSecretPrompt", "advanceSecretPrompt", "dismissSecretPrompts",
+  "answerSecretRequest", "denySecretRequest", "approveSecretRequest", "syncSecretSocket"]
+function scope(locked) {
+  const written = []
+  const later = []
+  const v = {
+    Model, Date, Math, Qt: { callLater: f => later.push(f) }, root: null,
+    secretSocketWanted: true, secretInjectionApprovalWindowSec: 120, secretSocketSent: "1:120",
+    secretSocket: {}, secretPrompt: null, secretPromptQueue: [], secretPromptStartedMs: 0, secretPromptRemainingSec: 0,
+    secretGrantsAnnounced: [], secretGrantTick: 0, vaultHelperActive: true, screenIsLocked: locked,
+    screenLockReadingFresh: () => true, written, later,
+    vaultHelperProc: { write: line => written.push(JSON.parse(line)) }
+  }
+  v.root = v
+  Object.assign(v, new Function("scope", "with (scope) {\n" + names.map(n => functionBody(service, n)).join("\n")
+    + "\nreturn { " + names.join(", ") + " } }")(v))
+  return v
+}
+
+{
+  const v = scope(false)
+  v.onSecretEvent(request)
+  v.onSecretEvent(Object.assign({}, request, { id: 8 }))
+  check("a request goes on the card and the next waits behind it",
+    v.secretPrompt.id === 7 && v.secretPromptQueue.length === 1 && v.written.length === 0, JSON.stringify(v.written))
+  v.approveSecretRequest(true)
+  check("approving for the window sends allowWindow and shows the next",
+    v.written.pop().decision === "allowWindow" && v.secretPrompt.id === 8, JSON.stringify(v.secretPrompt))
+  v.onSecretEvent({ type: "secretRequestClosed", id: 8, reason: "timeout" })
+  check("a request the helper closed leaves the card unanswered", v.secretPrompt === null && v.written.length === 0, "")
+  v.onSecretEvent(Object.assign({}, request, { id: 9, reprompt: true }))
+  v.approveSecretRequest(true)
+  check("a window cannot be approved where none is offered", v.written.length === 0 && v.secretPrompt.id === 9, "")
+  v.onSecretEvent({ type: "secretSocket", enabled: false, reason: "forget" })
+  check("the socket closing clears the card, and a forget asks for it again",
+    v.secretPrompt === null && v.secretSocketSent === "0" && v.later.length === 1, JSON.stringify(v.later))
+  v.later[0]()
+  check("so a panel that still wants it reopens it",
+    v.written.pop().enabled === true && v.secretSocketSent === "1:120", v.secretSocketSent)
+}
+{
+  const v = scope(true)
+  v.onSecretEvent(request)
+  check("over the lock screen a request is refused without a card",
+    v.secretPrompt === null && v.written.length === 1 && v.written[0].decision === "deny", JSON.stringify(v.written))
+}
+check("the socket is wanted only with the setting on and the vault unlocked in the helper",
+  /readonly property bool secretSocketWanted: secretInjectionEnabled && status === "unlocked" && vaultHelperActive/.test(service), "")
+check("a lost helper leaves nothing behind, and a ready one is told what the panel wants",
+  /onVaultHelperActiveChanged: \{\s*if \(!vaultHelperActive\) resetSecretInjection\(\)\s*else syncSecretSocket\(\)/.test(service), "")
+check("a new list ends the grants the helper no longer honours",
+  /onItemsLoadedAtChanged: if \(secretGrantsAnnounced\.length > 0\) revokeSecretGrants\(\)/.test(service)
+    && /function onListFinished[\s\S]{0,600}itemsLoadedAt = Date\.now\(\)/.test(service), "")
+
+// --- the popup -------------------------------------------------------------------
+
+check("only the presenting view shows the card, and never over the SSH card or the unlock prompt",
+  /readonly property bool presenting: vault\.presenter === panel/.test(popup)
+    && /readonly property bool open: presenting && vault\.secretPrompt !== null\s*&& !vault\.sshApprovalPopupOpen && !vault\.pinentryActive/.test(popup), "")
+check("it arms after 800 ms with Deny focused, and the approvals wait for it",
+  /readonly property int armDelayMs: 800/.test(popup) && /if \(popup\.armed\) denyButton\.forceActiveFocus\(\)/.test(popup)
+    && (popup.match(/enabled: popup\.armed/g) || []).length === 2, "")
+check("Escape and a click outside the card deny",
+  /Qt\.Key_Escape\) \{\s*popup\.vault\.denySecretRequest\(\)/.test(popup)
+    && /MouseArea \{\s*anchors\.fill: parent\s*onClicked: popup\.vault\.denySecretRequest\(\)/.test(popup), "")
+check("the card shows names and fields only: nothing on it reads a value",
+  !/\.value\b/.test(popup), "")
+check("each bar's view instantiates it",
+  /SecretApprovalPopup \{\s*id: secretApprovalPopup\s*panel: root\s*vault: root\.vault/.test(panel), "")
+
+done()

@@ -81,8 +81,9 @@ verdict("agent source alone is eligible", { "agent/src/main.rs": "b\n" }, "yes")
 verdict("a new file under src/ is eligible", { "vault/src/deep/new.rs": "b\n" }, "yes")
 verdict("source beside QML and docs is eligible",
   { "agent/src/foo.rs": "b\n", "Service.qml": "b\n", "CHANGELOG.md": "b\n" }, "yes")
-verdict("all three packages' sources are eligible",
-  { "agent/src/main.rs": "b\n", "unlock-key/src/main.rs": "b\n", "vault/src/main.rs": "b\n" }, "yes")
+verdict("all four packages' sources are eligible",
+  { "agent/src/main.rs": "b\n", "unlock-key/src/main.rs": "b\n", "vault/src/main.rs": "b\n",
+    "secret-run/src/main.rs": "b\n" }, "yes")
 verdict("QML, JS and tests alone are eligible",
   { "Service.qml": "b\n", "tests/x.test.js": "b\n", "docs/new.md": "b\n" }, "yes")
 
@@ -111,6 +112,7 @@ const denied = {
   ".gitattributes (alters git archive)": { ".gitattributes": "agent/src export-ignore\n" },
   "a package file outside src/": { "agent/tests/t.rs": "b\n" },
   "a package benches file": { "vault/benches/b.rs": "b\n" },
+  "a secret-run test": { "secret-run/tests/cli.rs": "b\n" },
   "a package-level data file": { "unlock-key/notes.txt": "b\n" },
   "a symlink under src/": { "agent/src/link.rs": { symlink: "../../Cargo.toml" } },
   "a deleted lockfile": { "agent/Cargo.lock": null },

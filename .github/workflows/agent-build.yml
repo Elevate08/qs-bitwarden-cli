@@ -171,7 +171,8 @@ jobs:
           cat bin/SHA256SUMS
           for binary in "bin/$ARCH-linux/qs-bitwarden-ssh-agent" \
                         "bin/$ARCH-linux/qs-bitwarden-unlock-key" \
-                        "bin/$ARCH-linux/qs-bitwarden-vault"; do
+                        "bin/$ARCH-linux/qs-bitwarden-vault" \
+                        "bin/$ARCH-linux/qs-bitwarden-run"; do
             echo "--- $binary"
             file "$binary"
             ldd "$binary" || true
@@ -189,6 +190,7 @@ jobs:
             bin/${{ matrix.arch }}-linux/qs-bitwarden-ssh-agent
             bin/${{ matrix.arch }}-linux/qs-bitwarden-unlock-key
             bin/${{ matrix.arch }}-linux/qs-bitwarden-vault
+            bin/${{ matrix.arch }}-linux/qs-bitwarden-run
             bin/SHA256SUMS
           if-no-files-found: error
           retention-days: 7
@@ -249,7 +251,7 @@ jobs:
       # the same version and features (serde, zeroize, rustix, sha2) is
       # compiled once, for lint and tests alike.
       CARGO_TARGET_DIR: ${{ github.workspace }}/.cargo-target
-      HELPERS: agent unlock-key vault
+      HELPERS: agent unlock-key vault secret-run
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -318,7 +320,7 @@ jobs:
       image: rust:1.98.0-bookworm@sha256:82150a52ec202c1b14d7817e14516c392bb7f5cfebd88f1ed531cb37ebd39922
     env:
       CARGO_TARGET_DIR: ${{ github.workspace }}/.cargo-target
-      HELPERS: agent unlock-key vault
+      HELPERS: agent unlock-key vault secret-run
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -429,7 +431,7 @@ jobs:
         # are compiled once.
         run: |
           mkdir -p .cargo-target
-          for package in agent unlock-key vault; do
+          for package in agent unlock-key vault secret-run; do
             ln -sfn ../.cargo-target "$package/target"
             ( cd "$package" && cargo build --locked ) || exit 1
           done
@@ -440,7 +442,8 @@ jobs:
           # the tests skip rather than fail.
           for binary in agent/target/debug/qs-bitwarden-ssh-agent \
                         unlock-key/target/debug/qs-bitwarden-unlock-key \
-                        vault/target/debug/qs-bitwarden-vault; do
+                        vault/target/debug/qs-bitwarden-vault \
+                        secret-run/target/debug/qs-bitwarden-run; do
             test -x "$binary" || { echo "::error::$binary is missing"; exit 1; }
           done
 

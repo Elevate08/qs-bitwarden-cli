@@ -144,9 +144,40 @@ pub enum Request {
         v: u8,
         stage: u64,
     },
+    /// Open or close the secret socket (`secret_socket`), with the window
+    /// an "Approve for a while" answer lasts (0: never offered).
+    SecretSocket {
+        v: u8,
+        enabled: bool,
+        #[serde(rename = "approvalWindowSec")]
+        approval_window_sec: u32,
+    },
+    /// The user's answer to the secret request `id`.
+    SecretDecision {
+        v: u8,
+        id: u64,
+        decision: Decision,
+    },
+    /// Drop the grant `grant`, or every grant when there is none.
+    SecretRevoke {
+        v: u8,
+        #[serde(default)]
+        grant: Option<u64>,
+    },
     Shutdown {
         v: u8,
     },
+}
+
+/// An answer on the secret approval card.
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub enum Decision {
+    Deny,
+    AllowOnce,
+    /// Approve, and the same request from the same program again without
+    /// asking until the window ends (only where one was offered).
+    AllowWindow,
 }
 
 impl Request {
@@ -171,6 +202,9 @@ impl Request {
             | Self::BreachMatch { v, .. }
             | Self::CommitVault { v, .. }
             | Self::DiscardVault { v, .. }
+            | Self::SecretSocket { v, .. }
+            | Self::SecretDecision { v, .. }
+            | Self::SecretRevoke { v, .. }
             | Self::Shutdown { v } => *v,
         }
     }
@@ -292,6 +326,37 @@ mod tests {
             r#"{"type":"exec","v":1,"id":3,"argv":["bw","status"],"inject":{"BW_SESSION":"session"},"env":{"A":"b","C":null}}"#,
         );
         assert!(matches!(exec, Ok(Request::Exec { id: 3, .. })));
+    }
+
+    #[test]
+    fn secret_socket_requests_are_strict() {
+        assert!(matches!(
+            parse(r#"{"type":"secretSocket","v":1,"enabled":true,"approvalWindowSec":120}"#),
+            Ok(Request::SecretSocket {
+                enabled: true,
+                approval_window_sec: 120,
+                ..
+            })
+        ));
+        assert!(matches!(
+            parse(r#"{"type":"secretDecision","v":1,"id":3,"decision":"allowWindow"}"#),
+            Ok(Request::SecretDecision {
+                id: 3,
+                decision: Decision::AllowWindow,
+                ..
+            })
+        ));
+        assert!(matches!(
+            parse(r#"{"type":"secretRevoke","v":1}"#),
+            Ok(Request::SecretRevoke { grant: None, .. })
+        ));
+        for bad in [
+            r#"{"type":"secretDecision","v":1,"id":3,"decision":"allow"}"#,
+            r#"{"type":"secretSocket","v":1,"enabled":true}"#,
+            r#"{"type":"secretRevoke","v":1,"grant":1,"all":true}"#,
+        ] {
+            assert!(parse(bad).is_err(), "{bad}");
+        }
     }
 
     #[test]

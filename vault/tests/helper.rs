@@ -73,6 +73,9 @@ impl Helper {
         };
         let mut child = Command::new(env!("CARGO_BIN_EXE_qs-bitwarden-vault"))
             .env("PATH", path)
+            // The secret socket, if a test opens it, is made here and never
+            // beside a real helper's.
+            .env("XDG_RUNTIME_DIR", &dir)
             // Should a real wtype ever run, it has no display to type into.
             .env("WAYLAND_DISPLAY", "qsbw-test-no-display")
             .stdin(Stdio::piped())
@@ -774,4 +777,103 @@ fn the_audit_and_breach_check_answer_with_ids_and_never_a_password() {
     helper.send(json!({ "type": "forget", "v": 1 }));
     let empty = helper.query(5, json!({ "type": "audit" }));
     assert_eq!(empty["value"]["items"], json!([]));
+}
+
+/// The next panel line of type `kind`, skipping others.
+fn until(helper: &Helper, kind: &str) -> Value {
+    loop {
+        let message = helper.next();
+        if message["type"] == kind {
+            return message;
+        }
+    }
+}
+
+/// One `qs-bitwarden-run` exchange on the socket: the request, then `ready`
+/// once approved; every line the helper wrote back.
+fn ask(path: &std::path::Path, request: Value) -> std::thread::JoinHandle<Vec<Value>> {
+    let path = path.to_owned();
+    std::thread::spawn(move || {
+        let stream = std::os::unix::net::UnixStream::connect(path).unwrap();
+        let mut writer = &stream;
+        writeln!(writer, "{request}").unwrap();
+        let mut replies = Vec::new();
+        for line in BufReader::new(&stream).lines() {
+            let reply: Value = serde_json::from_str(&line.unwrap()).unwrap();
+            let approved = reply["type"] == "approved";
+            replies.push(reply);
+            if !approved {
+                break;
+            }
+            writeln!(writer, "{}", json!({ "v": 1, "type": "ready" })).unwrap();
+        }
+        replies
+    })
+}
+
+#[test]
+fn the_secret_socket_answers_only_what_the_panel_approves() {
+    let mut helper = Helper::start();
+    let script = format!("cat <<'EOF'\n{}\nEOF", vault_read());
+    helper.exec(1, &script, json!({ "capture": "vault" }));
+    let socket = helper.dir.join("qs-bitwarden-cli/secret-inject.sock");
+    assert!(!socket.exists(), "closed until the panel opens it");
+
+    helper
+        .send(json!({ "type": "secretSocket", "v": 1, "enabled": true, "approvalWindowSec": 60 }));
+    let opened = until(&helper, "secretSocket");
+    assert_eq!(opened["enabled"], true, "{opened}");
+    use std::os::unix::fs::PermissionsExt;
+    let mode = std::fs::metadata(&socket).unwrap().permissions().mode() & 0o777;
+    assert_eq!(mode, 0o600);
+
+    let request = json!({ "v": 1, "type": "resolve", "mode": "read",
+                          "refs": [{ "item": "Bank", "field": "password" }] });
+    let answer = |helper: &mut Helper, decision: &str| {
+        let client = ask(&socket, request.clone());
+        let card = until(helper, "secretRequest");
+        assert!(!card.to_string().contains("hunter2"), "{card}");
+        assert_eq!(
+            (
+                card["items"][0]["item"].as_str(),
+                card["items"][0]["field"].as_str(),
+                card["grantOffered"].as_bool()
+            ),
+            (Some("Bank"), Some("password"), Some(true))
+        );
+        helper.send(
+            json!({ "type": "secretDecision", "v": 1, "id": card["id"], "decision": decision }),
+        );
+        client.join().unwrap()
+    };
+    let denied = answer(&mut helper, "deny");
+    assert_eq!(denied.len(), 1);
+    assert_eq!(denied[0]["type"], "denied");
+    let once = answer(&mut helper, "allowOnce");
+    assert_eq!(
+        once.last().unwrap()["values"],
+        json!(["68756e74657232"]),
+        "{once:?}"
+    );
+
+    // A window grant answers the same request again without a card.
+    answer(&mut helper, "allowWindow");
+    assert_eq!(
+        until(&helper, "secretGrants")["grants"]
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
+    let again = ask(&socket, request.clone()).join().unwrap();
+    assert_eq!(again.last().unwrap()["values"], json!(["68756e74657232"]));
+
+    // A lock closes the socket and drops the grant with it.
+    helper.send(json!({ "type": "forget", "v": 1 }));
+    let closed = until(&helper, "secretSocket");
+    assert_eq!(
+        (closed["enabled"].as_bool(), closed["reason"].as_str()),
+        (Some(false), Some("forget"))
+    );
+    assert!(!socket.exists());
 }

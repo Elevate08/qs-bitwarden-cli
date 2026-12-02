@@ -45,7 +45,9 @@
       "sshAgentApprovalPopup": true,
       "sshAgentNotifyFallback": true,
       "sshAgentTerminalApproval": false,
-      "sshAgentApprovalWindowSec": 120
+      "sshAgentApprovalWindowSec": 120,
+      "secretInjectionEnabled": false,
+      "secretInjectionApprovalWindowSec": 120
     },
     "schema": [
       {
@@ -233,6 +235,23 @@
         "type": "integer",
         "label": "Approve for this long (seconds)",
         "description": "How long one approval covers further signatures from the same program, so a rebase over twenty commits is not twenty prompts. Scoped to one key and one executable path, never written to disk, and dropped on lock, logout or exit. 0 asks every time.",
+        "min": 0,
+        "max": 900,
+        "step": 30,
+        "defaultValue": 120
+      },
+      {
+        "key": "secretInjectionEnabled",
+        "type": "boolean",
+        "label": "Answer qs-bitwarden-run in terminals",
+        "description": "Let 'qs-bitwarden-run run', 'read' and 'inject' ask for bw://item/field values while the vault is unlocked, each request approved on a card that names the program, the command and every item and field, never a value. Off by default; turning it on opens a socket under your per-login runtime directory while the vault is unlocked. Once given, a value sits in that command's environment, output or file, where any program running as you can read it.",
+        "defaultValue": false
+      },
+      {
+        "key": "secretInjectionApprovalWindowSec",
+        "type": "integer",
+        "label": "Approve for this long (seconds)",
+        "description": "How long one approval covers the same request again from the same program and command, so a script run in a loop is not one card per run. Never offered for items that re-prompt for the master password, held only in the vault helper's memory, and dropped on lock, sync or exit. 0 asks every time.",
         "min": 0,
         "max": 900,
         "step": 30,

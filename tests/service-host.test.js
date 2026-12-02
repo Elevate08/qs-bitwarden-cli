@@ -255,7 +255,8 @@ check("Panel.qml reaches every vault member through root.vault",
 for (const file of ["AutoTypeKeybind.qml", "CustomFieldsEditor.qml", "SshAgentSettings.qml", "SshApprovalPopup.qml",
                     "SshApprovalScreen.qml", "SshUnlockScreen.qml", "UnlockForm.qml", "RepromptConfirm.qml",
                     "LiveStatusStrip.qml", "SshConfigSnippets.qml", "LargeTypeOverlay.qml",
-                    "QuickAccessOverlay.qml", "QuickAccessCard.qml", "WatchtowerScreen.qml"]) {
+                    "QuickAccessOverlay.qml", "QuickAccessCard.qml", "WatchtowerScreen.qml",
+                    "SecretApprovalPopup.qml", "SecretInjectionSettings.qml"]) {
   const src = code(read(file))
   const viaPanel = [...src.matchAll(/\bpanel\.([A-Za-z_]\w*)/g)].map(m => m[1])
     .filter(n => vaultMembers.has(n) && !shared.has(n))
@@ -272,7 +273,12 @@ for (const [file, src, vaultRef] of [["Panel.qml", panel, "root.vault"], ["AutoT
     ["SshAgentSettings.qml", read("SshAgentSettings.qml"), null], ["SshApprovalPopup.qml", read("SshApprovalPopup.qml"), null],
     ["SshApprovalScreen.qml", read("SshApprovalScreen.qml"), null], ["SshUnlockScreen.qml", read("SshUnlockScreen.qml"), null],
     ["UnlockForm.qml", read("UnlockForm.qml"), null], ["RepromptConfirm.qml", read("RepromptConfirm.qml"), null],
-    ["LargeTypeOverlay.qml", read("LargeTypeOverlay.qml"), null]]) {
+    ["LargeTypeOverlay.qml", read("LargeTypeOverlay.qml"), null],
+    ["QuickAccessOverlay.qml", read("QuickAccessOverlay.qml"), null],
+    ["QuickAccessCard.qml", read("QuickAccessCard.qml"), null],
+    ["WatchtowerScreen.qml", read("WatchtowerScreen.qml"), null],
+    ["SecretApprovalPopup.qml", read("SecretApprovalPopup.qml"), null],
+    ["SecretInjectionSettings.qml", read("SecretInjectionSettings.qml"), null]]) {
   for (const m of code(src).matchAll(/Connections \{\s*target: ([\w.]+)([\s\S]*?)\n\s*\}/g)) {
     const listened = [...m[2].matchAll(/function on([A-Z]\w*)Changed\(/g)]
       .map(h => h[1][0].toLowerCase() + h[1].slice(1)).filter(n => vaultMembers.has(n))
@@ -315,7 +321,9 @@ for (const [file, src] of [["Panel.qml", panel], ["AutoTypeKeybind.qml", read("A
     ["LiveStatusStrip.qml", read("LiveStatusStrip.qml")], ["SshConfigSnippets.qml", read("SshConfigSnippets.qml")],
     ["LargeTypeOverlay.qml", read("LargeTypeOverlay.qml")],
     ["QuickAccessOverlay.qml", read("QuickAccessOverlay.qml")], ["QuickAccessCard.qml", read("QuickAccessCard.qml")],
-    ["WatchtowerScreen.qml", read("WatchtowerScreen.qml")]]) {
+    ["WatchtowerScreen.qml", read("WatchtowerScreen.qml")],
+    ["SecretApprovalPopup.qml", read("SecretApprovalPopup.qml")],
+    ["SecretInjectionSettings.qml", read("SecretInjectionSettings.qml")]]) {
   for (const m of code(src).matchAll(/\bvault\.([A-Za-z_]\w*)/g)) {
     if (!vaultApi.has(m[1])) unreachable.push(`${file}: vault.${m[1]}`)
   }

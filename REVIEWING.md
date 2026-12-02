@@ -7,24 +7,33 @@ Code is cited by function or identifier name, so search for it.
 
 ## What is bundled, and why
 
-Three Rust helpers, prebuilt for x86_64 and aarch64 Linux in
-`bin/x86_64-linux/` and `bin/aarch64-linux/` (six ELF files), with one
-`bin/SHA256SUMS`. Source: `agent/`, `unlock-key/`, `vault/`, each with its own
-`Cargo.lock` and `rust-toolchain.toml`. They run as the shell's user; the
-plugin never starts them with elevated privileges. Each sets `RLIMIT_CORE=0`
-and `PR_SET_DUMPABLE=0` at startup (`harden_process`), refuses to run if that
-fails, and checks it in its self-test.
+Four Rust helpers, prebuilt for x86_64 and aarch64 Linux in
+`bin/x86_64-linux/` and `bin/aarch64-linux/` (eight ELF files), with one
+`bin/SHA256SUMS`. Source: `agent/`, `unlock-key/`, `vault/`, `secret-run/`,
+each with its own `Cargo.lock` and `rust-toolchain.toml`. They run as the
+user; the plugin never starts them with elevated privileges. The three the
+shell starts set `RLIMIT_CORE=0` and `PR_SET_DUMPABLE=0` at startup
+(`harden_process`), refuse to run if that fails, and check it in their
+self-tests. `qs-bitwarden-run`, which the user runs in a terminal, sets
+`RLIMIT_CORE=0` at startup (`disable_core_dumps`) and `PR_SET_DUMPABLE=0`
+(`make_undumpable`) once a request is approved and before any value arrives,
+so that the vault helper can still read its executable to check it; it stops
+if either fails, and its self-test checks both.
 
 | Helper | What it does | Boundary |
 |---|---|---|
-| `qs-bitwarden-vault` | Holds the unlocked session key and item secrets outside the shell process, so a shell core dump does not contain them. Its `exec` request runs whatever argv its parent sends (it refuses only an empty argv or invalid environment names); in practice that is `bw` and the panel's own scripts. It also starts `timeout` + `wl-copy` to copy, and `wtype` for auto-type, so those secrets never pass through the shell. | Talks only to the shell that started it, over stdin/stdout, and trusts only that parent. [docs/vault-helper.md](docs/vault-helper.md) |
+| `qs-bitwarden-vault` | Holds the unlocked session key and item secrets outside the shell process, so a shell core dump does not contain them. Its `exec` request runs whatever argv its parent sends (it refuses only an empty argv or invalid environment names); in practice that is `bw` and the panel's own scripts. It also starts `timeout` + `wl-copy` to copy, and `wtype` for auto-type, so those secrets never pass through the shell. | Talks to the shell that started it over stdin/stdout, and trusts only that parent. With secret injection turned on (off by default) it also listens on a unix socket in `$XDG_RUNTIME_DIR/qs-bitwarden-cli/` (mode 600, directory 700) for `qs-bitwarden-run`, refuses a peer with a different uid, and answers a request only after the user approves it in the panel. [docs/vault-helper.md](docs/vault-helper.md) |
 | `qs-bitwarden-ssh-agent` | Optional, off by default. Serves vault SSH keys to `ssh`/`git`, holding private keys in memory only. | Listens only on a unix socket in `$XDG_RUNTIME_DIR/qs-bitwarden-cli/` (mode 600, directory 700). It refuses signing for a peer with a different uid, and signing needs the user's approval in the panel (grants are scoped and revocable). [docs/ssh-agent.md](docs/ssh-agent.md) |
 | `qs-bitwarden-unlock-key` | Encrypts and decrypts the quick-unlock (PIN, fingerprint, FIDO2) envelope. | A short-lived filter in shell pipelines: secrets in via environment variables, envelope on stdin, result on stdout. See the README section "How quick unlock stores your password". |
+| `qs-bitwarden-run` | Optional, off by default. The user runs it in a terminal; the panel runs it only to inspect it (`--version`, `--self-test`). A terminal command (`run`, `read`, `inject`) that asks the vault helper for the `bw://<item>/<field>` values it names and puts them in a command's environment, on stdout, or in a new 0600 file. | Connects only to the vault helper's socket, and refuses one whose directory or socket is not the user's own or is open to others. The vault helper checks that the process it answers is the one that asked. [docs/secret-injection.md](docs/secret-injection.md) |
 
 None of them opens a TCP or UDP socket. The agent enables tokio's `net`
 feature only for its unix socket (`tokio::net::UnixListener`). The shipped
-binaries import no `connect`, `getaddrinfo` or `sendto`, and unlock-key and
-vault pull in no networking crates. `bw` itself (not bundled) is the program
+binaries import no `getaddrinfo` or `sendto`. Two import `connect`, for unix
+sockets only: `qs-bitwarden-run` to reach the vault helper's secret socket,
+and `qs-bitwarden-vault` to check whether a socket left at that path still
+answers before removing it (`clear_stale`). unlock-key, vault and secret-run
+pull in no networking crates. `bw` itself (not bundled) is the program
 that talks to the Bitwarden server.
 
 Before it uses a helper, the panel runs `helperInspectCommand`
@@ -51,7 +60,7 @@ below. On a
 `v*` tag, `.github/workflows/release.yml` repeats those gates against the
 tag, checks every binary against `SHA256SUMS`, and runs the shipped bytes on
 plain runners. Then, in the only job with attestation permission ("attest and
-publish"), it creates a GitHub build-provenance attestation for all six
+publish"), it creates a GitHub build-provenance attestation for all eight
 binaries and attaches them to the release as `<name>-<arch>-linux` with SBOMs,
 dependency reports and debug symbols.
 The reports and symbols reach that job as
@@ -106,7 +115,7 @@ What this does not do:
   deletion), which is repository configuration and cannot be read from these
   files.
 - The publisher compares asset names and upload state, not asset bytes. The
-  six binaries can be checked against their attestations and `SHA256SUMS`;
+  eight binaries can be checked against their attestations and `SHA256SUMS`;
   the reports and symbols have no such check.
 - The commit a draft records is a line of its notes, an editable field of
   the release. Someone who can edit releases can change it, as they can
@@ -114,7 +123,7 @@ What this does not do:
 
 One CI path writes binaries: `.github/workflows/helper-rebuild.yml`. For a
 same-repository PR into a `release/**` branch whose Rust changes are only plain
-source under `agent/src/`, `unlock-key/src/` or `vault/src/`, it commits the pinned-image rebuild to the PR branch.
+source under `agent/src/`, `unlock-key/src/`, `vault/src/` or `secret-run/src/`, it commits the pinned-image rebuild to the PR branch.
 Fork PRs are excluded, and so are runs triggered by Dependabot (`github.actor`). `scripts/helper-autocommit-eligible.sh`,
 taken from the base branch, decides which PRs qualify. It runs first, in a
 read-only job of its own ("decide whether CI may commit rebuilt helpers") that
@@ -163,8 +172,9 @@ scripts/verify-helpers.sh --rebuild --arch all
   would use without building anything (it only probes `docker info`, then
   `sudo -n docker info`, then `podman info`).
 
-More detail: [docs/ssh-agent.md](docs/ssh-agent.md#verifying-the-helper) and
-[docs/vault-helper.md](docs/vault-helper.md#verifying-the-shipped-binary).
+More detail: [docs/ssh-agent.md](docs/ssh-agent.md#verifying-the-helper),
+[docs/vault-helper.md](docs/vault-helper.md#verifying-the-shipped-binary) and
+[docs/secret-injection.md](docs/secret-injection.md).
 
 ## Flagged capabilities
 

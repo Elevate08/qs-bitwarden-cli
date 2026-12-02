@@ -4,7 +4,7 @@
 # Only when scripts/helper-autocommit-eligible.sh -- the base branch's copy,
 # never the PR's own -- says so: a same-repository
 # PR into a release branch whose Rust changes are all plain source under
-# {agent,unlock-key,vault}/src/. Anything else that shapes the build (a
+# {agent,unlock-key,vault,secret-run}/src/. Anything else that shapes the build (a
 # Cargo or rust-toolchain file at any depth, a .cargo config, a build.rs, the
 # build script) is still rebuilt by a person, because reading that diff is the
 # only check against a malicious crate (which builds just as reproducibly as
@@ -158,6 +158,7 @@ jobs:
             bin/${{ matrix.arch }}-linux/qs-bitwarden-ssh-agent
             bin/${{ matrix.arch }}-linux/qs-bitwarden-unlock-key
             bin/${{ matrix.arch }}-linux/qs-bitwarden-vault
+            bin/${{ matrix.arch }}-linux/qs-bitwarden-run
             bin/SHA256SUMS
           if-no-files-found: error
           retention-days: 7
@@ -225,10 +226,10 @@ jobs:
             # Each artifact's own lines (the other architecture's name files
             # this artifact does not carry).
             grep "  $arch-linux/" "$dir/SHA256SUMS" > "$dir/own.sums"
-            [ "$(wc -l < "$dir/own.sums")" -eq 3 ] || { echo "::error::$dir does not list three helpers"; exit 1; }
+            [ "$(wc -l < "$dir/own.sums")" -eq 4 ] || { echo "::error::$dir does not list four helpers"; exit 1; }
             ( cd "$dir" && sha256sum -c own.sums )
             mkdir -p "bin/$arch-linux"
-            for name in qs-bitwarden-ssh-agent qs-bitwarden-unlock-key qs-bitwarden-vault; do
+            for name in qs-bitwarden-ssh-agent qs-bitwarden-unlock-key qs-bitwarden-vault qs-bitwarden-run; do
               cp "$dir/$arch-linux/$name" "bin/$arch-linux/$name"
               chmod 755 "bin/$arch-linux/$name"
               staged+=("bin/$arch-linux/$name")

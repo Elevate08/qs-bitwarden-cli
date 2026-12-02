@@ -153,7 +153,8 @@ check("the bytes to attest are checked against the digest verify recorded, then 
 const hostRun = jobs.get("host-run") || ""
 check("the helper's reported versions are checked against the panel's",
   /SSH_AGENT_CONTROL_VERSION/.test(hostRun) && /control protocol/.test(hostRun)
-    && /UNLOCK_KEY_ENVELOPE_VERSION/.test(hostRun) && /VAULT_HELPER_PROTOCOL/.test(hostRun),
+    && /UNLOCK_KEY_ENVELOPE_VERSION/.test(hostRun) && /VAULT_HELPER_PROTOCOL/.test(hostRun)
+    && /SECRET_RUN_PROTOCOL/.test(hostRun),
   "a protocol bump could ship to users and disable the feature at launch")
 check("every architecture's bytes run on a runner of that architecture",
   /- arch: x86_64\s*\n\s*runner: ubuntu-24\.04\s*\n/.test(hostRun) && /- arch: aarch64\s*\n\s*runner: ubuntu-24\.04-arm\s*\n/.test(hostRun)
@@ -187,7 +188,7 @@ check("the publishing job does not execute the bytes it attests",
 const attestation = /attest-build-provenance@[0-9a-f]{40}[\s\S]{0,500}?subject-path: \|?([\s\S]*?)\n\s*\n/
   .exec(releaseJob)
 for (const arch of ["x86_64", "aarch64"]) {
-  for (const binary of ["qs-bitwarden-ssh-agent", "qs-bitwarden-unlock-key", "qs-bitwarden-vault"]) {
+  for (const binary of ["qs-bitwarden-ssh-agent", "qs-bitwarden-unlock-key", "qs-bitwarden-vault", "qs-bitwarden-run"]) {
     check(`the attestation names ${arch}-linux/${binary} as a subject`,
       !!attestation && attestation[1].includes(`bin/${arch}-linux/${binary}`),
       "the provenance attestation does not bind these tracked bytes")
@@ -269,9 +270,9 @@ const publishShell = stepShell(release, "Publish the release")
 const publisherShell = stepShell(publisher, "Publish the release this merge brought in")
 
 // What a release holds, written out here and not read from the workflows.
-const HELPERS = ["qs-bitwarden-ssh-agent", "qs-bitwarden-unlock-key", "qs-bitwarden-vault"]
+const HELPERS = ["qs-bitwarden-ssh-agent", "qs-bitwarden-unlock-key", "qs-bitwarden-vault", "qs-bitwarden-run"]
 const ARCHES = ["x86_64", "aarch64"]
-const PACKAGES = ["", "unlock-key-", "vault-"]
+const PACKAGES = ["", "unlock-key-", "vault-", "secret-run-"]
 const artifacts = {
   "release-reports": [
     ...PACKAGES.map(p => `${p}dependency-licences.json`),
@@ -381,8 +382,8 @@ draftBody = notes
 serverHolds([releaseEntry()])
 const rerun = runPublish()
 const refilled = ghCalls(["create", "upload"])
-check("a tagged run makes a draft of exactly the 29 assets, and a re-run refills that draft",
-  listed.status === 0 && first.status === 0 && ASSETS.length === 29
+check("a tagged run makes a draft of exactly the 38 assets, and a re-run refills that draft",
+  listed.status === 0 && first.status === 0 && ASSETS.length === 38
     && createArgs[1] === "create" && createArgs[2] === "v9.9.9" && same(uploaded(createArgs), ASSETS)
     && createArgs.includes("--draft") && createArgs.includes("--verify-tag")
     && !createArgs.includes("--target") && notes.endsWith(`\n<!-- built-from: ${built} -->\n`)
@@ -473,14 +474,14 @@ fs.rmSync(scratch, { recursive: true, force: true })
 check("the release workflow requires code-owner review",
   /release\.yml/.test(owners) || /^\/\.github\/\s+@/m.test(owners),
   "the one workflow that can publish is not owned by anyone")
-// bin/ holds exactly SHA256SUMS and the six helpers: the bytes step's listing
+// bin/ holds exactly SHA256SUMS and the eight helpers: the bytes step's listing
 // check, run on a fixture tree.
 const bytesShell = stepShell(release, "The committed bytes are the ones the committed checksum names")
 const listingCheck = bytesShell.slice(bytesShell.indexOf("expected="), bytesShell.indexOf("# Recorded here"))
 const binTree = fs.mkdtempSync(path.join(os.tmpdir(), "qsbw-bin-"))
 for (const [label, change, ok] of [
-  ["the six helpers and SHA256SUMS", () => {}, true],
-  ["a seventh file inside a known architecture", bin => fs.writeFileSync(path.join(bin, "x86_64-linux/extra"), "x"), false],
+  ["the eight helpers and SHA256SUMS", () => {}, true],
+  ["a ninth file inside a known architecture", bin => fs.writeFileSync(path.join(bin, "x86_64-linux/extra"), "x"), false],
   ["a symlink beside the helpers", bin => fs.symlinkSync("qs-bitwarden-vault", path.join(bin, "aarch64-linux/link")), false],
 ]) {
   const bin = path.join(binTree, label.replace(/\W+/g, "-"), "bin")
