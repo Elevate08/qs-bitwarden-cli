@@ -468,11 +468,11 @@ for (const [where, text] of [["manifest", manifestPin], ["settings screen", sche
   check(`the ${where} gives the offline guess time, not the old one-core figure`,
     text.includes("16 hours") && !/9 days for 6|2 hours of one CPU core|4 is the floor/.test(text), where)
 }
-// Turning fingerprint off deletes the stored password; the setting says so in
+// Turning off the last presence method deletes the stored password; the setting says so in
 // the same words wherever it is described, and the README under its section.
 const manifestFp = JSON.parse(read("manifest.json")).barWidget.schema.find(e => e.key === "fingerprintUnlock").description
 const schemaFp = Model.SETTINGS_SCHEMA.find(e => e.key === "fingerprintUnlock").description
-const fpDeletes = "Turning this off deletes the stored password, so PIN and security-key unlock need setting up again."
+const fpDeletes = "Turning off the last of fingerprint and face unlock deletes the stored password, so PIN and security-key unlock need setting up again."
 for (const [where, text] of [["manifest", manifestFp], ["settings screen", schemaFp]]) {
   check(`the ${where} says turning fingerprint off deletes the stored password`,
     text.endsWith(fpDeletes) && !/removes the fingerprint's access/.test(text), text)
@@ -480,6 +480,76 @@ for (const [where, text] of [["manifest", manifestFp], ["settings screen", schem
 check("the README's fingerprint section says the same",
   /### Fingerprint unlock[\s\S]*?Turning the setting off deletes the stored password itself[\s\S]*?PIN and FIDO2 unlock for those accounts must be set up again[\s\S]*?### FIDO2 key unlock/
     .test(read("README.md")), "")
+// --- face unlock --------------------------------------------------------------
+// Its own setting, next to fingerprint's, with the same entry in the manifest.
+const faceSchema = Model.SETTINGS_SCHEMA.find(e => e.key === "faceUnlock")
+const faceManifest = JSON.parse(read("manifest.json")).barWidget.schema.find(e => e.key === "faceUnlock")
+check("face unlock is its own setting, off by default, gated on its setup row",
+  faceSchema && faceSchema.label === "Unlock with face" && faceSchema.defaultValue === false
+    && faceSchema.type === "bool" && faceSchema.group === "security"
+    && faceSchema.requires === "faceAuth" && faceSchema.action === "face",
+  JSON.stringify(faceSchema))
+check("the manifest agrees on its label and default",
+  faceManifest && faceManifest.label === faceSchema.label && faceManifest.type === "boolean"
+    && faceManifest.defaultValue === false
+    && JSON.parse(read("manifest.json")).barWidget.defaults.faceUnlock === false,
+  JSON.stringify(faceManifest))
+check("it sits right after fingerprint on the settings screen",
+  Model.SETTINGS_SCHEMA.findIndex(e => e.key === "faceUnlock")
+    === Model.SETTINGS_SCHEMA.findIndex(e => e.key === "fingerprintUnlock") + 1, "")
+check("it goes through the quick-unlock tool",
+  Model.isQuickUnlockSetting("faceUnlock") === true, "")
+check("its descriptions say the stored password goes with the last of the two",
+  /last of fingerprint and face unlock deletes the stored password/.test(faceSchema.description)
+    && /last of fingerprint and face unlock deletes the stored password/.test(faceManifest.description), "")
+check("the fingerprint setting is unchanged",
+  Model.SETTINGS_SCHEMA.find(e => e.key === "fingerprintUnlock").requires === "fprintd"
+    && Model.SETTINGS_SCHEMA.find(e => e.key === "fingerprintUnlock").action === "fingerprint", "")
+
+// Blocked while its setup row is not ready, with a reason that names it.
+{
+  const service = readPluginSource("Service.qml")
+  const deps = Model.parseDependencies(
+    "bw=1\njq=1\nfprintd=0\nfingerprint_ready=0\nfingerprint_hw=1\nface_pam=0\nface_ready=0\nface_hw=1\nomarchy=1")
+  const v = { Model, dependencies: deps, unlockKeyHelper: { state: "unknown" }, quickUnlockPrereqs: { checked: false },
+    quickUnlockAvailable: true, quickUnlockUnavailableReason: "", settingValue() { return false } }
+  for (const name of ["settingDependencyMissing", "quickUnlockToolMissing", "settingBlocked", "settingBlockedReason"]) {
+    v[name] = new Function("scope", "with(scope){" + functionBody(service, name) + "\nreturn " + name + "}")(v)
+  }
+  check("face is blocked until its PAM file is in place",
+    v.settingBlocked(faceSchema) === true, "")
+  check("and says what to set up",
+    v.settingBlockedReason(faceSchema) === "Needs face unlock setup -- see Dependencies below.",
+    v.settingBlockedReason(faceSchema))
+  check("fingerprint keeps its own reason",
+    v.settingBlockedReason(Model.SETTINGS_SCHEMA.find(e => e.key === "fingerprintUnlock"))
+      === "Needs fingerprint setup -- see Dependencies below.", "")
+  v.dependencies = Model.parseDependencies(
+    "bw=1\njq=1\nfprintd=0\nface_pam=1\nface_ready=1\nface_hw=1\nomarchy=1")
+  check("a root-owned PAM file unblocks it", v.settingBlocked(faceSchema) === false, "")
+}
+
+// PIN and FIDO2 rows warn that the shared stored password is only as
+// protected as whichever presence method is on.
+{
+  const service = readPluginSource("Service.qml")
+  const note = (fp, face, key) => {
+    const v = { Model, settingConfirmKey: "", autoTypeEnabled: false, depsChecked: true, dependencies: { items: [] },
+      fingerprintUnlock: fp, faceUnlock: face, fingerprintStored: true, settingValue() { return true } }
+    v.settingNote = new Function("scope", "with(scope){" + functionBody(service, "settingNote") + "\nreturn settingNote}")(v)
+    return v.settingNote({ key })
+  }
+  check("the PIN note names fingerprint when only it is on",
+    /^Fingerprint unlock is also on, .*only as protected as fingerprint unlock: .*without the PIN\.$/.test(note(true, false, "pinUnlock")),
+    note(true, false, "pinUnlock"))
+  check("the key note names face when only it is on",
+    /^Face unlock is also on, .*only as protected as face unlock: .*without the key\.$/.test(note(false, true, "fidoUnlock")),
+    note(false, true, "fidoUnlock"))
+  check("both on names both",
+    /^Fingerprint and face unlock are also on/.test(note(true, true, "pinUnlock")), note(true, true, "pinUnlock"))
+  check("neither on says nothing", note(false, false, "pinUnlock") === "", note(false, false, "pinUnlock"))
+}
+
 for (const [pin, confirm, wantErr] of [
   ["12345",  "12345",  true],   // too short
   ["123456", "123456", false],  // the minimum is accepted

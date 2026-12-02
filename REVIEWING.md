@@ -19,7 +19,7 @@ fails, and checks it in its self-test.
 |---|---|---|
 | `qs-bitwarden-vault` | Holds the unlocked session key and item secrets outside the shell process, so a shell core dump does not contain them. Its `exec` request runs whatever argv its parent sends (it refuses only an empty argv or invalid environment names); in practice that is `bw` and the panel's own scripts. It also starts `timeout` + `wl-copy` to copy, and `wtype` for auto-type, so those secrets never pass through the shell. | Talks only to the shell that started it, over stdin/stdout, and trusts only that parent. [docs/vault-helper.md](docs/vault-helper.md) |
 | `qs-bitwarden-ssh-agent` | Optional, off by default. Serves vault SSH keys to `ssh`/`git`, holding private keys in memory only. | Listens only on a unix socket in `$XDG_RUNTIME_DIR/qs-bitwarden-cli/` (mode 600, directory 700). It refuses signing for a peer with a different uid, and signing needs the user's approval in the panel (grants are scoped and revocable). [docs/ssh-agent.md](docs/ssh-agent.md) |
-| `qs-bitwarden-unlock-key` | Encrypts and decrypts the quick-unlock (PIN, fingerprint, FIDO2) envelope. | A short-lived filter in shell pipelines: secrets in via environment variables, envelope on stdin, result on stdout. See the README section "How quick unlock stores your password". |
+| `qs-bitwarden-unlock-key` | Encrypts and decrypts the quick-unlock (PIN, fingerprint or face, FIDO2) envelope. | A short-lived filter in shell pipelines: secrets in via environment variables, envelope on stdin, result on stdout. See the README section "How quick unlock stores your password". |
 
 None of them opens a TCP or UDP socket. The agent enables tokio's `net`
 feature only for its unix socket (`tokio::net::UnixListener`). The shipped
@@ -134,6 +134,24 @@ Not flagged, but of the same kind: `fingerprintSetupCommand`
 `FidoUnlock.qml`) open Omarchy's own fingerprint and FIDO2 enrolment in a
 floating terminal when the user clicks that setup action. Any password prompt
 there comes from Omarchy's script.
+
+### Privilege: `scripts/setup-face-pam.sh`
+
+`faceSetupCommand` (`BitwardenModel.js`) opens this script in the same
+floating terminal, only from the face unlock row's **Set up** button
+(`runFaceSetup` in `Service.qml`). It is the one place the plugin's own code
+runs `sudo`: it writes `/etc/pam.d/qs-bitwarden-face` with
+`sudo install -o root -g root -m 0644`, after printing the exact file and
+asking the user to confirm, and `--remove` deletes it with `sudo rm` after
+asking. The file names only `pam_glance.so` or `pam_howdy.so` (whichever is
+installed) and `pam_permit.so`. Nothing else under `/etc` is touched, the
+system's own PAM stacks included, and the plugin never sees the sudo
+password.
+
+The panel reads that service only through Quickshell's `PamContext`
+(`facePam` in `Service.qml`), and uses it only while the dependency probe
+(`facePamProbe`) reports it a regular file owned by root with no group or
+world write bit, since whoever can write it decides what PAM accepts.
 
 ### Privilege: `container_runtime` in `scripts/build-agent.sh`
 

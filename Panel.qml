@@ -1558,8 +1558,10 @@ Panel {
         }
 
         // -------------------------------------------------------------------
-        // SCREEN 0e: FINGERPRINT SETUP
+        // SCREEN 0e: FINGERPRINT OR FACE SETUP
         // -------------------------------------------------------------------
+        // One screen for both: they share the envelope's fingerprint way in,
+        // and vault.presenceSetupKind says which one it enables.
         Flickable {
           id: fpFlick
           visible: root.vault.activeScreen === "fingerprint"
@@ -1587,7 +1589,7 @@ Panel {
 
               Text {
                 textFormat: Text.PlainText
-                text: "Enable fingerprint unlock"
+                text: root.vault.presenceSetupKind === "face" ? "Enable face unlock" : "Enable fingerprint unlock"
                 color: root.fg
                 font.family: root.fontFamily
                 font.pixelSize: Style.font.title
@@ -1597,7 +1599,9 @@ Panel {
               Text {
                 textFormat: Text.PlainText
                 width: parent.width
-                text: "A fingerprint proves you are present but releases no secret, so it cannot decrypt anything by itself. Your master password is already stored encrypted and sealed to this machine; enabling this adds a way for a verified fingerprint to open it."
+                text: root.vault.presenceSetupKind === "face"
+                  ? "A recognised face proves you are present but releases no secret, so it cannot decrypt anything by itself. Your master password is already stored encrypted and sealed to this machine; enabling this lets a face your PAM module accepts open it, through the same way in as fingerprint unlock."
+                  : "A fingerprint proves you are present but releases no secret, so it cannot decrypt anything by itself. Your master password is already stored encrypted and sealed to this machine; enabling this adds a way for a verified fingerprint to open it."
                 color: root.dim
                 font.family: root.fontFamily
                 font.pixelSize: Style.font.bodySmall
@@ -1607,7 +1611,9 @@ Panel {
               Text {
                 textFormat: Text.PlainText
                 width: parent.width
-                text: "Honest limit: with fingerprint unlock on, a program running as you while you are logged in can open the stored password without your finger. A PIN or a FIDO2 key cannot be bypassed that way."
+                text: root.vault.presenceSetupKind === "face"
+                  ? "Honest limit: with face unlock on, a program running as you while you are logged in can open the stored password without your face, and face recognition is only as strict as the module behind it. A PIN or a FIDO2 key cannot be bypassed that way."
+                  : "Honest limit: with fingerprint unlock on, a program running as you while you are logged in can open the stored password without your finger. A PIN or a FIDO2 key cannot be bypassed that way."
                 color: root.urgent
                 font.family: root.fontFamily
                 font.pixelSize: Style.font.caption
@@ -1650,7 +1656,7 @@ Panel {
 
                 Button {
                   text: root.vault.fpBusy ? "Checking..." : "Enable"
-                  iconText: root.vault.fpBusy ? "󰑐" : "󰈷"
+                  iconText: root.vault.fpBusy ? "󰑐" : (root.vault.presenceSetupKind === "face" ? "󰱻" : "󰈷")
                   iconSpinning: root.vault.fpBusy
                   selected: true
                   accent: Color.accent
@@ -2222,7 +2228,8 @@ Panel {
           }
 
           Repeater {
-            // Only rows this machine can act on (no reader, no fingerprint row).
+            // Only rows this machine can act on (no reader, no fingerprint
+            // row; no face module, no face row).
             model: Model.applicableDependencies(root.vault.dependencies)
 
             delegate: BorderSurface {
@@ -2310,9 +2317,10 @@ Panel {
 
                   // A setup row needs more than the package (an enrolled
                   // finger, the PAM stack); only the setup command does that.
+                  // Face says what is wrong in its own note.
                   Text {
                     textFormat: Text.PlainText
-                    visible: modelData.setup && modelData.installed && !modelData.ready
+                    visible: modelData.key === "fprintd" && modelData.installed && !modelData.ready
                     width: parent.width
                     text: "Reader stack is installed, but no finger is enrolled yet."
                     color: root.urgent
@@ -2327,9 +2335,9 @@ Panel {
                   anchors.verticalCenter: parent.verticalCenter
                   visible: modelData.setup ? !modelData.ready : !modelData.installed
                   text: modelData.setup ? "Set up" : "Install"
-                  iconText: modelData.setup ? "󰈷" : "󰐕"
+                  iconText: modelData.setup ? (modelData.key === "faceAuth" ? "󰱻" : "󰈷") : "󰐕"
                   tooltipText: modelData.setup
-                    ? "omarchy setup security fingerprint"
+                    ? modelData.setupHint
                     : root.vault.installHint([modelData.pkg])
                   fontFamily: root.fontFamily
                   fontSize: Style.font.caption
@@ -2604,6 +2612,11 @@ Panel {
                         if (modelData.action === "fingerprint") {
                           if (checked) root.vault.forgetFingerprintUnlock()
                           else root.vault.beginFingerprintSetup()
+                          return
+                        }
+                        if (modelData.action === "face") {
+                          if (checked) root.vault.forgetFaceUnlock()
+                          else root.vault.beginFaceSetup()
                           return
                         }
                         if (modelData.action === "fido") {

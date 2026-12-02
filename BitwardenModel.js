@@ -4,6 +4,11 @@
 .pragma library
 
 const KEYRING_SERVICE = "qs-bitwarden-cli"
+// PAM service face unlock checks against. The user writes it, as root, with
+// scripts/setup-face-pam.sh; the panel uses it only while it is root-owned
+// and writable by root alone (dependencyCheckCommand()).
+const FACE_PAM_SERVICE = "qs-bitwarden-face"
+const FACE_PAM_FILE = "/etc/pam.d/" + FACE_PAM_SERVICE
 const KEYRING_ACCOUNT = "session"
 const KEYRING_MASTER = "master_password"
 const KEYRING_FIDO = "fido_password"
@@ -5170,11 +5175,29 @@ var DEPENDENCIES = [
     // Set up by `omarchy setup security fingerprint` (packages, enrolment,
     // PAM), not a package install: `ready` needs an enrolled finger too.
     key: "fprintd", label: "Fingerprint unlock", binary: "fprintd-list", pkg: "fprintd", aur: false,
-    required: false, setup: true,
+    required: false, setup: true, setupHint: "omarchy setup security fingerprint",
+    readyField: "fingerprint_ready",
     // Only shown on a machine with a reader; see `applicable` below.
+    hardwareField: "fingerprint_hw",
     purpose: "Unlock the vault with your finger. Omarchy installs the reader stack and enrols you in one step."
+  },
+  {
+    // Not a package: the face module (glance, howdy) is the user's own
+    // install. Setting up writes the PAM service file the panel checks
+    // faces against (scripts/setup-face-pam.sh), with sudo, in a terminal.
+    key: "faceAuth", label: "Face unlock", binary: "", pkg: "", aur: false,
+    required: false, setup: true, setupHint: "sudo writes " + FACE_PAM_FILE,
+    installedField: "face_pam", readyField: "face_ready",
+    // Only shown where a face PAM module or the service file exists.
+    hardwareField: "face_hw",
+    purpose: "Unlock the vault by looking at the camera, through glance or howdy. "
+      + "Setting up writes the PAM service file " + FACE_PAM_FILE + " (asks for sudo)."
   }
 ]
+
+// The face PAM modules the setup script knows, in the order it prefers them.
+var FACE_PAM_MODULES = ["pam_glance.so", "pam_howdy.so"]
+var PAM_MODULE_DIRS = ["/usr/lib/security", "/lib/security"]
 
 // One round trip: `key=1|0` per tool, the bw binary's identity and
 // fingerprint state. It runs on every panel open, so it must stay cheap: the
@@ -5184,6 +5207,7 @@ function dependencyCheckCommand() {
   var parts = []
   for (var i = 0; i < DEPENDENCIES.length; i++) {
     var d = DEPENDENCIES[i]
+    if (!d.binary) continue
     parts.push("if command -v " + d.binary + " >/dev/null 2>&1; then echo "
       + shellQuote(d.key + "=1") + "; else echo " + shellQuote(d.key + "=0") + "; fi")
   }
@@ -5198,11 +5222,33 @@ function dependencyCheckCommand() {
   // machines without a reader are not offered fingerprint unlock.
   parts.push("if command -v omarchy-hw-fingerprint >/dev/null 2>&1 && omarchy-hw-fingerprint >/dev/null 2>&1; "
     + "then echo fingerprint_hw=1; else echo fingerprint_hw=0; fi")
+  parts.push(facePamProbe())
   parts.push("if command -v omarchy >/dev/null 2>&1; then echo omarchy=1; else echo omarchy=0; fi")
   for (var p = 0; p < DEPENDENCIES.length; p++) {
     if (DEPENDENCIES[p].provider) parts.push(providerProbe(DEPENDENCIES[p]))
   }
   return ["bash", "-c", cappedScript("{ " + parts.join("; ") + "; } | head -c 4096")]
+}
+
+// Face unlock's PAM service file: face_pam=1 when it is a regular file (not a
+// symlink), face_ready=1 only when it is also owned by root and neither group-
+// nor world-writable, since whoever can write it decides what PAM accepts.
+// face_hw=1 when the file or a face PAM module exists, so machines without
+// face unlock get no row. Only `test` and one `stat`: no module is loaded.
+function facePamProbe() {
+  var file = shellQuote(FACE_PAM_FILE)
+  var modules = []
+  for (var d = 0; d < PAM_MODULE_DIRS.length; d++) {
+    for (var m = 0; m < FACE_PAM_MODULES.length; m++) modules.push(shellQuote(PAM_MODULE_DIRS[d] + "/" + FACE_PAM_MODULES[m]))
+  }
+  return "if [ -f " + file + " ] && [ ! -L " + file + " ]; then echo face_pam=1; "
+    + "__qsbw_face=$(stat -c '%u:%a' -- " + file + " 2>/dev/null); "
+    + "if [[ \"$__qsbw_face\" =~ ^0:[0-7]{3,4}$ ]] && (( (8#${__qsbw_face#*:} & 8#022) == 0 )); "
+    + "then echo face_ready=1; else echo face_ready=0; fi; "
+    + "else echo face_pam=0; echo face_ready=0; fi; "
+    + "__qsbw_face_hw=0; for __qsbw_f in " + file + " " + modules.join(" ") + "; do "
+    + "if [ -e \"$__qsbw_f\" ] || [ -L \"$__qsbw_f\" ]; then __qsbw_face_hw=1; fi; done; "
+    + "echo face_hw=$__qsbw_face_hw"
 }
 
 // Only while the tool is missing: which installed package provides the
@@ -5280,8 +5326,8 @@ function parseDependencies(raw, probedVersion, features) {
   var out = []
   for (var d = 0; d < DEPENDENCIES.length; d++) {
     var dep = DEPENDENCIES[d]
-    var installed = found[dep.key] === "1"
-    var ready = dep.key === "fprintd" ? found["fingerprint_ready"] === "1" : installed
+    var installed = found[dep.installedField || dep.key] === "1"
+    var ready = dep.readyField ? found[dep.readyField] === "1" : installed
     var note = ""
     var swap = installed ? null : providerSwap(found, dep)
     if (swap) {
@@ -5297,6 +5343,10 @@ function parseDependencies(raw, probedVersion, features) {
         note = "Could not read the Bitwarden CLI version. SSH support stays unconfirmed until that is fixed."
       }
     }
+    if (dep.key === "faceAuth" && installed && !ready) {
+      note = FACE_PAM_FILE + " must be owned by root and writable only by root, so face unlock ignores it. "
+        + "Set up again to rewrite it."
+    }
     out.push({
       key: dep.key,
       label: dep.label,
@@ -5306,9 +5356,11 @@ function parseDependencies(raw, probedVersion, features) {
       purpose: dep.purpose,
       // Offer Omarchy's setup command instead of a package install.
       setup: Boolean(dep.setup),
+      // What the setup button runs, for its tooltip.
+      setupHint: dep.setupHint || "",
       // Missing hardware is not a missing dependency, nor is a tool for a
       // feature that is off.
-      applicable: dep.key === "fprintd" ? found["fingerprint_hw"] === "1"
+      applicable: dep.hardwareField ? found[dep.hardwareField] === "1"
         : (dep.feature ? Boolean(features && features[dep.feature]) : true),
       installed: installed,
       // fprintd on PATH is not the same as a usable reader with an enrolled finger.
@@ -6320,7 +6372,7 @@ function vaultEnv(env) {
 }
 
 // The settings that go through the quick-unlock tool.
-var QUICK_UNLOCK_SETTINGS = ["fingerprintUnlock", "pinUnlock", "fidoUnlock"]
+var QUICK_UNLOCK_SETTINGS = ["fingerprintUnlock", "faceUnlock", "pinUnlock", "fidoUnlock"]
 
 function isQuickUnlockSetting(key) {
   return QUICK_UNLOCK_SETTINGS.indexOf(String(key)) !== -1
@@ -7260,6 +7312,20 @@ function fingerprintSetupCommand() {
     "omarchy setup security fingerprint"]
 }
 
+// The PAM service face unlock's PamContext uses.
+function facePamService() {
+  return FACE_PAM_SERVICE
+}
+
+// scripts/setup-face-pam.sh in a floating terminal: it shows the PAM file it
+// will write and asks before sudo writes it. Null for a plugin directory that
+// is not an absolute path.
+function faceSetupCommand(pluginDir) {
+  if (typeof pluginDir !== "string" || pluginDir.charAt(0) !== "/") return null
+  return ["omarchy", "launch", "floating", "terminal", "with", "presentation",
+    "bash " + shellQuote(pluginDir.replace(/\/+$/, "") + "/scripts/setup-face-pam.sh")]
+}
+
 // -------------------------------------------------------------------------
 // Settings
 // -------------------------------------------------------------------------
@@ -7289,7 +7355,10 @@ var SETTINGS_SCHEMA = [
     description: "Keep the unlocked session in the OS keyring so it survives a shell restart." },
   { key: "fingerprintUnlock", group: "security", type: "bool", label: "Unlock with fingerprint", defaultValue: false,
     requires: "fprintd", action: "fingerprint",
-    description: "A verified fingerprint opens your master password, stored once, encrypted and sealed to this machine. Turning this off deletes the stored password, so PIN and security-key unlock need setting up again." },
+    description: "A verified fingerprint opens your master password, stored once, encrypted and sealed to this machine. Turning off the last of fingerprint and face unlock deletes the stored password, so PIN and security-key unlock need setting up again." },
+  { key: "faceUnlock", group: "security", type: "bool", label: "Unlock with face", defaultValue: false,
+    requires: "faceAuth", action: "face",
+    description: "A face recognised by glance or howdy opens your master password, stored once, encrypted and sealed to this machine, through the same way in as fingerprint unlock. Turning off the last of fingerprint and face unlock deletes the stored password, so PIN and security-key unlock need setting up again." },
   { key: "fidoUnlock", group: "security", type: "bool", label: "Unlock with FIDO2 key", defaultValue: false,
     action: "fido",
     description: "A FIDO2 key touch opens your master password, stored once, encrypted and sealed to this machine. Requires 'omarchy setup security fido2'; the same registration also serves the system's own authentication prompts." },

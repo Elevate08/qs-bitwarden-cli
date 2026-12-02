@@ -45,7 +45,7 @@ function vault(extra) {
   v.root = v
   bind(v, ["forgetHeldPassword", "queueEnvelopeJob", "pumpEnvelopeJobs", "onEnvelopeJobExited",
     "authAttemptInFlight", "unlockJobInFlight", "envelopeUnlockJobPending", "recheckStatusAfterUnlock",
-    "onPinJobDropped", "submitPinUnlock", "releaseHeldPin", "openEnvelopeForFingerprint",
+    "onPinJobDropped", "submitPinUnlock", "releaseHeldPin", "openEnvelopeForPam", "onPamPasswordRetrieved", "pamText",
     "cancelEnvelopeUnlockJobs"])
   return v
 }
@@ -61,7 +61,7 @@ function vault(extra) {
   w.queueEnvelopeJob({ command: ["x"], writes: true })
   eq("a maintenance write is not an unlock attempt", w.authAttemptInFlight(), false)
   const f = vault()
-  f.openEnvelopeForFingerprint()
+  f.openEnvelopeForPam("fingerprint")
   eq("a fingerprint envelope open is an attempt in flight", f.authAttemptInFlight(), true)
   const l = vault({ pinUnlockSubmitted: true })
   eq("the legacy PIN run counts too", l.authAttemptInFlight(), true)
@@ -140,7 +140,7 @@ for (const how of ["queued", "running"]) {
 {
   const v = vault({ fingerprintAuthorized: true })
   v.envelopeProc.running = true
-  v.openEnvelopeForFingerprint()
+  v.openEnvelopeForPam("fingerprint")
   v.vaultEpoch += 1
   v.envelopeProc.running = false
   v.pumpEnvelopeJobs()

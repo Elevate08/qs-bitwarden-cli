@@ -77,8 +77,9 @@ check("with no envelope, bw checks the password and its new session is adopted",
 // -------------------------------------------------------------------------
 
 const unlockOutput = bodyOf("onUnlockOutput")
-check("a refused envelope password keeps fingerprint unlock and holds the old password",
-  /pendingUnlockFrom === "fingerprint" && fingerprintFromEnvelope\) \{[\s\S]{0,600}?rotationOldPassword = pendingUnlockPassword/
+check("a refused envelope password keeps fingerprint (or face) unlock and holds the old password",
+  /var fromPam = pendingUnlockFrom === "fingerprint" \|\| pendingUnlockFrom === "face"/.test(unlockOutput)
+    && /if \(fromPam && fingerprintFromEnvelope\) \{[\s\S]{0,600}?rotationOldPassword = pendingUnlockPassword/
     .test(unlockOutput)
     && !/fingerprintFromEnvelope\) \{[\s\S]{0,400}?requestMasterCredentialClear/.test(unlockOutput),
   unlockOutput.slice(0, 1600))
@@ -175,12 +176,23 @@ check("a job that printed the password has its collector scrubbed",
 // Reading, migrating, and saying what it costs
 // -------------------------------------------------------------------------
 
-check("fingerprint unlock reads the envelope when it has a fingerprint wrap",
-  /envelopeSummary\.fingerprint\) \{\s*openEnvelopeForFingerprint\(\)/.test(bodyOf("onFingerprintResult")),
-  bodyOf("onFingerprintResult"))
+check("fingerprint and face unlock read the envelope when it has a fingerprint wrap",
+  /onPamResult\("fingerprint", result\)/.test(bodyOf("onFingerprintResult"))
+    && /onPamResult\("face", result\)/.test(bodyOf("onFaceResult"))
+    && /envelopeSummary\.fingerprint\) \{\s*openEnvelopeForPam\(kind\)/.test(bodyOf("onPamResult")),
+  bodyOf("onPamResult"))
+check("face opens through the fingerprint way, never a way of its own",
+  /unlockEnvelopeOpenCommand\(envelopeTool\(\), envelopeAccount\(\), \{ kind: "fingerprint" \}\)/.test(bodyOf("openEnvelopeForPam"))
+    && !/kind: "face"/.test(service) && !/add-face/.test(service),
+  bodyOf("openEnvelopeForPam"))
+check("face has its own PAM service and PamContext",
+  /PamContext \{\s*id: facePam\s*config: Model\.facePamService\(\)/.test(service)
+    && /PamContext \{\s*id: fingerprintPam\s*config: "omarchy-lock-fingerprint"/.test(service)
+    && /onCompleted: function\(result\) \{\s*root\.onFaceResult\(result\)/.test(service),
+  "face must not share the fingerprint's PAM service")
 check("and falls back to the legacy entry only for the start before migration",
-  /\(code === 7 \|\| code === E\.absent\) && root\.legacyFingerprintStored/.test(bodyOf("openEnvelopeForFingerprint")),
-  bodyOf("openEnvelopeForFingerprint"))
+  /\(code === 7 \|\| code === E\.absent\) && root\.legacyFingerprintStored/.test(bodyOf("openEnvelopeForPam")),
+  bodyOf("openEnvelopeForPam"))
 check("migration runs once per session, and only when everything it needs is there",
   /legacyMigrationAttempted \|\| !legacyFingerprintStored \|\| !quickUnlockAvailable \|\| !accountId/
     .test(bodyOf("maybeMigrateLegacyFingerprint")), bodyOf("maybeMigrateLegacyFingerprint"))
@@ -190,18 +202,23 @@ check("argon2 and systemd-creds are probed at start",
   /root\.inspectQuickUnlockPrereqs\(\)/.test(service)
     && /quickUnlockAvailable: unlockKeyReady && quickUnlockPrereqs\.ready/.test(service), "")
 check("forgetting fingerprint deletes the envelope, whose key its wrap exposed, as well as any legacy entry",
-  /requestMasterCredentialClear\(\)[\s\S]{0,300}?envelopeSummary\.fingerprint\) \{\s*removeQuickUnlockMethod\(\{ kind: "delete" \}\)/
-    .test(bodyOf("forgetFingerprintUnlock")) && !/method: "fingerprint"/.test(bodyOf("forgetFingerprintUnlock")),
-  bodyOf("forgetFingerprintUnlock"))
+  /forgetPresenceUnlock\("fingerprint"\)/.test(bodyOf("forgetFingerprintUnlock"))
+    && /requestMasterCredentialClear\(\)[\s\S]{0,300}?envelopeSummary\.fingerprint\) \{\s*removeQuickUnlockMethod\(\{ kind: "delete" \}\)/
+    .test(bodyOf("forgetPresenceUnlock")) && !/method: "fingerprint"/.test(bodyOf("forgetPresenceUnlock")),
+  bodyOf("forgetPresenceUnlock"))
+check("unless the other presence method still uses the wrap",
+  /if \(presenceSettingOn\(otherPamKind\(kind\)\)\) \{[\s\S]{0,300}?writeSetting\(t\.setting, false, "bool"\)[\s\S]{0,200}?return\s*\}\s*requestMasterCredentialClear/
+    .test(bodyOf("forgetPresenceUnlock")),
+  bodyOf("forgetPresenceUnlock"))
 check("and says so when a PIN or key went with it",
-  /s\.fingerprint && \(s\.pin \|\| \(Array\.isArray\(s\.fido\) && s\.fido\.length > 0\)\)/.test(bodyOf("fingerprintForgottenText"))
-    && /stored password was deleted, so set up PIN or security-key unlock again/.test(bodyOf("fingerprintForgottenText"))
-    && /flashNotification\(notice\)/.test(bodyOf("forgetFingerprintUnlock")), bodyOf("fingerprintForgottenText"))
+  /s\.fingerprint && \(s\.pin \|\| \(Array\.isArray\(s\.fido\) && s\.fido\.length > 0\)\)/.test(bodyOf("presenceForgottenText"))
+    && /stored password was deleted, so set up PIN or security-key unlock again/.test(bodyOf("presenceForgottenText"))
+    && /flashNotification\(notice\)/.test(bodyOf("forgetPresenceUnlock")), bodyOf("presenceForgottenText"))
 check("a wrap from a cancelled setup is still a plain removal",
   /epochOperationIsStale\("fingerprintAdd"\)[\s\S]{0,300}?removeQuickUnlockMethod\(\{ kind: "remove", method: "fingerprint" \}\)/
     .test(bodyOf("submitFingerprintSetup")), bodyOf("submitFingerprintSetup"))
 check("settings state the floor rule where it applies",
-  /fingerprintUnlock \|\| !fingerprintStored\) return ""[\s\S]{0,200}?only as protected as/
+  /!\(fingerprintUnlock \|\| faceUnlock\) \|\| !fingerprintStored\) return ""[\s\S]{0,600}?only as protected as/
     .test(bodyOf("settingNote"))
     && /root\.vault\.settingNote\(modelData\)/.test(panel), bodyOf("settingNote"))
 
@@ -300,14 +317,18 @@ check("the fingerprint option no longer says the password is stored as-is",
 // ways in. Turning one off used to remove only the account on screen's.
 
 const pinChanged = service.slice(service.indexOf("onPinUnlockChanged:"), service.indexOf("onPinUnlockChanged:") + 700)
-const fpChanged = service.slice(service.indexOf("onFingerprintUnlockChanged:"), service.indexOf("onFingerprintUnlockChanged:") + 900)
+const fpChanged = bodyOf("presenceSettingChanged")
 const fidoSrc = read("FidoUnlock.qml")
 const fidoArmed = fidoSrc.slice(fidoSrc.indexOf("onArmedChanged:"), fidoSrc.indexOf("onArmedChanged:") + 900)
 check("turning PIN off purges it from every account", /purgeQuickUnlockMethod\("pin"\)/.test(pinChanged), pinChanged)
 check("turning fingerprint off purges it from every account",
   /purgeQuickUnlockMethod\("fingerprint"\)/.test(fpChanged), fpChanged)
+check("but only once the other presence method is off too",
+  /if \(presenceSettingOn\(otherPamKind\(kind\)\)\) return[\s\S]{0,800}?purgeQuickUnlockMethod\("fingerprint"\)/.test(fpChanged)
+    && /onFingerprintUnlockChanged: presenceSettingChanged\("fingerprint"\)/.test(service)
+    && /onFaceUnlockChanged: presenceSettingChanged\("face"\)/.test(service), fpChanged)
 check("and the notice is settled from the summary before the purge empties it",
-  /var notice = fingerprintForgottenText\(\)[\s\S]{0,200}?purgeQuickUnlockMethod\("fingerprint"\)\s*flashNotification\(notice\)/.test(fpChanged), fpChanged)
+  /var notice = presenceForgottenText\(kind\)[\s\S]{0,200}?purgeQuickUnlockMethod\("fingerprint"\)\s*flashNotification\(notice\)/.test(fpChanged), fpChanged)
 check("the fingerprint purge deletes the envelope instead of storing one without the wrap",
   /method === "fingerprint"\) \{[\s\S]{0,200}?keyringClearEntryScript\(keyringEntryName\(KEYRING_ENVELOPE, slot\)\) \+ " \|\| exit 1; exit 0; "/
     .test(read("BitwardenModel.js")), "")
@@ -339,7 +360,8 @@ check("a method just enabled is not taken for off while its setting write lands"
   reconcile)
 check("a method that is off is purged even with no envelope entry for it, which clears its legacy entry",
   !/present/.test(reconcile) && !/summary/.test(reconcile)
-    && /if \(!quickUnlockSettingOff\(c\.setting\)\) continue/.test(reconcile)
+    && /if \(!quickUnlockWayOff\(c\.settings\)\) continue/.test(reconcile)
+    && /method: "fingerprint", settings: \["fingerprintUnlock", "faceUnlock"\]/.test(reconcile)
     && /queueQuickUnlockPurge\(\[activeSlot\], c\.method, key\)/.test(reconcile),
   reconcile)
 check("an account with no envelope at all is reconciled too",

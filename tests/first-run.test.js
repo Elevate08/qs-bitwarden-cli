@@ -226,6 +226,85 @@ check("reader: detection uses omarchy-hw-fingerprint, in the same one probe",
     && Model.dependencyCheckCommand().length === 3,
   Model.dependencyCheckCommand()[2])
 
+// --- face unlock --------------------------------------------------------------
+// A PAM service file the user writes as root, not a package. Checked in the
+// same one probe: only `test` and one `stat`, nothing that loads a module.
+const probe = Model.dependencyCheckCommand()[2]
+check("face: probed in the same one round trip",
+  probe.includes("/etc/pam.d/qs-bitwarden-face") && Model.dependencyCheckCommand().length === 3
+    && /face_pam=1[\s\S]*face_ready=1[\s\S]*face_hw=/.test(probe),
+  probe)
+check("face: the fingerprint probe lines are unchanged",
+  probe.includes("if [ -f /etc/pam.d/omarchy-lock-fingerprint ] && command -v fprintd-list >/dev/null 2>&1 "
+    + "&& fprintd-list \"$USER\" 2>/dev/null | grep -qi finger; then echo fingerprint_ready=1; else echo fingerprint_ready=0; fi")
+    && probe.includes("if command -v omarchy-hw-fingerprint >/dev/null 2>&1 && omarchy-hw-fingerprint >/dev/null 2>&1; "
+      + "then echo fingerprint_hw=1; else echo fingerprint_hw=0; fi"),
+  probe)
+check("face: no `command -v` line for a row without a binary",
+  !/command -v\s+>/.test(probe) && !/faceAuth=/.test(probe), probe)
+check("face: the module search covers glance and howdy",
+  ["/usr/lib/security/pam_glance.so", "/usr/lib/security/pam_howdy.so",
+    "/lib/security/pam_glance.so", "/lib/security/pam_howdy.so"].every(m => probe.includes(m)), probe)
+
+// Run the real probe fragment against scratch files instead of /etc: the
+// ownership rule is what decides whether PAM's answer can be trusted.
+{
+  const fs = require("fs")
+  const os = require("os")
+  const path = require("path")
+  const { spawnSync } = require("child_process")
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "qsbw-face-probe-"))
+  const file = path.join(dir, "qs-bitwarden-face")
+  const fragment = Model.facePamProbe().split("'/etc/pam.d/qs-bitwarden-face'").join("\"$QSBW_FACE_FILE\"")
+    .replace(/'\/(usr\/)?lib\/security\/pam_(glance|howdy)\.so'/g, "/nonexistent/qsbw")
+  // `stat` is shimmed to report the owner uid we want; the mode is real.
+  const run = uid => {
+    const shim = path.join(dir, "bin")
+    fs.mkdirSync(shim, { recursive: true })
+    fs.writeFileSync(path.join(shim, "stat"), "#!/bin/bash\nm=$(/usr/bin/stat -c '%a' -- \"${@: -1}\") || exit 1\necho \"" + uid + ":$m\"\n", { mode: 0o755 })
+    const out = spawnSync("bash", ["-c", fragment], { env: { PATH: shim + ":/usr/bin:/bin", QSBW_FACE_FILE: file } })
+    return Model.parseDependencies("bw=1\njq=1\n" + String(out.stdout), null)
+  }
+  const face = deps => deps.items.find(d => d.key === "faceAuth")
+  let r = run(0)
+  check("face: no file and no module means no row", face(r).applicable === false && face(r).installed === false, JSON.stringify(face(r)))
+  fs.writeFileSync(file, "auth required pam_glance.so\n"); fs.chmodSync(file, 0o644)
+  r = run(0)
+  check("face: a root-owned 0644 file is ready", face(r).ready === true && face(r).applicable === true, JSON.stringify(face(r)))
+  r = run(1000)
+  check("face: a file a user owns is never ready", face(r).ready === false && face(r).installed === true, JSON.stringify(face(r)))
+  check("face: and says why", /owned by root/.test(face(r).note), face(r).note)
+  for (const mode of [0o664, 0o646]) {
+    fs.chmodSync(file, mode)
+    r = run(0)
+    check(`face: a group- or world-writable file (${mode.toString(8)}) is never ready`, face(r).ready === false, JSON.stringify(face(r)))
+  }
+  fs.unlinkSync(file); fs.symlinkSync("/etc/hostname", file)
+  r = run(0)
+  check("face: a symlink is never ready", face(r).ready === false, JSON.stringify(face(r)))
+  fs.rmSync(dir, { recursive: true, force: true })
+}
+
+const NO_FACE = Model.parseDependencies("bw=1\njq=1\nfprintd=0\nface_pam=0\nface_ready=0\nface_hw=0\nomarchy=1")
+const FACE_MODULE = Model.parseDependencies("bw=1\njq=1\nfprintd=0\nface_pam=0\nface_ready=0\nface_hw=1\nomarchy=1")
+check("face: no row without a face module or the PAM file",
+  Model.applicableDependencies(NO_FACE).every(d => d.key !== "faceAuth"),
+  `rows: [${Model.applicableDependencies(NO_FACE).map(d => d.key)}]`)
+check("face: a row where a face module is installed",
+  Model.applicableDependencies(FACE_MODULE).some(d => d.key === "faceAuth"), "")
+check("face: a setup row that never reaches the package installer",
+  Model.DEPENDENCIES.find(d => d.key === "faceAuth").setup === true
+    && Model.missingPackages(FACE_MODULE).length === 0
+    && Model.setupGateActive(FACE_MODULE, true, false) === false,
+  "faceAuth was treated as a package or held the gate")
+check("face: the setup button runs the script in the floating terminal",
+  Model.faceSetupCommand("/plugins/qs bw").join(" ")
+    === "omarchy launch floating terminal with presentation bash '/plugins/qs bw/scripts/setup-face-pam.sh'"
+    && Model.faceSetupCommand("relative/dir") === null,
+  JSON.stringify(Model.faceSetupCommand("/plugins/qs bw")))
+check("face: the PamContext uses its own service",
+  Model.facePamService() === "qs-bitwarden-face", Model.facePamService())
+
 check("install: nothing to install produces no command at all",
   Model.installPackagesCommand(Model.missingPackages(INSTALLED)) === null,
   "an empty package list still produced a command")
