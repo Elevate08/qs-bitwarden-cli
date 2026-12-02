@@ -45,7 +45,7 @@ function makeVault(extra) {
     submitPinUnlock(p) { this.pinSubmits.push(p); this.pinUnlockSubmitted = this.submitTakesIt },
     submitTakesIt: true,
     verifyMasterPassword(pw, cb) { this.verifies.push(pw); this.verifyDone = cb },
-    prepareUnlock() {}, clearRepromptGrant() {},
+    prepareUnlock() {}, clearRepromptGrant() {}, closeLargeType() {},
     // The startup work of a fresh open (Service.qml's own is not run here).
     panelOpens: 0, onPanelOpened() { this.panelOpens += 1 },
     view: null,

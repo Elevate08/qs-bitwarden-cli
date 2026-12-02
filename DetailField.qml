@@ -27,6 +27,7 @@ Column {
 
   signal copyRequested()
   signal revealToggled()
+  signal largeTypeRequested()
 
   readonly property bool masked: root.sensitive && !root.revealed
 
@@ -76,6 +77,14 @@ Column {
             + (root.revealHint === "" ? "" : " (" + root.revealHint + ")"))
           fontFamily: root.fontFamily
           onClicked: root.revealToggled()
+        }
+
+        PanelActionButton {
+          visible: root.sensitive
+          iconText: "󰬴"
+          tooltipText: "Large Type"
+          fontFamily: root.fontFamily
+          onClicked: root.largeTypeRequested()
         }
 
         PanelActionButton {
