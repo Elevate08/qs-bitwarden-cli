@@ -236,6 +236,7 @@ would otherwise reach for.
 | Password / passphrase generator | ✅ | ✅ | ✅ |
 | **Unlock with PIN** [^pin] | ✅ | ❌ | ✅ |
 | **Unlock with fingerprint** [^fp] [^bio] [^bio-linux] | ✅ | ❌ | ✅ |
+| **Unlock with face** [^face] [^bio] | ✅ | ❌ | ❌ |
 | **Unlock with FIDO2 key** [^fido] | ✅ | ❌ | ❌ |
 | Auto-lock on idle, screen lock, suspend [^cli-lock] [^desk-lock] | ✅ | ❌ | ✅ |
 | **Suggests by focused window / browser tab** | ✅ | ❌ | ❌ |
@@ -264,6 +265,9 @@ would otherwise reach for.
 [^fp]: **This plugin** verifies through the same PAM stack as the Omarchy lock
     screen, so it works wherever `omarchy setup security fingerprint` has been
     run.
+[^face]: **This plugin** checks the face through its own PAM service
+    (`/etc/pam.d/qs-bitwarden-face`) with glance or howdy, so it works
+    wherever one of them is installed and enrolled.
 [^bio]: Biometric unlock is documented for the desktop app, browser extensions
     and mobile apps -- not the CLI.
 [^bio-linux]: On Linux the desktop app's biometric unlock goes through a polkit
@@ -376,7 +380,7 @@ The cursor starts on the option already in effect, so <kbd>Enter</kbd> never cha
 | :--- | :--- |
 | <kbd>↑</kbd> / <kbd>↓</kbd> | Move between settings |
 | <kbd>←</kbd> / <kbd>→</kbd> | Decrease / increase a number by its step, or switch a toggle off / on |
-| <kbd>Enter</kbd> | Flip the highlighted toggle, or open the PIN / fingerprint form |
+| <kbd>Enter</kbd> | Flip the highlighted toggle, or open the PIN / fingerprint / face form |
 | <kbd>Esc</kbd> | Back |
 
 ### Send Screen
@@ -420,7 +424,7 @@ It ships and is verified like the other helpers. If it is missing or fails its c
 PIN, fingerprint and FIDO2 unlock all need your master password, because `bw unlock` accepts nothing else. The plugin keeps it **once** per account, in a single keyring item (`service=qs-bitwarden-cli, account=unlock_envelope`, or `unlock_envelope@<slot>` for an account added beside the first):
 
 - The first time `bw` accepts a password you typed -- a login, or unlocking with your master password -- it is encrypted under a random key with XChaCha20-Poly1305, and the whole item is sealed to this machine and your user with `systemd-creds --user`. A copy taken off this machine is useless.
-- Each unlock method you turn on adds its own way to that one key, and none of them stores the password again. Turning a method off in settings removes its way in -- from every account, since the switch is shared -- and one turned off in `shell.json` while the shell was not running is removed at the next start. Turning fingerprint unlock off deletes the stored password itself, for every account that had a fingerprint way in (see below).
+- Each unlock method you turn on adds its own way to that one key, and none of them stores the password again. Turning a method off in settings removes its way in -- from every account, since the switch is shared -- and one turned off in `shell.json` while the shell was not running is removed at the next start. Turning fingerprint unlock off deletes the stored password itself, for every account that had a fingerprint way in (see below); face unlock uses that same way in, so it goes only once both are off.
 - The master password you are asked for when turning a method on is a **check** against the stored one, not a new copy: a wrong one is refused, and nothing you type there is stored.
 - If you change your master password elsewhere, the next unlock with the new one re-seals the stored copy and keeps every method.
 - Logging out of an account deletes its copy; other accounts keep theirs.
@@ -464,6 +468,43 @@ PAM can prove that you are present, but a fingerprint releases no secret, so it 
 Turning the setting off deletes the stored password itself, for every account whose stored password had a fingerprint way in, since the fingerprint's way in exposes the item's encryption key; the next unlock with your master password stores it again under a new key, and PIN and FIDO2 unlock for those accounts must be set up again. Logging out deletes the account on screen's copy only.
 
 **A closed lid takes the option off the screen.** The reader is on the laptop body, so with the lid shut -- clamshell mode, or simply closed on a docked machine -- there is nothing to touch. While it is down, the locked screen hides **Unlock with Fingerprint**, the SSH prompt does the same, and the reader is not armed on open. Omarchy's own detector (`omarchy-hw-laptop-closed`) decides, and a machine with no lid never reports one. Nothing is forgotten: the settings toggle is unchanged, and the option is back the moment the lid opens. A FIDO2 key on a cable is unaffected.
+
+### Face unlock
+
+Set `faceUnlock` to `true` to unlock the vault by looking at the camera, through glance or [howdy](https://github.com/boltgolt/howdy).
+
+**Requirements**
+
+- A face PAM module, `pam_glance.so` or `pam_howdy.so`, installed and enrolled for your user. The plugin does not install or configure either; it only offers face unlock where one of them (or the service file below) is present.
+- The PAM service file `/etc/pam.d/qs-bitwarden-face`, **owned by root and writable by root alone**. Whoever can write that file decides what PAM accepts, so the plugin ignores it when it is owned by anyone else, is group- or world-writable, or is a symlink, and the Dependencies row says why. **Set up** on that row runs `scripts/setup-face-pam.sh` in a terminal: it shows the exact file it will write, asks you to confirm, and writes it with `sudo` (`root:root`, mode `0644`). `scripts/setup-face-pam.sh --remove` deletes it again.
+- A running, unlocked OS keyring, as for fingerprint unlock.
+
+The file it writes, for glance (preferred when both are installed):
+
+```
+#%PAM-1.0
+auth       required    pam_glance.so
+account    required    pam_permit.so
+```
+
+and for howdy:
+
+```
+#%PAM-1.0
+auth       required    pam_howdy.so
+account    required    pam_permit.so
+```
+
+The service is used only by the panel's face unlock. Your system's own prompts (`sudo`, the lock screen, login) are not changed.
+
+**How it works**
+
+1. Switch **Unlock with face** on in the settings screen and confirm your master password.
+2. On every later lock, opening the panel arms the camera, unless a FIDO2 key or the fingerprint reader is ready: the order is FIDO2 key, then fingerprint, then face, and the method row offers all of them. Only one of fingerprint and face listens at a time. A recognised face opens the stored password for `bw unlock`; the password field remains available as a fallback at all times.
+
+**It shares fingerprint unlock's way in.** Face, like fingerprint, releases no secret, so there is nothing a second way in could hold that the fingerprint's does not: both open the stored password through the same one, and they can be on together. The same trade-off applies, word for word: **a program running as you while you are logged in can open the stored password without your face**, a PIN or a key does not make it safer while face unlock is on, and face recognition is only as strict as the module behind it (howdy, for one, can be fooled by a photo on cameras without infrared). Turning face unlock off while fingerprint unlock is on removes nothing; turning off the last of the two deletes the stored password for every account that had the way in, exactly as for fingerprint, and PIN and FIDO2 unlock for those accounts must be set up again. Turning face on when fingerprint already has the way in only checks your master password.
+
+**A closed lid takes the option off the screen**, as for fingerprint: the camera is in the lid.
 
 ### FIDO2 key unlock
 
@@ -665,6 +706,7 @@ The following settings are read from the plugin's own entry in the
 | `autoTypeEnabled` | `boolean` | `false` | Let <kbd>Ctrl</kbd>+<kbd>C</kbd> in the panel arm a login, and the `autoType` IPC type its username, <kbd>Tab</kbd> and password into the focused window with `wtype`. Whatever window has focus gets the password, and while a login is armed any program running as you can trigger it -- see [Auto-type](#auto-type). The settings screen asks you to confirm before turning it on. |
 | `suggestOnOpen` | `boolean` | `true` | Automatically suggest matching vault items for the active window or browser tab on open. |
 | `fingerprintUnlock` | `boolean` | `false` | Unlock the vault with an enrolled fingerprint. Adds a way into the one encrypted stored password -- see [Fingerprint unlock](#fingerprint-unlock) for its limit. Turning it off deletes the stored password, so PIN and FIDO2 unlock must be set up again. |
+| `faceUnlock` | `boolean` | `false` | Unlock the vault with face recognition (glance or howdy) through the root-owned PAM service `/etc/pam.d/qs-bitwarden-face`. Shares fingerprint unlock's way into the stored password -- see [Face unlock](#face-unlock). Turning off the last of fingerprint and face unlock deletes the stored password, so PIN and FIDO2 unlock must be set up again. |
 | `fidoUnlock` | `boolean` | `false` | Unlock the vault with a FIDO2 authenticator, on the registration `omarchy setup security fido2` writes. The key's `hmac-secret` opens the stored password -- see [FIDO2 key unlock](#fido2-key-unlock). |
 | `pinUnlock` | `boolean` | `false` | Unlock with a numeric PIN of at least 6 digits, through Argon2id -- see [PIN unlock](#pin-unlock). |
 | `usePinentry` | `boolean` | `true` | Type the master password and PIN into the plugin's own unlock prompt instead of the panel, so they never enter the shell. The prompt, `pinentry/omarchy-pinentry`, is a card over the focused monitor drawn like Omarchy's polkit prompt (the theme's `[polkit]` scrim, colours, font, border and rounding; the padlock shows or hides what is typed), in a separate, short-lived process the vault helper starts for each prompt. It is the only pinentry the plugin runs: `pinentry-qt` is neither used nor needed, and a `pinentryProgram` or `omarchyPinentry` left in `shell.json` is ignored. Needs `quickshell`, `node` and a Wayland session, and the vault helper: while the helper is not running the panel waits for it, and its own field is used only where the prompt cannot run, with this off, or with `allowVaultWithoutHelper` -- see [docs/vault-helper.md](docs/vault-helper.md#typing-into-pinentry). |

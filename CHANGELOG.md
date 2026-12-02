@@ -1,5 +1,22 @@
 # Changelog
 
+## [Unreleased]
+
+### Added
+
+- **Face unlock.** A new `faceUnlock` setting ("Unlock with face", off by
+  default) unlocks the vault through glance or howdy. It checks faces
+  against its own PAM service, `/etc/pam.d/qs-bitwarden-face`, which the
+  face row's **Set up** button writes with `sudo` after showing it
+  (`scripts/setup-face-pam.sh`, `--remove` to undo); the panel ignores the
+  file unless it is owned by root and writable by root alone. Face, like
+  fingerprint, releases no secret, so it opens the stored password through
+  fingerprint unlock's way in rather than one of its own: both can be on,
+  the way in is deleted only once both are off, and turning face on when
+  fingerprint already has it only checks the master password. Fingerprint
+  arms before face, the two never listen at once, and a closed lid hides
+  face as it hides fingerprint. The SSH unlock prompt offers it too.
+
 ## [1.13.2] - 2026-12-01
 
 ### Changed
