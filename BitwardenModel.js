@@ -4476,6 +4476,239 @@ function filterItems(items, query, category, selectedOrg, selectedFolder) {
   return out
 }
 
+// -------------------------------------------------------------------------
+// Search filter tokens (type:, folder:, org:, has:, is:)
+// -------------------------------------------------------------------------
+//
+// 1Password-style tokens typed into the search box beside free text:
+// `type:login folder:"Client Work" has:totp bank`. A token whose key or value
+// is not recognized stays in the free text verbatim, so a URL, an SSH
+// fingerprint ("SHA256:...") or a folder name that does not exist is still
+// searched for as typed. Folder and organization values are names (quoted
+// when they hold spaces), matched without case, whole name first, then the
+// one name they begin.
+
+var SEARCH_TYPE_ALIASES = {
+  login: "login", logins: "login", password: "login", passwords: "login",
+  card: "card", cards: "card", creditcard: "card",
+  note: "secureNote", notes: "secureNote", securenote: "secureNote", "secure-note": "secureNote",
+  identity: "identity", identities: "identity", id: "identity",
+  ssh: "sshKey", sshkey: "sshKey", "ssh-key": "sshKey", key: "sshKey", keys: "sshKey"
+}
+
+var SEARCH_TYPE_LABELS = {
+  login: "Logins", card: "Cards", secureNote: "Notes", identity: "Identities", sshKey: "SSH keys"
+}
+
+var SEARCH_FAVORITE_WORDS = { fav: true, favs: true, favorite: true, favorites: true, favourite: true,
+  favourites: true, starred: true }
+
+// The query split at whitespace outside double quotes, each piece with where
+// it starts and ends in the raw text.
+function tokenizeSearchQuery(raw) {
+  var text = String(raw === undefined || raw === null ? "" : raw)
+  var out = []
+  var i = 0
+  while (i < text.length) {
+    while (i < text.length && /\s/.test(text[i])) i++
+    if (i >= text.length) break
+    var start = i
+    var quoted = false
+    while (i < text.length && (quoted || !/\s/.test(text[i]))) {
+      if (text[i] === "\"") quoted = !quoted
+      i++
+    }
+    out.push({ text: text.slice(start, i), start: start, end: i })
+  }
+  return out
+}
+
+function unquoteSearchValue(value) {
+  var v = String(value || "")
+  if (v.length >= 1 && v[0] === "\"") v = v.slice(1)
+  if (v.length >= 1 && v[v.length - 1] === "\"") v = v.slice(0, -1)
+  return v.trim()
+}
+
+// The entry of `entries` (folders or organizations) named `name`: the whole
+// name without case, else the only one whose name begins with it.
+function resolveSearchName(entries, name) {
+  var want = String(name || "").toLowerCase()
+  if (!want) return null
+  var list = toList(entries)
+  var prefixed = []
+  for (var i = 0; i < list.length; i++) {
+    var entry = list[i]
+    if (!entry || !entry.id) continue
+    var entryName = String(entry.name || "").toLowerCase()
+    if (entryName === want) return entry
+    if (entryName.indexOf(want) === 0) prefixed.push(entry)
+  }
+  return prefixed.length === 1 ? prefixed[0] : null
+}
+
+// One piece of the query as a token, or null when it is free text.
+function searchToken(piece, folders, organizations) {
+  var m = /^([A-Za-z]+):([\s\S]+)$/.exec(piece.text)
+  if (!m) return null
+  var key = m[1].toLowerCase()
+  var value = unquoteSearchValue(m[2])
+  var lower = value.toLowerCase()
+  if (!lower) return null
+  var token = function(kind, tokenValue, label) {
+    return { raw: piece.text, kind: kind, value: tokenValue, label: label, start: piece.start, end: piece.end }
+  }
+  if (key === "type" || key === "is") {
+    if (SEARCH_TYPE_ALIASES[lower]) {
+      var type = SEARCH_TYPE_ALIASES[lower]
+      return token("type", type, SEARCH_TYPE_LABELS[type])
+    }
+    if (key === "is" && SEARCH_FAVORITE_WORDS[lower]) return token("favorite", true, "Favorites")
+    return null
+  }
+  if (key === "fav" || key === "favorite" || key === "favourite") {
+    return lower === "true" || lower === "yes" || lower === "1" ? token("favorite", true, "Favorites") : null
+  }
+  if (key === "has") {
+    if (lower === "totp" || lower === "otp" || lower === "2fa" || lower === "mfa") return token("hasTotp", true, "Has TOTP")
+    if (lower === "attachment" || lower === "attachments" || lower === "file" || lower === "files") {
+      return token("hasAttachment", true, "Has attachment")
+    }
+    return null
+  }
+  if (key === "folder") {
+    if (lower === "none" || lower === "no" || lower === "unfiled") return token("folder", "none", "No folder")
+    var folder = resolveSearchName(folders, value)
+    return folder ? token("folder", String(folder.id), "Folder: " + String(folder.name)) : null
+  }
+  if (key === "org" || key === "organization" || key === "organisation") {
+    if (lower === "personal" || lower === "mine" || lower === "me" || lower === "none") {
+      return token("org", "personal", "Personal vault")
+    }
+    var org = resolveSearchName(organizations, value)
+    return org ? token("org", String(org.id), "Org: " + String(org.name)) : null
+  }
+  return null
+}
+
+// { textQuery, tokens, filters } for the search box's text. textQuery is what
+// is left once the tokens are taken out (the raw text, trimmed, when there
+// are none); filters holds the last token of each kind, null where none.
+function parseSearchQuery(rawQuery, folders, organizations) {
+  var raw = String(rawQuery === undefined || rawQuery === null ? "" : rawQuery)
+  var filters = { type: null, folder: null, org: null, hasTotp: false, hasAttachment: false, favoriteOnly: false }
+  var tokens = []
+  var pieces = tokenizeSearchQuery(raw)
+  for (var i = 0; i < pieces.length; i++) {
+    var token = searchToken(pieces[i], folders, organizations)
+    if (!token) continue
+    tokens.push(token)
+    if (token.kind === "type") filters.type = token.value
+    else if (token.kind === "folder") filters.folder = token.value
+    else if (token.kind === "org") filters.org = token.value
+    else if (token.kind === "hasTotp") filters.hasTotp = true
+    else if (token.kind === "hasAttachment") filters.hasAttachment = true
+    else if (token.kind === "favorite") filters.favoriteOnly = true
+  }
+  if (tokens.length === 0) return { textQuery: raw.trim(), tokens: tokens, filters: filters }
+  var text = ""
+  var at = 0
+  for (var t = 0; t < tokens.length; t++) {
+    text += raw.slice(at, tokens[t].start) + " "
+    at = tokens[t].end
+  }
+  text += raw.slice(at)
+  return { textQuery: text.replace(/\s+/g, " ").trim(), tokens: tokens, filters: filters }
+}
+
+function searchFiltersActive(filters) {
+  return Boolean(filters && (filters.type || filters.folder || filters.org
+    || filters.hasTotp || filters.hasAttachment || filters.favoriteOnly))
+}
+
+// The items the structured part of a parsed query lets through.
+function applySearchFilters(items, filters) {
+  var list = toList(items)
+  if (!searchFiltersActive(filters)) return list
+  var out = []
+  for (var i = 0; i < list.length; i++) {
+    var it = list[i]
+    if (!it) continue
+    if (filters.type && !matchesCategoryFilter(it, filters.type)) continue
+    if (filters.folder && !matchesFolderFilter(it, filters.folder)) continue
+    if (filters.org && !matchesOrganizationFilter(it, filters.org)) continue
+    if (filters.hasTotp && !it.hasTotp) continue
+    if (filters.hasAttachment && !(it.hasAttachments || toList(it.attachments).length > 0)) continue
+    if (filters.favoriteOnly && !it.favorite) continue
+    out.push(it)
+  }
+  return out
+}
+
+// The query with its `index`th token taken out, by the token's place in the
+// text (a string replace would take out an earlier copy of the same words).
+function removeSearchToken(rawQuery, index, folders, organizations) {
+  var raw = String(rawQuery === undefined || rawQuery === null ? "" : rawQuery)
+  var tokens = parseSearchQuery(raw, folders, organizations).tokens
+  var token = tokens[Number(index)]
+  if (!token) return raw
+  var before = raw.slice(0, token.start).replace(/\s+$/, "")
+  var after = raw.slice(token.end).replace(/^\s+/, "")
+  return before + (before !== "" && after !== "" ? " " : "") + after
+}
+
+// -------------------------------------------------------------------------
+// Recently used items and the Quick Access order
+// -------------------------------------------------------------------------
+
+function recentItemLimit() { return 8 }
+
+// `ids` with `id` moved to the front, at most `max` long. Ids only: what an
+// item is called is read from the list when the recents are shown.
+function rememberRecentId(ids, id, max) {
+  var want = String(id === undefined || id === null ? "" : id)
+  var limit = Number(max) > 0 ? Math.floor(Number(max)) : recentItemLimit()
+  var list = toList(ids)
+  if (!want) return list.slice(0, limit)
+  var out = [want]
+  for (var i = 0; i < list.length && out.length < limit; i++) {
+    if (String(list[i]) !== want) out.push(String(list[i]))
+  }
+  return out
+}
+
+// Quick Access with nothing typed: the window's suggestions, then the items
+// used most recently, then the rest with favorites first. Each item once;
+// suggested and recent rows are copies marked isSuggested / isRecent.
+function quickAccessOrder(list, suggested, recentIds) {
+  var base = toList(list)
+  var seen = {}
+  var out = []
+  var sugg = toList(suggested)
+  for (var s = 0; s < sugg.length; s++) {
+    if (!sugg[s] || seen[sugg[s].id]) continue
+    seen[sugg[s].id] = true
+    out.push(Object.assign({}, sugg[s], { isSuggested: true }))
+  }
+  var byId = {}
+  for (var b = 0; b < base.length; b++) if (base[b]) byId[base[b].id] = base[b]
+  var recent = toList(recentIds)
+  for (var r = 0; r < recent.length; r++) {
+    var row = byId[String(recent[r])]
+    if (!row || seen[row.id]) continue
+    seen[row.id] = true
+    out.push(Object.assign({}, row, { isRecent: true }))
+  }
+  var others = []
+  for (var i = 0; i < base.length; i++) {
+    var it = base[i]
+    if (!it || seen[it.id]) continue
+    if (it.favorite) out.push(it)
+    else others.push(it)
+  }
+  return out.concat(others)
+}
+
 // Returns "" when the form is savable, or the reason it is not.
 function validateItemForm(name, organizationId, collectionIds, customFields) {
   if (!String(name || "").trim()) return "Item title is required"

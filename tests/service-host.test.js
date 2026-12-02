@@ -254,7 +254,8 @@ check("Panel.qml reaches every vault member through root.vault",
 
 for (const file of ["AutoTypeKeybind.qml", "CustomFieldsEditor.qml", "SshAgentSettings.qml", "SshApprovalPopup.qml",
                     "SshApprovalScreen.qml", "SshUnlockScreen.qml", "UnlockForm.qml", "RepromptConfirm.qml",
-                    "LiveStatusStrip.qml", "SshConfigSnippets.qml", "LargeTypeOverlay.qml"]) {
+                    "LiveStatusStrip.qml", "SshConfigSnippets.qml", "LargeTypeOverlay.qml",
+                    "QuickAccessOverlay.qml", "QuickAccessCard.qml"]) {
   const src = code(read(file))
   const viaPanel = [...src.matchAll(/\bpanel\.([A-Za-z_]\w*)/g)].map(m => m[1])
     .filter(n => vaultMembers.has(n) && !shared.has(n))
@@ -312,7 +313,8 @@ for (const [file, src] of [["Panel.qml", panel], ["AutoTypeKeybind.qml", read("A
     ["SshApprovalScreen.qml", read("SshApprovalScreen.qml")], ["SshUnlockScreen.qml", read("SshUnlockScreen.qml")],
     ["UnlockForm.qml", read("UnlockForm.qml")], ["RepromptConfirm.qml", read("RepromptConfirm.qml")],
     ["LiveStatusStrip.qml", read("LiveStatusStrip.qml")], ["SshConfigSnippets.qml", read("SshConfigSnippets.qml")],
-    ["LargeTypeOverlay.qml", read("LargeTypeOverlay.qml")]]) {
+    ["LargeTypeOverlay.qml", read("LargeTypeOverlay.qml")],
+    ["QuickAccessOverlay.qml", read("QuickAccessOverlay.qml")], ["QuickAccessCard.qml", read("QuickAccessCard.qml")]]) {
   for (const m of code(src).matchAll(/\bvault\.([A-Za-z_]\w*)/g)) {
     if (!vaultApi.has(m[1])) unreachable.push(`${file}: vault.${m[1]}`)
   }

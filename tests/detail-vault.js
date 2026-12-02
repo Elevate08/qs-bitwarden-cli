@@ -64,7 +64,7 @@ function makeVault(items, fallback) {
     pendingSave: null, formIsEditing: true, formItemId: "g1", itemChangeError: "",
     editItemProc: { running: false, command: [] }, createItemProc: { running: false, command: [] },
     queries: [], answers: [], copied: [], edits: [], flashes: [], formResets: 0, verify: null,
-    closeFilterGroup() {}, learnFromPick() {},
+    closeFilterGroup() {}, learnFromPick() {}, noteRecentItem() {},
     previewing: false, markCopied() {}, reselectId: "",
     closeLargeType() {}, showLargeType() {}, recheckLargeType() {}, largeTypeFieldKey: "", largeTypeItemId: "",
     resetAutoLockTimer() {}, flashNotification(text) { v.flashes.push(text) },
