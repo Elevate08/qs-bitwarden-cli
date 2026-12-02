@@ -4,7 +4,7 @@
 use qs_bitwarden_vault::assuan;
 use qs_bitwarden_vault::control::{self, Capture, Request, Source};
 use qs_bitwarden_vault::store::{self, Store};
-use qs_bitwarden_vault::{harden_process, self_test, totp};
+use qs_bitwarden_vault::{audit, harden_process, self_test, totp};
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, HashMap};
 use std::io::{BufRead, BufReader, Read, Write};
@@ -38,6 +38,11 @@ const EXIT_REFUSED: i32 = 126;
 /// (the `vaultStage` capture, `commitVault`, `discardVault`). The panel's
 /// inspection looks for it and asks the old way of a helper without it.
 const STAGED_LISTS: &str = "staged-lists";
+/// Said before the protocol: this helper answers `audit`, `breachPrefixes`
+/// and `breachMatch`. A helper without it would answer them with an error the
+/// panel cannot tie to the question, so the panel asks only one that says it.
+/// Not after `STAGED_LISTS`: a panel looks for that at the end of the line.
+const AUDIT: &str = "audit";
 /// `wtype` waits before the first key, so the shortcut that asked for the
 /// typing is let go first, and between keys, so a page that moves focus on
 /// Tab keeps up. The text comes on stdin; `-` reads it.
@@ -97,7 +102,7 @@ fn main() {
     match arg.as_deref() {
         Some("--version") => {
             println!(
-                "{NAME} {} (protocol {}) {STAGED_LISTS}",
+                "{NAME} {} {AUDIT} (protocol {}) {STAGED_LISTS}",
                 env!("CARGO_PKG_VERSION"),
                 control::PROTOCOL
             );
@@ -184,6 +189,13 @@ fn main() {
     helper.store.lock().unwrap().forget(&[]);
     drop(helper);
     let _ = writer.join();
+}
+
+fn now_secs() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0)
 }
 
 /// One line, bounded; an overlong line is read to its end and dropped.
@@ -334,12 +346,8 @@ impl Helper {
             Request::AutoType { q, id, .. } => self.auto_type(q, &id),
             Request::Totp { q, id, .. } => {
                 let key = self.field(&id, &["login", "totp"]);
-                let now = SystemTime::now()
-                    .duration_since(UNIX_EPOCH)
-                    .map(|d| d.as_secs())
-                    .unwrap_or(0);
                 let code = key
-                    .and_then(|key| totp::generate(&key, now))
+                    .and_then(|key| totp::generate(&key, now_secs()))
                     .map(|(code, period)| (Zeroizing::new(code), period));
                 self.secret_result(
                     q,
@@ -355,6 +363,34 @@ impl Helper {
                     .collect();
                 drop(store);
                 self.result(q, Some(Value::Array(ids)));
+            }
+            Request::Audit { q, .. } => {
+                let today = audit::date_from_unix(now_secs());
+                let report = self
+                    .store
+                    .lock()
+                    .unwrap()
+                    .with_items(|items| audit::audit(items, today));
+                self.result(q, Some(report));
+            }
+            Request::BreachPrefixes { q, .. } => {
+                let prefixes = self
+                    .store
+                    .lock()
+                    .unwrap()
+                    .with_items(audit::breach_prefixes);
+                self.result(q, Some(json!(prefixes)));
+            }
+            Request::BreachMatch { q, ranges, .. } => {
+                if ranges.len() > audit::MAX_RANGES {
+                    return self.result(q, None);
+                }
+                let found = self
+                    .store
+                    .lock()
+                    .unwrap()
+                    .with_items(|items| audit::breach_match(items, &ranges));
+                self.result(q, Some(found));
             }
             Request::Shutdown { .. } => {}
         }
