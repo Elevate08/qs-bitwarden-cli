@@ -695,8 +695,28 @@ Panel {
   Component {
     id: shieldIconComp
 
+    // The shell scales this item so its painted bounds fill the bar's icon
+    // size, and counts every child in those bounds. So the item is sized to
+    // the shield's ink, plus room at the bottom right while a badge shows:
+    // the badge sits in that corner instead of being measured off a
+    // zero-sized parent (which put it top left and shrank the shield).
     Item {
-      anchors.fill: parent
+      id: shieldIcon
+
+      readonly property bool badged: root.vault.missingRequired.length > 0
+        || root.vault.status === "locked"
+      readonly property rect ink: shieldGlyphMetrics.tightBoundingRect
+      readonly property real badgeSize: Math.round(ink.height * 0.55)
+      readonly property real overhang: badged ? Math.round(badgeSize * 0.35) : 0
+
+      width: ink.width + overhang
+      height: ink.height + overhang
+
+      // Fixes the measured bounds to the item, overhang included.
+      Rectangle {
+        anchors.fill: parent
+        color: "transparent"
+      }
 
       // Constant Base Shield
       TextMetrics {
@@ -708,15 +728,14 @@ Panel {
 
       PanelText {
         id: shieldGlyph
-        // NativeRendering, like Omarchy's own glyphs; QtRendering fringed the
-        // edges with colour.
-        anchors.centerIn: parent
-        anchors.horizontalCenterOffset: shieldGlyph.implicitWidth / 2
-          - (shieldGlyphMetrics.tightBoundingRect.x
-            + shieldGlyphMetrics.tightBoundingRect.width / 2)
+        // Ink at the item's top-left corner.
+        x: -shieldIcon.ink.x
+        y: -(shieldGlyph.baselineOffset + shieldIcon.ink.y)
         text: "󰞀"
         font.pixelSize: Style.bar.iconFont
         color: root.vault.colorizeIcon ? Color.accent : (bar ? bar.barForeground : Color.foreground)
+        // NativeRendering, like Omarchy's own glyphs; QtRendering fringed the
+        // edges with colour.
         renderType: Text.NativeRendering
       }
 
@@ -725,10 +744,8 @@ Panel {
         visible: root.vault.missingRequired.length > 0
         anchors.right: parent.right
         anchors.bottom: parent.bottom
-        anchors.rightMargin: -Style.space(2)
-        anchors.bottomMargin: -Style.space(2)
-        width: Style.space(10)
-        height: Style.space(10)
+        width: shieldIcon.badgeSize
+        height: shieldIcon.badgeSize
 
         Rectangle {
           anchors.fill: parent
@@ -739,7 +756,7 @@ Panel {
         PanelText {
           anchors.centerIn: parent
           text: "󰐕"
-          font.pixelSize: Style.space(8)
+          font.pixelSize: Math.round(shieldIcon.badgeSize * 0.8)
           color: bar ? bar.urgent : Color.urgent
           renderType: Text.NativeRendering
         }
@@ -750,10 +767,8 @@ Panel {
         visible: root.vault.status === "locked" && root.vault.missingRequired.length === 0
         anchors.right: parent.right
         anchors.bottom: parent.bottom
-        anchors.rightMargin: -Style.space(2)
-        anchors.bottomMargin: -Style.space(2)
-        width: Style.space(10)
-        height: Style.space(10)
+        width: shieldIcon.badgeSize
+        height: shieldIcon.badgeSize
 
         Rectangle {
           anchors.fill: parent
@@ -764,7 +779,7 @@ Panel {
         PanelText {
           anchors.centerIn: parent
           text: "󰌾"
-          font.pixelSize: Style.space(8)
+          font.pixelSize: Math.round(shieldIcon.badgeSize * 0.8)
           color: bar ? bar.barForeground : Color.foreground
           renderType: Text.NativeRendering
         }

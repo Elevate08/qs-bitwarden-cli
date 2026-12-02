@@ -38,8 +38,26 @@ check("colorized icon leaves status badges independent",
 check("custom shield corrects its painted side bearings",
   shield.includes("id: shieldGlyphMetrics")
     && shield.includes("shieldGlyphMetrics.tightBoundingRect")
-    && shield.includes("anchors.horizontalCenterOffset"),
-  "expected corrected painted side bearings on the shield")
+    && shield.includes("x: -shieldIcon.ink.x")
+    && shield.includes("y: -(shieldGlyph.baselineOffset + shieldIcon.ink.y)"),
+  "expected the shield's ink placed at the icon's origin")
+
+// The shell's BarIconContent loads the icon into a zero-sized Loader and
+// scales it so every child's painted bounds fill the icon size. A root that
+// fills its parent collapses to 0x0, which put the padlock top left and let
+// it shrink the shield.
+check("shield icon sizes itself rather than filling a zero-sized parent",
+  /id: shieldIcon\n/.test(shield)
+    && !/id: shieldIconComp\s*\n\s*Item \{\s*\n\s*anchors\.fill: parent/.test(shield)
+    && shield.includes("width: ink.width + overhang")
+    && shield.includes("height: ink.height + overhang"),
+  "expected the icon sized to the shield's ink plus the badge overhang")
+
+check("status badges sit inside the icon's bottom-right corner",
+  (shield.match(/width: shieldIcon\.badgeSize/g) || []).length === 2
+    && !shield.includes("rightMargin: -")
+    && !shield.includes("bottomMargin: -"),
+  "expected both badges sized from the shield and not pushed outside the icon")
 
 // NativeRendering, like the rest of Omarchy (QtRendering fringed the glyph
 // with colour).
