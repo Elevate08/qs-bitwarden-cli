@@ -41,8 +41,11 @@ you to it.
   kind of signature or server, or for a forwarded request.
 - The bundled helpers (`bin/`) not matching their source, or a release whose
   checksums, attestations or SBOM do not match it.
-- Anything reachable through the IPC target or the agent socket by a program
-  that should not have that power.
+- Anything reachable through the IPC target, the agent socket or the secret
+  injection socket by a program that should not have that power.
+- The secret injection socket giving a value without an approval, for other
+  items or fields than the card showed, or to a process other than the one
+  that asked.
 - Auto-type typing while it is off, without an armed login, more than once
   for one arm, after the arm has expired or been dropped, or anything other
   than the armed login's username and password.
@@ -103,6 +106,11 @@ you to it.
   you can make it type, since the IPC cannot tell who calls it; and `wtype`'s
   keymap, which a program running as you can read while it types, lists the
   characters it is typing.
+- What secret injection, when you turn it on, documents it gives away: a
+  value given to a command is in its environment, which any program running
+  as you can read through `/proc`, or in its output or the file you named;
+  and the program the card names is the one the system reports, which a
+  program running as you can disguise (docs/secret-injection.md).
 - Helper memory reaching swap. Neither helper locks its memory (`mlockall` would
   hit the default 8 MiB `RLIMIT_MEMLOCK`), so the kernel may write a page
   holding a decrypted key or the session key to swap. Use encrypted swap, or

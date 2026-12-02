@@ -441,7 +441,7 @@ The first account lives where a terminal `bw` finds it (`~/.config/Bitwarden CLI
 
 ### How your vault is held
 
-While your vault is open, its session key and every item's secrets are held by a small helper process (`bin/<arch>-linux/qs-bitwarden-vault`), not by the shell. If the shell crashes, the core dump systemd keeps has no session key and no passwords in it, except a value you had revealed or an item you were editing, and the shell's own crash dumps still work for diagnosing it. Opening an item shows no secret until you reveal it. A value you copy goes from the helper straight to the clipboard; TOTP codes and search are answered by the helper too. It talks only to the shell that started it, on its stdin and stdout.
+While your vault is open, its session key and every item's secrets are held by a small helper process (`bin/<arch>-linux/qs-bitwarden-vault`), not by the shell. If the shell crashes, the core dump systemd keeps has no session key and no passwords in it, except a value you had revealed or an item you were editing, and the shell's own crash dumps still work for diagnosing it. Opening an item shows no secret until you reveal it. A value you copy goes from the helper straight to the clipboard; TOTP codes and search are answered by the helper too. It takes requests only from the shell that started it, on its stdin and stdout; with secret injection on, it also answers the `qs-bitwarden-run` requests you approve on the panel.
 
 It ships and is verified like the other helpers. If it is missing or fails its check, the vault stays locked and a banner says why, with a click to check again. Setting `allowVaultWithoutHelper` to `true` in `shell.json` holds the vault in the shell instead, as before the helper, with a banner saying crash protection is off. **[How it works and what it does not cover →](docs/vault-helper.md)**
 
@@ -747,6 +747,8 @@ The following settings are read from the plugin's own entry in the
 | `sshAgentNotifyFallback` | `boolean` | `true` | Repeat a signing request still unanswered after about eight seconds as a desktop notification with a Deny button (`notify-send`). It cannot approve; dismissing or ignoring it leaves the request on the card. See [SSH agent](docs/ssh-agent.md). |
 | `sshAgentTerminalApproval` | `boolean` | `false` | Let `sshReply <id> allow` approve a signing request from a terminal (once, never a grant). Listing and denying are always allowed. Off because any program running as you could call it. |
 | `sshAgentApprovalWindowSec` | `number` | `120` | How long one approval keeps covering further signatures from the same program with the same key. Range `0`-`900`; `0` asks every time. Held in memory only and dropped on lock, logout or exit. |
+| `secretInjectionEnabled` | `boolean` | `false` | Let `qs-bitwarden-run run`, `read` and `inject` ask for `bw://item/field` values while the vault is unlocked, each request approved on a card -- see [Secret injection](docs/secret-injection.md). |
+| `secretInjectionApprovalWindowSec` | `number` | `120` | How long one approval covers the same request again from the same program and command. Range `0`-`900`; `0` asks every time. |
 
 One further key, `twoFactorMethods`, is written to the same entry but is not a
 setting you configure. It records which two-step method last logged each
@@ -911,6 +913,7 @@ is why dependency rebuilds stay a human step.
 - **[Features in detail](docs/features.md)** -- every feature and why it works the way it does.
 - **[SSH agent](docs/ssh-agent.md)** -- setup, verification, threat model.
 - **[Vault helper](docs/vault-helper.md)** -- what holds your open vault, and what a crash can leave behind.
+- **[Secret injection](docs/secret-injection.md)** -- `bw://` references for terminal commands, approved on a card.
 - **[Uninstall](docs/uninstall.md)** -- including what to clear before removing the plugin.
 - **[Development](docs/development.md)** -- linting and the test suite.
 - **[Security policy](SECURITY.md)** -- how to report a vulnerability privately.
