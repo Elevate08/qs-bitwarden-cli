@@ -24,6 +24,8 @@ Column {
   property string shortcutHint: ""
   property string revealHint: ""
   property string copyIcon: "󰈙"
+  // Just copied: the field is tinted and says so.
+  property bool copied: false
 
   signal copyRequested()
   signal revealToggled()
@@ -47,6 +49,13 @@ Column {
     color: Style.hoverFillFor(root.foreground, Color.accent)
     borderSpec: Border.controlSpec("normal", root.foreground, Color.accent)
 
+    // Beneath the buttons, which take their own clicks.
+    CopyArea {
+      foreground: root.foreground
+      copied: root.copied
+      onClicked: root.copyRequested()
+    }
+
     Row {
       anchors.fill: parent
       anchors.leftMargin: Style.space(10)
@@ -67,6 +76,11 @@ Column {
         id: fieldActions
         anchors.verticalCenter: parent.verticalCenter
         spacing: Style.space(4)
+
+        CopiedBadge {
+          visible: root.copied
+          font.family: root.fontFamily
+        }
 
         PanelActionButton {
           visible: root.sensitive

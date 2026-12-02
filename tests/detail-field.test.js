@@ -115,7 +115,7 @@ check("each toggles only its own key",
     return shown && shown === toggled
   }), "a field must reveal and hide the same key")
 check("a reveal asks the re-prompt, a hide does not",
-  /function toggleProtectedReveal\(key\) \{\s*if \(root\.isFieldRevealed\(key\)\) root\.toggleFieldReveal\(key\)\s*else root\.protect\(root\.detailItem, function\(\) \{ root\.toggleFieldReveal\(key\) \}\)/.test(panelSrc),
+  /function toggleProtectedReveal\(key\) \{(?:\s*\/\/[^\n]*)?\s*root\.engagePreview\(\)\s*if \(root\.isFieldRevealed\(key\)\) root\.toggleFieldReveal\(key\)\s*else root\.protect\(root\.detailItem, function\(\) \{ root\.toggleFieldReveal\(key\) \}\)/.test(panelSrc),
   "toggleProtectedReveal must hide at once and reveal through protect()")
 
 // --- custom fields ----------------------------------------------------------
@@ -169,7 +169,7 @@ check("custom fields can be added and removed from the form",
     && /onClicked:\s*editor\.panel\.addFormCustomField\(\)/.test(customEditorSrc),
   customEditorSrc)
 check("custom-field copies use the panel's guarded clipboard path",
-  /onCopyRequested:[\s\S]{0,200}?if \(sensitive\) root\.copyDetailSecret\(revealKey, modelData\.name\)\s*else root\.copyToClipboard\(modelData\.value, modelData\.name\)/.test(customUse),
+  /onCopyRequested:[\s\S]{0,200}?if \(sensitive\) root\.copyDetailSecret\(revealKey, modelData\.name\)\s*else root\.copyToClipboard\(modelData\.value, modelData\.name, "", revealKey\)/.test(customUse),
   customUse)
 
 // `v` cannot mean five things at once, so it reaches the one secret the item is

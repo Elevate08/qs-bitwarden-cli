@@ -2337,11 +2337,12 @@ function itemEnvVar() {
 // through the same strict-JSON + jq sanitizer as the list. The save's status
 // is captured first: a sanitizer failure after a successful save prints
 // SAVED_UNSANITIZED_MARKER (the panel reloads) instead of a false failure.
-function savePipelineScript(saveCommand) {
+function savePipelineScript(saveCommand, prelude) {
   var maxPlusOne = MAX_MISC_BYTES + 1
   // Keep stderr separate so bw warnings cannot corrupt the captured JSON.
   var script = "exec 2> >(head -c " + MAX_STDERR_BYTES + " >&2); "
   script += "export LC_ALL=C BW_NOINTERACTION=true; set -o pipefail; "
+  script += prelude || ""
   script += "__qsbw_saved=$(printf '%s' \"$" + ITEM_ENV + "\" | " + ENCODE_CMD
     + " | " + saveCommand + " | head -c " + maxPlusOne + ")\n"
   script += "__rc=$?\n"
@@ -2368,6 +2369,38 @@ function createItemCommand(itemData) {
 function editItemCommand(itemId, typeCode) {
   if (Number(typeCode) === 5) return []
   return savePipelineScript("bw edit item -- " + shellQuote(itemId))
+}
+
+// Flips one flag of the vault's own item: fetched, changed and written back in
+// one shell, so no secret of it reaches QML. Anything but that one item, whole,
+// from `bw get` writes nothing.
+function favoriteItemCommand(itemId, typeCode, favorite) {
+  if (Number(typeCode) === 5) return []
+  // Not exported on to `bw`: the save reads the variable as it does a payload.
+  var prelude = "export -n " + ITEM_ENV + "\n"
+  prelude += ITEM_ENV + "=$(bw get item -- " + shellQuote(itemId) + " | head -c " + MAX_DETAIL_BYTES
+    + " | jq -ce --arg id " + shellQuote(itemId)
+    + " " + shellQuote("if type == \"object\" and .id == $id then .favorite = " + (favorite ? "true" : "false")
+      + " else error(\"unexpected item\") end") + ") || exit 1\n"
+  return savePipelineScript("bw edit item -- " + shellQuote(itemId), prelude)
+}
+
+// The list row, or the open detail (`opened`, not marked as saving), with the
+// favorite flag a save in flight will give it.
+function favoriteRow(row, favorite, opened) {
+  if (!row) return row
+  var out = Object.assign({}, row, { favorite: Boolean(favorite) })
+  if (row.rawObject) out.rawObject = Object.assign({}, row.rawObject, { favorite: Boolean(favorite) })
+  if (!opened) out.pending = true
+  return out
+}
+
+// A login with a password and a first website this panel will open.
+function canOpenAndArm(item) {
+  if (!item || !isLoginItem(item)) return false
+  if (!(item.hasPassword !== undefined ? item.hasPassword : Boolean(item.password))) return false
+  var uris = toList(item.uris)
+  return uris.length > 0 && normalizeOpenableUrl(uris[0]).ok
 }
 
 function deleteItemCommand(itemId, typeCode) {
@@ -5150,9 +5183,13 @@ function itemActions(item, context) {
 
   if (hasPassword) push("copyPassword", "Copy password", "p")
   if (login && item.username) push("copyUsername", "Copy username", "u")
+  var armLabel = "Open website & " + (context && context.autoType ? "arm auto-type" : "copy password")
+  var starLabel = item.favorite ? "Remove from favorites" : "Add to favorites"
   if (!detail) {
     if (login && item.hasTotp) push("copyTotp", "Copy TOTP code", "m")
     if (openable) push("openWebsite", "Open website", "w")
+    if (canOpenAndArm(item)) push("openAndArm", armLabel)
+    if (type !== 5) push("toggleFavorite", starLabel, "*")
     push("openDetail", "Open details", "e")
     return out
   }
@@ -5162,6 +5199,9 @@ function itemActions(item, context) {
   if (identity && identity.email) push("copyEmail", "Copy email", "c")
   if (login && item.hasTotp) push("copyTotp", "Copy TOTP code", "m")
   if (openable) push("openWebsite", "Open website")
+  if (canOpenAndArm(item)) push("openAndArm", armLabel)
+  if (type === 5 && item.publicKey) push("copyPublicKey", "Copy public key")
+  if (type === 5 && item.fingerprint) push("copyFingerprint", "Copy fingerprint")
   if (card && card.number) push("copyCardNumber", "Copy card number", "n")
   if (card && card.code) push("copyCardCode", "Copy security code", "k")
   if (hasPassword) push("reveal", (revealed ? "Hide" : "Reveal") + " password", "v")
@@ -5195,6 +5235,7 @@ function itemActions(item, context) {
 
   // An SSH key is read-only here.
   if (type !== 5) {
+    push("toggleFavorite", starLabel, "*")
     push("edit", "Edit", "e")
     push("delete", "Delete", "x")
   }

@@ -111,7 +111,7 @@ function makeVault() {
     screenIsLocked: false, screenLockCheckedAt: Date.now(), screenLockStateProc: { running: false },
     errorMessage: "", flashed: [], notices: [], queries: [], reads: [],
     repromptPending: false, repromptItemId: "", repromptItemName: "", repromptError: "", repromptBusy: false,
-    repromptCallback: null, repromptEpoch: -1, repromptVerifiedId: "", repromptActionId: "", detailItem: null,
+    repromptCallback: null, repromptEpoch: -1, repromptVerifiedId: "", repromptActionId: "", detailItem: null, previewing: false, markCopied() {},
     items: [
       { id: "a", typeCode: 1, name: "Bank", username: "me", hasPassword: true, secretsHeld: true, reprompt: 0 },
       { id: "r", typeCode: 1, name: "Safe", username: "me", hasPassword: true, secretsHeld: true, reprompt: 1 },
@@ -730,7 +730,7 @@ check("LineField hands its keys to the field's own handler before the editor's c
   /Keys\.priority: Keys\.BeforeItem\s*Keys\.forwardTo: \[root, keySink\]/.test(read("LineField.qml"))
     && /property alias selectedText: editor\.selectedText/.test(read("LineField.qml")), "")
 check("Enter in the search box acts on the same row",
-  /Keys\.onReturnPressed: root\.smartEnter\(root\.getSelectedItem\(\)\)/.test(searchBox), "")
+  /Keys\.onReturnPressed: function\(event\) \{[\s\S]{0,200}else root\.smartEnter\(root\.getSelectedItem\(\)\)/.test(searchBox), "")
 const row = view.slice(view.indexOf("id: actionButtonsRow"), view.indexOf("id: rowMouseArea"))
 const armButton = row.slice(row.indexOf("arm auto-type") - 300, row.indexOf("arm auto-type") + 200)
 check("the row's button is shown only with auto-type on, says what it does, and arms after any prompt",
