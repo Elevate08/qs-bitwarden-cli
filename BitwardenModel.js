@@ -6713,6 +6713,209 @@ function unlockKeyPath(pluginDir, source, arch) {
 }
 
 // -------------------------------------------------------------------------
+// Secret injection
+// -------------------------------------------------------------------------
+//
+// `qs-bitwarden-run` (secret-run/) asks the vault helper's secret socket for
+// `bw://<item>/<field>` values for a terminal command, a printed value or a
+// filled template (docs/secret-injection.md). The helper opens that socket
+// only while the panel asks it to: the setting is on, the vault is unlocked
+// and the helper holds it. Every request is a card here, and the decision
+// goes back to the helper, which alone holds the values: the card names
+// items and fields, never a value.
+var SECRET_RUN_PROTOCOL = 1
+var SECRET_RUN_DEVELOPMENT_RELATIVE = "secret-run/target/debug/qs-bitwarden-run"
+
+var SECRET_RUN_SPEC = {
+  name: "qs-bitwarden-run",
+  development: SECRET_RUN_DEVELOPMENT_RELATIVE,
+  protocolSed: "s/.*protocol \\([0-9]*\\).*/\\1/p"
+}
+
+function secretRunInspectCommand(pluginDir) {
+  return helperInspectCommand(pluginDir, SECRET_RUN_SPEC)
+}
+
+var SECRET_RUN_MESSAGES = helperMessages("qs-bitwarden-run command", "secret-run/Cargo.toml",
+  "speaks a different protocol")
+
+function parseSecretRunInspection(raw) {
+  return parseHelperInspection(raw, SECRET_RUN_PROTOCOL, SECRET_RUN_MESSAGES)
+}
+
+// The absolute path of the command the inspection accepted, or "".
+function secretRunPath(pluginDir, source, arch) {
+  return helperPath(pluginDir, SECRET_RUN_SPEC, source, arch)
+}
+
+// The helper's limits (vault/src/secret_socket.rs).
+var SECRET_INJECTION_WINDOW_MAX_SEC = 900
+var SECRET_INJECTION_MAX_PENDING = 4
+var SECRET_INJECTION_MAX_REFS = 32
+var SECRET_REQUEST_DEADLINE_MS = 120000
+var SECRET_MAX_NAME_CHARS = 256
+var SECRET_MAX_PATH_CHARS = 4096
+var SECRET_PROVENANCE_NOTE = "Reported by the system, not verified"
+var SECRET_REPROMPT_NOTE = "An item here asks for your master password again in Bitwarden. "
+  + "This card does not ask for it: approving here is the only check, so it is offered once only, "
+  + "never for a while."
+
+function secretRequestDeadlineMs() { return SECRET_REQUEST_DEADLINE_MS }
+
+function secretWindowSec(value) {
+  return Math.max(0, Math.min(SECRET_INJECTION_WINDOW_MAX_SEC, Math.floor(Number(value)) || 0))
+}
+
+// Opens or closes the helper's socket; `windowSec` bounds every grant.
+function secretSocketLine(enabled, windowSec) {
+  return vaultHelperLine("secretSocket", { enabled: enabled === true, approvalWindowSec: secretWindowSec(windowSec) })
+}
+
+var SECRET_DECISIONS = ["deny", "allowOnce", "allowWindow"]
+
+// "" for anything but a request id and one of SECRET_DECISIONS.
+function secretDecisionLine(id, decision) {
+  if (!isRequestId(id) || SECRET_DECISIONS.indexOf(decision) === -1) return ""
+  return vaultHelperLine("secretDecision", { id: id, decision: decision })
+}
+
+// One grant, or every grant when `grantId` is not one.
+function secretRevokeLine(grantId) {
+  return vaultHelperLine("secretRevoke", isRequestId(grantId) ? { grant: grantId } : {})
+}
+
+function secretMode(value) {
+  return value === "run" || value === "read" || value === "inject" ? value : ""
+}
+
+function secretModeLabel(mode) {
+  if (mode === "run") return "Run a command with these values in its environment"
+  if (mode === "read") return "Print a value in the terminal"
+  if (mode === "inject") return "Fill a template with these values"
+  return ""
+}
+
+// The items and fields a request names, bounded; never a value.
+function secretItemsView(items) {
+  var list = Array.isArray(items) ? items.slice(0, SECRET_INJECTION_MAX_REFS) : []
+  var out = []
+  for (var i = 0; i < list.length; i++) {
+    var entry = list[i] || {}
+    var item = boundedText(entry.item, SECRET_MAX_NAME_CHARS)
+    var field = boundedText(entry.field, SECRET_MAX_NAME_CHARS)
+    out.push({
+      item: item,
+      field: field,
+      found: entry.found === true,
+      reprompt: entry.reprompt === true,
+      problem: boundedText(entry.problem, 120),
+      label: item + " · " + field
+    })
+  }
+  return out
+}
+
+// A secretRequest event reduced to what the card draws.
+function secretPromptView(message) {
+  var request = message || {}
+  var window = secretWindowSec(request.windowSec)
+  var reprompt = request.reprompt === true
+  var items = secretItemsView(request.items)
+  // A grant only if the helper offered one; never for a re-prompt item.
+  var grantOffered = request.grantOffered === true && window > 0 && !reprompt
+  var mode = secretMode(request.mode)
+  var command = typeof request.command === "string" ? boundedPath(request.command, SECRET_MAX_PATH_CHARS) : ""
+  var deadline = Math.floor(Number(request.deadlineMs))
+  return {
+    id: isRequestId(request.id) ? request.id : -1,
+    pid: Math.floor(Number(request.pid)) || 0,
+    processPath: boundedPath(request.processPath, SECRET_MAX_PATH_CHARS),
+    processName: processNameFromPath(request.processPath),
+    command: command,
+    commandName: command ? processNameFromPath(request.command) : "",
+    mode: mode,
+    modeLabel: secretModeLabel(mode),
+    items: items,
+    missingCount: items.filter(function(entry) { return !entry.found }).length,
+    reprompt: reprompt,
+    repromptNote: reprompt ? SECRET_REPROMPT_NOTE : "",
+    grantOffered: grantOffered,
+    grantSeconds: grantOffered ? window : 0,
+    grantLabel: grantOffered ? "Approve for this program · " + formatDuration(window) : "",
+    grantShortLabel: grantOffered ? "Approve " + formatDuration(window) : "",
+    deadlineMs: deadline > 0 && deadline <= SECRET_REQUEST_DEADLINE_MS ? deadline : SECRET_REQUEST_DEADLINE_MS,
+    provenanceNote: SECRET_PROVENANCE_NOTE
+  }
+}
+
+// FIFO of secretRequest events, capped at the helper's MAX_PENDING.
+function secretEnqueue(queue, message) {
+  var list = Array.isArray(queue) ? queue.slice() : []
+  if (!message || !isRequestId(message.id)) return list
+  for (var i = 0; i < list.length; i++) {
+    if (list[i] && list[i].id === message.id) return list
+  }
+  if (list.length >= SECRET_INJECTION_MAX_PENDING) return list
+  list.push(message)
+  return list
+}
+
+function secretRemove(queue, id) {
+  if (!Array.isArray(queue)) return []
+  return queue.filter(function(entry) { return entry && entry.id !== id })
+}
+
+// A secretGrants event as the settings screen lists it, with an absolute
+// expiry so sshAgentGrantsAt() can tick it down.
+function secretGrantViews(grants, nowMs) {
+  if (!Array.isArray(grants)) return []
+  var now = Number(nowMs) || 0
+  var out = []
+  for (var i = 0; i < grants.length && out.length < 64; i++) {
+    var grant = grants[i] || {}
+    if (!isRequestId(grant.id)) continue
+    var remaining = Math.max(0, Math.floor(Number(grant.expiresInSec)) || 0)
+    if (remaining <= 0) continue
+    var items = secretItemsView(grant.items)
+    var command = typeof grant.command === "string" ? grant.command : ""
+    out.push({
+      grantId: grant.id,
+      processPath: boundedPath(grant.processPath, SECRET_MAX_PATH_CHARS),
+      processName: processNameFromPath(grant.processPath),
+      commandName: command ? processNameFromPath(command) : "",
+      modeLabel: secretModeLabel(secretMode(grant.mode)),
+      itemsLabel: items.map(function(entry) { return entry.label }).join(", "),
+      expiresAtMs: now + remaining * 1000,
+      remainingSec: remaining,
+      remainingLabel: formatDuration(remaining) + " left"
+    })
+  }
+  return out
+}
+
+function secretGrantsAt(views, nowMs) {
+  return sshAgentGrantsAt(views, nowMs)
+}
+
+// The settings screen's line about the socket: `socket` is the helper's last
+// secretSocket event ({ enabled, path, error }).
+function secretSocketStatus(enabled, socket, unlocked, helperActive) {
+  var state = socket || {}
+  if (!enabled) return { tone: "idle", text: "Off. No socket is open, and qs-bitwarden-run is refused." }
+  if (!helperActive) {
+    return { tone: "error", text: "Needs the vault helper, which is not running, so no socket is open." }
+  }
+  if (!unlocked) return { tone: "idle", text: "The socket opens while the vault is unlocked." }
+  if (state.enabled === true && typeof state.path === "string" && state.path !== "") {
+    return { tone: "ok", text: "Answering approved requests on " + boundedPath(state.path, SECRET_MAX_PATH_CHARS) }
+  }
+  if (typeof state.error === "string" && state.error !== "") {
+    return { tone: "error", text: "The socket could not be opened: " + boundedText(state.error, 300) }
+  }
+  return { tone: "idle", text: "Opening the socket..." }
+}
+
+// -------------------------------------------------------------------------
 // Public-key file projection
 // -------------------------------------------------------------------------
 //
@@ -7836,7 +8039,8 @@ function fingerprintSetupCommand() {
 var SETTINGS_GROUPS = [
   { id: "general", label: "General" },
   { id: "security", label: "Security" },
-  { id: "sshAgent", label: "SSH Agent" }
+  { id: "sshAgent", label: "SSH Agent" },
+  { id: "secretInjection", label: "Secret Injection" }
 ]
 
 var SETTINGS_SCHEMA = [
@@ -7877,6 +8081,12 @@ var SETTINGS_SCHEMA = [
   { key: "sshAgentApprovalWindowSec", group: "sshAgent", type: "int", label: "Approve for this long", unit: "seconds",
     min: 0, max: SSH_AGENT_APPROVAL_WINDOW_MAX_SEC, step: 30, zeroLabel: "Always ask", defaultValue: 120,
     description: "How long one approval covers further signatures from the same process. Grants live only in the helper's memory and never survive a restart." },
+
+  { key: "secretInjectionEnabled", group: "secretInjection", type: "bool", label: "Answer qs-bitwarden-run in terminals", defaultValue: false,
+    description: "Let 'qs-bitwarden-run run', 'read' and 'inject' ask for bw://item/field values while the vault is unlocked. Each request shows a card naming the program, the command and every item and field; nothing is given until you approve it. The values then sit in that command's environment, output or file, where any program running as you can read them, as with any secret you hand a command." },
+  { key: "secretInjectionApprovalWindowSec", group: "secretInjection", type: "int", label: "Approve for this long", unit: "seconds",
+    min: 0, max: SECRET_INJECTION_WINDOW_MAX_SEC, step: 30, zeroLabel: "Always ask", defaultValue: 120,
+    description: "How long one approval covers the same request again from the same program and command. Grants live only in the vault helper's memory and end on lock, sync or exit." },
 
   { key: "autoSyncMinutes", group: "general", type: "int", label: "Automatically sync every", unit: "minutes",
     min: 0, max: 1440, step: 5, zeroLabel: "Off", defaultValue: 15,

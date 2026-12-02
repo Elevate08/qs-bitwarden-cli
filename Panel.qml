@@ -850,6 +850,13 @@ Panel {
     anchorItem: button
   }
 
+  SecretApprovalPopup {
+    id: secretApprovalPopup
+    panel: root
+    vault: root.vault
+    anchorItem: button
+  }
+
   // Alt+V cycles the vault scope, Ctrl+Alt+F the folder; Shift reverses. Alt+F
   // stays the Folders drawer (the Alt mirror of `f`), hence Ctrl for folders.
   // Keyed on event.key: Ctrl turns event.text into a control character.
@@ -2599,6 +2606,15 @@ Panel {
                     && modelData.lastInGroup === true
                   visible: active
                   sourceComponent: SshAgentSettings { panel: root; vault: root.vault }
+                }
+
+                // Secret injection's status, note and grants, the same way.
+                Loader {
+                  width: parent.width
+                  active: !isGroup && modelData.group === "secretInjection"
+                    && modelData.lastInGroup === true
+                  visible: active
+                  sourceComponent: SecretInjectionSettings { panel: root; vault: root.vault }
                 }
               }
             }

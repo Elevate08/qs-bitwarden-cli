@@ -165,6 +165,9 @@ Item {
   readonly property bool sshAgentNotifyFallback: Model.boolSetting("sshAgentNotifyFallback", setting("sshAgentNotifyFallback", true))
   readonly property bool sshAgentTerminalApproval: Model.boolSetting("sshAgentTerminalApproval", setting("sshAgentTerminalApproval", false))
   readonly property int sshAgentApprovalWindowSec: Model.intSetting("sshAgentApprovalWindowSec", setting("sshAgentApprovalWindowSec"))
+  // Opt-in: the helper opens no secret socket while false.
+  readonly property bool secretInjectionEnabled: Model.boolSetting("secretInjectionEnabled", setting("secretInjectionEnabled", false))
+  readonly property int secretInjectionApprovalWindowSec: Model.intSetting("secretInjectionApprovalWindowSec", setting("secretInjectionApprovalWindowSec"))
 
   // State
   // status: "checking" | "unauthenticated" | "locked" | "unlocked"
@@ -995,6 +998,7 @@ Item {
     // Only changes after this are user transitions.
     root.sshAgentSettingsReady = true
     if (root.sshAgentEnabled) root.inspectSshAgentHelper()
+    if (root.secretInjectionEnabled) root.inspectSecretRun()
     root.inspectVaultHelper()
     root.probePinentry()
     root.inspectUnlockKey()
@@ -1242,6 +1246,8 @@ Item {
       delete queries[message.q]
       vaultQueries = queries
       done(message.ok === true, message.value)
+    } else if (message.type.indexOf("secret") === 0) {
+      onSecretEvent(message)
     } else if (message.type === "error") {
       console.warn("qs-bitwarden: the vault helper refused a request (" + message.reason + ")")
     }
@@ -1540,6 +1546,160 @@ Item {
   }
 
 
+
+  // -------------------------------------------------------------------------
+  // Secret injection
+  // -------------------------------------------------------------------------
+  //
+  // qs-bitwarden-run asks the vault helper's secret socket for bw:// values
+  // (docs/secret-injection.md). The helper holds the values and the socket;
+  // this side says when the socket is open (the setting on, the vault
+  // unlocked and held by the helper), shows each request on a card
+  // (SecretApprovalPopup.qml) and sends back the decision. No value passes
+  // through here: the card names items and fields.
+  readonly property bool secretSocketWanted: secretInjectionEnabled && status === "unlocked" && vaultHelperActive
+  // What this helper process was last asked: "" nothing yet, "0" closed, or
+  // "1:<window>" open with that approval window.
+  property string secretSocketSent: ""
+  // The helper's last secretSocket event.
+  property var secretSocket: ({ enabled: false, path: "", error: "" })
+  property var secretPrompt: null         // the request on the card (Model.secretPromptView)
+  property var secretPromptQueue: []      // secretRequest events waiting behind it
+  readonly property int secretPendingCount: (secretPrompt !== null ? 1 : 0) + secretPromptQueue.length
+  property double secretPromptStartedMs: 0
+  property int secretPromptRemainingSec: 0
+  // As announced, and re-derived each tick so countdowns move.
+  property var secretGrantsAnnounced: []
+  property double secretGrantTick: 0
+  readonly property var secretGrants: Model.secretGrantsAt(secretGrantsAnnounced, secretGrantTick)
+  readonly property var secretSocketStatus: Model.secretSocketStatus(secretInjectionEnabled, secretSocket,
+    status === "unlocked", vaultHelperActive)
+  // The command to run, for the settings screen to name; inspected once the
+  // setting is on.
+  property var secretRunHelper: Model.uninspectedHelper()
+  readonly property string secretRunPath: Model.helperReady(secretRunHelper)
+    ? Model.secretRunPath(sshAgentPluginDir, secretRunHelper.source, secretRunHelper.arch) : ""
+
+  onSecretSocketWantedChanged: {
+    if (!secretSocketWanted) {
+      dismissSecretPrompts()
+      secretGrantsAnnounced = []
+    }
+    syncSecretSocket()
+  }
+  onSecretInjectionApprovalWindowSecChanged: syncSecretSocket()
+  // A helper gone or not yet ready has no socket and no requests; a ready one
+  // is told what the panel wants.
+  onVaultHelperActiveChanged: {
+    if (!vaultHelperActive) resetSecretInjection()
+    else syncSecretSocket()
+  }
+  // The helper took a new list as its items (onListFinished()), so a grant
+  // made on the one before answers no more (vault/src/secret_socket.rs): it
+  // goes from the settings screen too.
+  onItemsLoadedAtChanged: if (secretGrantsAnnounced.length > 0) revokeSecretGrants()
+  onSecretInjectionEnabledChanged: if (secretInjectionEnabled) inspectSecretRun()
+
+  function inspectSecretRun() {
+    if (secretRunProc.running || sshAgentPluginDir === "") return
+    secretRunProc.command = Model.secretRunInspectCommand(root.sshAgentPluginDir)
+    secretRunProc.running = true
+  }
+
+  function onSecretRunInspected(raw) {
+    root.secretRunHelper = Model.parseSecretRunInspection(raw)
+  }
+
+  // Tells the helper what the panel wants, once per change.
+  function syncSecretSocket() {
+    if (!vaultHelperActive) return
+    var want = secretSocketWanted ? "1:" + secretInjectionApprovalWindowSec : "0"
+    if (want === secretSocketSent || (want === "0" && secretSocketSent === "")) return
+    secretSocketSent = want
+    vaultHelperProc.write(Model.secretSocketLine(secretSocketWanted, secretInjectionApprovalWindowSec))
+  }
+
+  // A new or departed helper process has no socket and no requests.
+  function resetSecretInjection() {
+    secretSocketSent = ""
+    secretSocket = { enabled: false, path: "", error: "" }
+    secretGrantsAnnounced = []
+    dismissSecretPrompts()
+  }
+
+  function onSecretEvent(message) {
+    if (message.type === "secretSocket") {
+      secretSocket = {
+        enabled: message.enabled === true,
+        path: typeof message.path === "string" ? message.path : "",
+        error: typeof message.error === "string" ? message.error : ""
+      }
+      if (message.enabled === true) return
+      dismissSecretPrompts()
+      // Closed by the helper itself. After a forget the panel may still
+      // want it open (the next unlock asks anyway); an error is not retried
+      // until the wish changes.
+      if (typeof message.reason === "string") {
+        secretSocketSent = "0"
+        if (message.reason === "forget") Qt.callLater(syncSecretSocket)
+      }
+    } else if (message.type === "secretRequest") {
+      if (!Model.isRequestId(message.id)) return
+      // Not over the lock screen: refused, as the SSH agent's are.
+      var fresh = screenLockReadingFresh()
+      if (!secretSocketWanted || !Model.sshAgentShouldPrompt(fresh ? { screenLocked: root.screenIsLocked } : null)) {
+        vaultHelperProc.write(Model.secretDecisionLine(message.id, "deny"))
+        return
+      }
+      if (secretPrompt === null) showSecretPrompt(message)
+      else secretPromptQueue = Model.secretEnqueue(secretPromptQueue, message)
+    } else if (message.type === "secretRequestClosed") {
+      if (secretPrompt !== null && secretPrompt.id === message.id) advanceSecretPrompt()
+      else secretPromptQueue = Model.secretRemove(secretPromptQueue, message.id)
+    } else if (message.type === "secretGrants") {
+      secretGrantTick = Date.now()
+      secretGrantsAnnounced = Model.secretGrantViews(message.grants, secretGrantTick)
+    }
+  }
+
+  function showSecretPrompt(message) {
+    var view = Model.secretPromptView(message)
+    secretPromptStartedMs = Date.now()
+    secretPromptRemainingSec = Math.ceil(view.deadlineMs / 1000)
+    secretPrompt = view
+  }
+
+  function advanceSecretPrompt() {
+    var next = secretPromptQueue.length > 0 ? secretPromptQueue[0] : null
+    secretPromptQueue = secretPromptQueue.slice(1)
+    if (next) showSecretPrompt(next)
+    else secretPrompt = null
+  }
+
+  function dismissSecretPrompts() {
+    secretPromptQueue = []
+    secretPrompt = null
+  }
+
+  // `decision`: "deny", "allowOnce" or "allowWindow" (only when offered).
+  function answerSecretRequest(decision) {
+    if (secretPrompt === null) return
+    if (decision === "allowWindow" && !secretPrompt.grantOffered) return
+    var line = Model.secretDecisionLine(secretPrompt.id, decision)
+    if (line !== "" && vaultHelperActive) vaultHelperProc.write(line)
+    advanceSecretPrompt()
+  }
+
+  function denySecretRequest() { answerSecretRequest("deny") }
+
+  function approveSecretRequest(forWindow) { answerSecretRequest(forWindow === true ? "allowWindow" : "allowOnce") }
+
+  // One grant by id, or every grant.
+  function revokeSecretGrant(grantId) {
+    if (vaultHelperActive) vaultHelperProc.write(Model.secretRevokeLine(grantId))
+  }
+
+  function revokeSecretGrants() { revokeSecretGrant(-1) }
 
   // -------------------------------------------------------------------------
   // The quick-unlock envelope
@@ -6219,6 +6379,8 @@ Item {
       case "sshAgentNotifyFallback": return sshAgentNotifyFallback
       case "sshAgentTerminalApproval": return sshAgentTerminalApproval
       case "sshAgentApprovalWindowSec": return sshAgentApprovalWindowSec
+      case "secretInjectionEnabled": return secretInjectionEnabled
+      case "secretInjectionApprovalWindowSec": return secretInjectionApprovalWindowSec
     }
     return entry.type === "bool" ? Model.boolSetting(entry.key, setting(entry.key, entry.defaultValue)) : Number(setting(entry.key, 0))
   }
@@ -9948,7 +10110,7 @@ Item {
     // the agent is serving (it needs a current reading for prompts), or
     // auto-type is armed (nothing may be typed onto the lock screen).
     running: (root.lockOnScreenLock && root.status === "unlocked") || root.sshAgentGateOpen
-      || (root.autoTypeEnabled && root.autoTypeItemId !== "")
+      || (root.autoTypeEnabled && root.autoTypeItemId !== "") || root.secretSocketWanted
     onTriggered: {
       if (!screenLockStateProc.running) screenLockStateProc.running = true
     }
@@ -9980,6 +10142,11 @@ Item {
   TextProcess {
     id: unlockKeyProc
     onCollected: function(text) { root.onUnlockKeyInspected(text) }
+  }
+
+  TextProcess {
+    id: secretRunProc
+    onCollected: function(text) { root.onSecretRunInspected(text) }
   }
 
   TextProcess {
@@ -10125,6 +10292,27 @@ Item {
     repeat: true
     running: root.sshCooldownStatus.active
     onTriggered: root.noteSshCooldown()
+  }
+
+  Timer {
+    id: secretPromptCountdown
+    interval: 1000
+    repeat: true
+    running: root.status === "unlocked" && root.secretPrompt !== null
+    onTriggered: {
+      var remaining = Math.ceil((root.secretPrompt.deadlineMs - (Date.now() - root.secretPromptStartedMs)) / 1000)
+      root.secretPromptRemainingSec = Math.max(0, remaining)
+      // The helper refuses it at the same moment and says so.
+      if (remaining <= 0) root.advanceSecretPrompt()
+    }
+  }
+
+  Timer {
+    id: secretGrantCountdown
+    interval: 1000
+    repeat: true
+    running: root.status === "unlocked" && root.secretGrantsAnnounced.length > 0
+    onTriggered: root.secretGrantTick = Date.now()
   }
 
   Timer {

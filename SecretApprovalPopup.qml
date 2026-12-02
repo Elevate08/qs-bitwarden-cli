@@ -1,0 +1,390 @@
+import QtQuick
+import Quickshell
+import Quickshell.Wayland
+import qs.Commons
+import qs.Ui
+
+// A centered card for a qs-bitwarden-run request (docs/secret-injection.md):
+// the program that asks, the command the values are for, and every item and
+// field -- never a value. The full-screen layer window supplies the scrim,
+// deny-on-outside-click and keyboard focus, as SshApprovalPopup.qml does.
+// Stateless: draws vault.secretPrompt and calls back into the vault.
+PanelWindow {
+  id: popup
+
+  required property var panel
+  // The vault this panel shows (Service.qml); `panel` is the view that draws it.
+  required property var vault
+  required property Item anchorItem
+
+  // Every monitor's bar has this popup; only the presenting view shows it (two
+  // would fight over exclusive keyboard focus).
+  readonly property bool presenting: vault.presenter === panel
+  // The SSH card and the unlock prompt go first, for the same reason.
+  readonly property bool open: presenting && vault.secretPrompt !== null
+    && !vault.sshApprovalPopupOpen && !vault.pinentryActive
+  readonly property var prompt: vault.secretPrompt
+  property bool focusPrimed: false
+  readonly property int cardWidth: Math.max(1, Math.min(Style.space(480), width - Style.gapsOut * 2))
+  readonly property int cardHeight: Math.max(1, Math.min(
+    content.implicitHeight + card.contentTopInset + card.contentBottomInset,
+    height - Style.gapsOut * 2))
+
+  // The card appears while the user may still be typing in another window.
+  // For armDelayMs after it appears, after its request changes and after the
+  // popup takes keyboard focus, every key but Escape is dropped and the
+  // approve tiles are disabled; then Deny takes focus (SshApprovalScreen.qml).
+  readonly property int armDelayMs: 800
+  property bool armed: false
+
+  function beginFocusPrime() {
+    if (open && backingWindowVisible) focusPrimeTimer.restart()
+  }
+
+  function rearm() {
+    popup.armed = false
+    if (!popup.open) {
+      armTimer.stop()
+      return
+    }
+    armTimer.restart()
+    keyGuard.forceActiveFocus()
+  }
+
+  // Never with an affirmative action focused.
+  function focusDefault() {
+    if (!popup.open) return
+    if (popup.armed) denyButton.forceActiveFocus()
+    else keyGuard.forceActiveFocus()
+  }
+
+  function refocus() {
+    if (!open) return
+    Qt.callLater(function() {
+      if (!popup.open) return
+      popup.rearm()
+      popup.focusDefault()
+    })
+  }
+
+  screen: anchorItem && anchorItem.QsWindow.window ? anchorItem.QsWindow.window.screen : null
+  visible: open
+  color: "transparent"
+  exclusionMode: ExclusionMode.Ignore
+
+  WlrLayershell.namespace: "qs-bitwarden-secret-approval"
+  WlrLayershell.layer: WlrLayer.Overlay
+  WlrLayershell.keyboardFocus: open
+    ? (focusPrimed ? WlrKeyboardFocus.OnDemand : WlrKeyboardFocus.Exclusive)
+    : WlrKeyboardFocus.None
+
+  anchors {
+    top: true
+    bottom: true
+    left: true
+    right: true
+  }
+
+  onBackingWindowVisibleChanged: beginFocusPrime()
+  onOpenChanged: {
+    if (open) {
+      focusPrimed = false
+      beginFocusPrime()
+      refocus()
+    } else {
+      focusPrimeTimer.stop()
+      armTimer.stop()
+      focusPrimed = false
+      armed = false
+    }
+  }
+
+  Connections {
+    target: popup.vault
+    function onSecretPromptChanged() { popup.refocus() }
+    function onStatusChanged() { popup.refocus() }
+  }
+
+  Timer {
+    id: focusPrimeTimer
+    interval: 75
+    repeat: false
+    onTriggered: {
+      popup.focusPrimed = true
+      popup.refocus()
+    }
+  }
+
+  Timer {
+    id: armTimer
+    interval: popup.armDelayMs
+    onTriggered: {
+      popup.armed = true
+      if (keyGuard.activeFocus) popup.focusDefault()
+    }
+  }
+
+  Rectangle {
+    anchors.fill: parent
+    color: Color.menu.scrim
+  }
+
+  MouseArea {
+    anchors.fill: parent
+    onClicked: popup.vault.denySecretRequest()
+  }
+
+  BorderSurface {
+    id: card
+    width: popup.cardWidth
+    height: popup.cardHeight
+    anchors.centerIn: parent
+    radius: Style.cornerRadius
+    color: Color.popups.background
+    borderSpec: Border.surfaceSpec("popups", "border", Color.popups.border,
+      Math.max(1, Style.space(2)))
+    padding: Style.spacing.panelPadding
+
+    // Clicks on the card itself are not a denial.
+    MouseArea { anchors.fill: parent; onClicked: {} }
+
+    Item {
+      id: keyScope
+      anchors.fill: parent
+      anchors.topMargin: card.contentTopInset
+      anchors.rightMargin: card.contentRightInset
+      anchors.bottomMargin: card.contentBottomInset
+      anchors.leftMargin: card.contentLeftInset
+      focus: popup.open
+
+      Keys.priority: Keys.BeforeItem
+      Keys.onPressed: function(event) {
+        if (event.key === Qt.Key_Escape) {
+          popup.vault.denySecretRequest()
+          event.accepted = true
+          return
+        }
+        if (!popup.armed) event.accepted = true
+      }
+
+      // Holds the keyboard until armed, and drops auto-repeat after: a key
+      // held down from before the card appeared is not an answer.
+      Item {
+        id: keyGuard
+        width: 0
+        height: 0
+        Keys.onPressed: function(event) {
+          if (event.key === Qt.Key_Escape) return
+          if (!popup.armed || event.isAutoRepeat) event.accepted = true
+        }
+      }
+
+      Flickable {
+        id: scroller
+        anchors.fill: parent
+        contentWidth: width
+        contentHeight: content.implicitHeight
+        clip: true
+        flickableDirection: Flickable.VerticalFlick
+        boundsBehavior: Flickable.StopAtBounds
+        interactive: contentHeight > height
+
+        Column {
+          id: content
+          width: scroller.width
+          spacing: Style.space(12)
+
+          Row {
+            width: parent.width
+            spacing: Style.space(8)
+
+            Text {
+              textFormat: Text.PlainText
+              anchors.verticalCenter: parent.verticalCenter
+              text: "󰆍"
+              color: Color.accent
+              font.family: popup.panel.fontFamily
+              font.pixelSize: Style.font.body
+            }
+
+            Text {
+              textFormat: Text.PlainText
+              anchors.verticalCenter: parent.verticalCenter
+              text: "Secret request"
+              color: popup.panel.fg
+              font.family: popup.panel.fontFamily
+              font.pixelSize: Style.font.body
+            }
+
+            Item {
+              width: Math.max(0, parent.width - Style.space(popup.vault.secretPendingCount > 1 ? 270 : 210))
+              height: 1
+            }
+
+            Text {
+              textFormat: Text.PlainText
+              visible: popup.vault.secretPendingCount > 1
+              anchors.verticalCenter: parent.verticalCenter
+              text: "1 of " + popup.vault.secretPendingCount
+              color: Color.accent
+              font.family: popup.panel.fontFamily
+              font.pixelSize: Style.font.caption
+              font.bold: true
+            }
+
+            Text {
+              textFormat: Text.PlainText
+              anchors.verticalCenter: parent.verticalCenter
+              text: popup.vault.secretPromptRemainingSec + "s left"
+              color: popup.vault.secretPromptRemainingSec <= 5 ? popup.panel.urgent : popup.panel.dim
+              font.family: popup.panel.fontFamily
+              font.pixelSize: Style.font.caption
+            }
+          }
+
+          SshSectionHeader {
+            panel: popup.panel
+            text: "REQUEST"
+          }
+
+          Text {
+            textFormat: Text.PlainText
+            width: parent.width
+            text: popup.prompt ? popup.prompt.modeLabel : ""
+            color: popup.panel.fg
+            font.family: popup.panel.fontFamily
+            font.pixelSize: Style.font.body
+            wrapMode: Text.WordWrap
+          }
+
+          // `run` only: the command the values go to, as the requester named
+          // it, resolved to its path.
+          SshCaption {
+            panel: popup.panel
+            visible: popup.prompt !== null && popup.prompt.command !== ""
+            text: popup.prompt ? "Command: " + popup.prompt.command : ""
+            wrapMode: Text.WrapAnywhere
+          }
+
+          SshSectionHeader {
+            panel: popup.panel
+            text: popup.prompt && popup.prompt.items.length === 1 ? "ITEM" : "ITEMS"
+          }
+
+          // Names and fields only; a missing item is said here and refused
+          // whatever the answer.
+          Repeater {
+            model: popup.prompt ? popup.prompt.items : []
+
+            delegate: Column {
+              required property var modelData
+              width: content.width
+              spacing: Style.space(2)
+
+              Text {
+                textFormat: Text.PlainText
+                width: parent.width
+                text: modelData.label
+                color: modelData.found ? popup.panel.fg : popup.panel.urgent
+                font.family: popup.panel.fontFamily
+                font.pixelSize: Style.font.body
+                wrapMode: Text.WrapAnywhere
+              }
+
+              SshCaption {
+                panel: popup.panel
+                visible: modelData.problem !== "" || modelData.reprompt
+                text: modelData.problem !== "" ? modelData.problem : "Master password re-prompt"
+                color: modelData.problem !== "" ? popup.panel.urgent : Color.accent
+              }
+            }
+          }
+
+          SshCaption {
+            panel: popup.panel
+            visible: popup.prompt !== null && popup.prompt.repromptNote !== ""
+            text: popup.prompt ? popup.prompt.repromptNote : ""
+            color: popup.panel.urgent
+          }
+
+          SshSectionHeader {
+            panel: popup.panel
+            text: "REQUESTED BY"
+          }
+
+          Text {
+            textFormat: Text.PlainText
+            width: parent.width
+            text: popup.prompt ? popup.prompt.processName : ""
+            color: popup.panel.fg
+            font.family: popup.panel.fontFamily
+            font.pixelSize: Style.font.body
+            wrapMode: Text.WordWrap
+          }
+
+          SshCaption {
+            panel: popup.panel
+            text: popup.prompt ? popup.prompt.processPath : ""
+            wrapMode: Text.WrapAnywhere
+          }
+
+          SshCaption {
+            panel: popup.panel
+            text: popup.prompt ? popup.prompt.provenanceNote : ""
+          }
+
+          // Deny first and focused; the approvals wait for the arming delay.
+          Row {
+            id: decisionRow
+            width: parent.width
+            spacing: Style.space(6)
+
+            readonly property bool grantOffered: popup.prompt !== null && popup.prompt.grantOffered === true
+            readonly property int count: grantOffered ? 3 : 2
+            readonly property real tileWidth: (width - spacing * (count - 1)) / count
+
+            ChoiceTile {
+              id: denyButton
+              panel: popup.panel
+              width: decisionRow.tileWidth
+              glyph: "󰅖"
+              label: "Deny"
+              tooltipText: "Refuse this request (Esc)"
+              focusable: true
+              Keys.forwardTo: [keyGuard]
+              onClicked: popup.vault.denySecretRequest()
+            }
+
+            ChoiceTile {
+              panel: popup.panel
+              width: decisionRow.tileWidth
+              glyph: "󰄬"
+              label: "Approve once"
+              tooltipText: "Give these values to this one request"
+              enabled: popup.armed
+              focusable: popup.armed
+              opacity: popup.armed ? 1 : 0.45
+              Keys.forwardTo: [keyGuard]
+              onClicked: popup.vault.approveSecretRequest(false)
+            }
+
+            ChoiceTile {
+              visible: decisionRow.grantOffered
+              panel: popup.panel
+              width: decisionRow.tileWidth
+              glyph: "󰔟"
+              label: popup.prompt ? popup.prompt.grantShortLabel : ""
+              tooltipText: (popup.prompt ? popup.prompt.grantLabel + ": give" : "Give")
+                + " these same values to this same program and command again, without asking, until the window ends"
+              enabled: popup.armed
+              focusable: popup.armed
+              opacity: popup.armed ? 1 : 0.45
+              Keys.forwardTo: [keyGuard]
+              onClicked: popup.vault.approveSecretRequest(true)
+            }
+          }
+        }
+      }
+    }
+  }
+}
