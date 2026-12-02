@@ -2,6 +2,7 @@
 agent/target/
 unlock-key/target/
 vault/target/
+secret-run/target/
 docs/screenshots/.preview-base.png
 docs/screenshots/.preview-base.png.anchor
 # demo/capture.sh's whole-desktop captures (QSBW_KEEP_RAW): never fixtures only.
