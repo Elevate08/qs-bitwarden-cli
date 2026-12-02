@@ -443,6 +443,9 @@ Item {
   property string largeTypeItemId: ""
   property string largeTypeFieldKey: ""
   property int largeTypeSeq: 0
+  // Whether the item asked for the master password when this was read (and
+  // so was asked): recheckLargeType().
+  property bool largeTypeReprompt: false
   property double largeTypeTotpStep: 0
   readonly property int largeTypeTimeoutSec: 60
 
@@ -472,6 +475,7 @@ Item {
     largeTypeSeq += 1
     largeTypeItemId = id
     largeTypeFieldKey = key
+    largeTypeReprompt = itemNeedsReprompt(Model.findItemById(items, id) || item) || repromptConfirmedFor(id)
     largeTypeTitle = String(item.name || "")
     largeTypeLabel = label
     largeTypeExpiresAt = Date.now() + 10000
@@ -486,14 +490,8 @@ Item {
     if (helperRow(id)) {
       var seq = largeTypeSeq
       var epoch = vaultEpoch
-      // A sync that turns the re-prompt on meanwhile voids an unasked read.
-      var asked = itemNeedsReprompt(Model.findItemById(items, id) || item)
       vaultQuery("field", { id: id, field: key }, function(ok, value) {
         if (seq !== root.largeTypeSeq || epoch !== root.vaultEpoch) return
-        if (!asked && root.itemNeedsReprompt(Model.findItemById(root.items, id))) {
-          root.closeLargeType()
-          return
-        }
         root.showLargeType(ok ? String(value) : "")
       })
       return
@@ -507,7 +505,17 @@ Item {
     showLargeType(local || "")
   }
 
+  // Against the list just accepted: an item gone, or one that asks for the
+  // master password now and did not when this was read, takes it down.
+  function recheckLargeType() {
+    if (largeTypeItemId === "") return
+    var row = Model.findItemById(items, largeTypeItemId)
+    if (!row || (!largeTypeReprompt && itemNeedsReprompt(row))) closeLargeType()
+  }
+
   function showLargeType(value) {
+    recheckLargeType()
+    if (largeTypeItemId === "") return
     if (largeTypeBlocked) {
       closeLargeType()
       return
@@ -552,6 +560,7 @@ Item {
     largeTypeLabel = ""
     largeTypeItemId = ""
     largeTypeFieldKey = ""
+    largeTypeReprompt = false
     largeTypeExpiresAt = 0
     largeTypeSecondsLeft = 0
   }
@@ -7637,6 +7646,7 @@ Item {
     reconcileOpenDetail()
     recheckArmedAutoType()
     recheckTotpFollowup()
+    recheckLargeType()
     if (syncReloadPending) {
       syncReloadPending = false
       isSyncing = false

@@ -38,7 +38,7 @@ check("none for a note, or a login without a password",
 // --- the vault, run against a stand-in -------------------------------------------
 
 const names = ["openLargeType", "showPrimaryLargeType", "loadLargeType", "showLargeType", "onLargeTypeTick",
-  "copyLargeType", "closeLargeType", "itemNeedsReprompt", "repromptSatisfied", "withReprompt", "submitReprompt",
+  "copyLargeType", "closeLargeType", "recheckLargeType", "repromptConfirmedFor", "itemNeedsReprompt", "repromptSatisfied", "withReprompt", "submitReprompt",
   "helperRow", "applyTotpCode", "totpWanted", "isFieldRevealed"]
 const listed = Model.parseItems([
   { id: "g1", type: 1, name: "Bank", reprompt: 1, login: { username: "me" }, qsbwHeld: { password: true, totp: true } },
@@ -54,7 +54,7 @@ function makeVault() {
     repromptPending: false, repromptBusy: false, repromptItemId: "", repromptItemName: "", repromptError: "", repromptEpoch: -1, repromptVerifiedId: "", repromptActionId: "", repromptCallback: null,
     largeTypeActive: false, largeTypeTitle: "", largeTypeLabel: "", largeTypeText: "", largeTypeExpiresAt: 0,
     largeTypeSecondsLeft: 0, largeTypeItemId: "", largeTypeFieldKey: "", largeTypeSeq: 0, largeTypeTotpStep: 0,
-    largeTypeTimeoutSec: 60, largeTypeBlocked: false,
+    largeTypeTimeoutSec: 60, largeTypeReprompt: false, largeTypeBlocked: false,
     queries: [], answers: [], totps: [], copied: [],
     vaultQuery(kind, args, cb) { v.queries.push({ kind, args }); v.answers.push(cb) },
     fetchTotp(id) { v.totps.push(id) }, resetAutoLockTimer() {},
@@ -114,6 +114,19 @@ const EMPTY = JSON.stringify(["", "", "", ""])
   check("an answer from another vault generation is dropped", v.largeTypeText === "", held(v))
 }
 
+for (const key of ["password", "totp"]) {
+  const v = makeVault()
+  v.openLargeType(row("n1"), key, key)
+  if (key === "totp") v.applyTotpCode("n1", "123456")
+  else v.answers[0](true, "secret")
+  v.recheckLargeType()
+  check(`${key}: an unchanged list leaves it up`, v.largeTypeActive, held(v))
+  v.items = listed.map(i => Object.assign({}, i, { reprompt: 1 }))
+  v.recheckLargeType()
+  check(`${key}: a sync that turns the re-prompt on takes it down`, !v.largeTypeActive && held(v) === EMPTY, held(v))
+}
+check("an accepted list is rechecked", /recheckTotpFollowup\(\)\s*recheckLargeType\(\)/.test(src), "")
+
 // --- what drops it ------------------------------------------------------------------
 
 for (const name of ["dropVaultSecrets", "beginPinentry", "open", "onScreenLockState"]) {
@@ -124,6 +137,8 @@ for (const name of ["onCurrentScreenChanged", "onStatusChanged"]) {
 }
 check("an SSH approval or unlock request closes it",
   /largeTypeBlocked: sshPrompt !== null \|\| sshUnlockRequest !== null\s*onLargeTypeBlockedChanged: if \(largeTypeBlocked\) closeLargeType\(\)/.test(src), "")
+check("logout locks, and so drops it, before bw logout runs",
+  /lockVault\(\)[\s\S]*logoutProc\.running = true/.test(body("logoutAccount")), body("logoutAccount"))
 check("lock, logout and account switch all reach dropVaultSecrets()",
   /dropVaultState\(\)/.test(body("lockVault")) && /dropVaultState\(\)/.test(body("leaveActiveAccount"))
     && /dropVaultSecrets\(\)/.test(body("dropVaultState")), "")
