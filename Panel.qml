@@ -850,6 +850,15 @@ Panel {
     anchorItem: button
   }
 
+  // The quickAccess IPC's centered launcher, on this bar's monitor when it
+  // presents. The vault keeps it and this panel from showing at once.
+  QuickAccessOverlay {
+    id: quickAccessOverlay
+    panel: root
+    vault: root.vault
+    anchorItem: button
+  }
+
   // Alt+V cycles the vault scope, Ctrl+Alt+F the folder; Shift reverses. Alt+F
   // stays the Folders drawer (the Alt mirror of `f`), hence Ctrl for folders.
   // Keyed on event.key: Ctrl turns event.text into a control character.
@@ -3390,6 +3399,52 @@ Panel {
               tooltipText: "Clear search"
               fontFamily: root.fontFamily
               onClicked: root.vault.clearSearch()
+            }
+          }
+
+          // The search's filter tokens (type:, folder:, org:, has:, is:fav),
+          // each a chip whose click takes its token out of the text.
+          Flow {
+            id: searchTokenChips
+            visible: root.vault.searchParsed.tokens.length > 0
+            width: parent.width
+            spacing: Style.space(6)
+
+            Repeater {
+              model: root.vault.searchParsed.tokens
+
+              delegate: BorderSurface {
+                required property var modelData
+                required property int index
+                implicitWidth: searchChipText.implicitWidth + Style.space(16)
+                implicitHeight: Style.space(22)
+                radius: height / 2
+                color: searchChipMouse.containsMouse ? Style.hoverFillFor(root.fg, Color.accent) : Style.selectedFillFor(root.fg, Color.accent)
+                borderSpec: Border.controlSpec("normal", Color.accent, Color.accent)
+
+                PanelText {
+                  id: searchChipText
+                  anchors.centerIn: parent
+                  text: modelData.label + "  \u00D7"
+                  color: Color.accent
+                  font.pixelSize: Style.font.caption
+                  font.bold: true
+                }
+
+                MouseArea {
+                  id: searchChipMouse
+                  anchors.fill: parent
+                  hoverEnabled: true
+                  cursorShape: Qt.PointingHandCursor
+                  // Taking the token out rebuilds this chip away mid-handler,
+                  // so the field is held before it goes.
+                  onClicked: {
+                    var field = searchField
+                    root.vault.removeSearchToken(index)
+                    field.forceActiveFocus()
+                  }
+                }
+              }
             }
           }
 

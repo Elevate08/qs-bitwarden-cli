@@ -289,6 +289,9 @@ Item {
   property bool formCollectionsLoading: false
   property bool creatingFolder: false
   property string searchQuery: ""
+  // The search box's text split into free text and filter tokens
+  // (Model.parseSearchQuery()); the panel draws the tokens as chips.
+  readonly property var searchParsed: Model.parseSearchQuery(searchQuery, folders, organizations)
   property string selectedCategory: "all"
   property int selectedIndex: 0
 
@@ -403,6 +406,7 @@ Item {
   }
 
   function copyDetailFieldNow(item, key, label) {
+    noteRecentItem(item)
     var id = String(item.id)
     if (helperRow(id)) {
       var epoch = vaultEpoch
@@ -3499,7 +3503,9 @@ Item {
     if (status === "unlocked") probeBwCompileCache()
     promoteUnlockToApproval()
     maybeStartupLoad()
+    syncQuickAccess()
   }
+  onPinentryActiveChanged: syncQuickAccess()
   onSshPendingCountChanged: if (sshPendingCount === 0) maybeStartupLoad()
 
   // Unlocked but keys still loading: ask for approval now. The companion
@@ -3671,6 +3677,8 @@ Item {
   // -------------------------------------------------------------------------
 
   function open(view) {
+    // One surface holds the keyboard: the panel replaces Quick Access.
+    closeQuickAccess()
     // The user asking for the panel while pinentry is up: the panel wins.
     cancelPinentry()
     pinentryReturning = false
@@ -3719,6 +3727,240 @@ Item {
   function toggle(view) {
     if (opened) close()
     else open(view)
+  }
+
+  // -------------------------------------------------------------------------
+  // Quick Access (the centered launcher, QuickAccessOverlay.qml)
+  // -------------------------------------------------------------------------
+  //
+  // A search box over the whole vault, drawn by the presenting view on the
+  // focused monitor. It shares the panel's search, list and detail state, so
+  // the two never show at once: opening either closes the other. It opens
+  // only on an unlocked vault; asked for while locked or signed out, the
+  // panel's own unlock runs and Quick Access opens once the vault is
+  // unlocked. The detail beside the list is the panel's (openDetail()), with
+  // every secret behind its reveal or copy as there.
+  property bool quickAccessOpen: false
+  // Asked for while locked: open once the panel's unlock succeeds.
+  property bool quickAccessUnlockPending: false
+  // Item ids acted on this unlocked session (copied, opened, armed), newest
+  // first. Memory only, and dropped with the vault (dropVaultState()).
+  property var recentIds: []
+
+  function noteRecentItem(item) {
+    if (!item || !item.id || status !== "unlocked") return
+    recentIds = Model.rememberRecentId(recentIds, String(item.id), Model.recentItemLimit())
+  }
+
+  // The IPC's quickAccess: "opened", "closed", or "unlocking" when the panel
+  // was opened on its unlock (or sign-in) first.
+  function toggleQuickAccess() {
+    if (quickAccessOpen) {
+      closeQuickAccess()
+      return "closed"
+    }
+    if (status !== "unlocked") {
+      quickAccessUnlockPending = true
+      if (!opened) open()
+      return "unlocking"
+    }
+    openQuickAccess()
+    return "opened"
+  }
+
+  function openQuickAccess() {
+    if (status !== "unlocked" || quickAccessOpen) return
+    // A panel that pinentry hid is not shown back over Quick Access.
+    pinentryWasOpen = false
+    pinentryView = null
+    if (opened) close()
+    openFilterGroup = ""
+    errorMessage = ""
+    flashMessage = ""
+    revealedFields = ({})
+    showDeleteConfirm = false
+    suggestionsDismissed = false
+    searchQuery = ""
+    selectedIndex = 0
+    quickAccessOpen = true
+    resetAutoLockTimer()
+    detectActiveWindowContext()
+    ensureItemsFresh()
+    rebuildFilter()
+    quickAccessPreviewTimer.restart()
+  }
+
+  function closeQuickAccess() {
+    if (!quickAccessOpen) return
+    quickAccessOpen = false
+    if (repromptPending) cancelReprompt()
+    // The preview was the panel's detail; nothing of it is kept.
+    revealedFields = ({})
+    clearRepromptGrant()
+    detailItem = null
+    detailPassword = ""
+    liveTotp = ""
+    clearSearch()
+    rebuildFilter()
+  }
+
+  // However it closes (here, or dropVaultState() on a lock), the preview
+  // stops and its detail screen is left.
+  onQuickAccessOpenChanged: {
+    if (quickAccessOpen) return
+    quickAccessPreviewTimer.stop()
+    if (currentScreen === "detail" || currentScreen === "history") currentScreen = "main"
+  }
+
+  // A vault that is no longer unlocked closes it; one unlocked for it (and
+  // no longer behind pinentry) opens it.
+  function syncQuickAccess() {
+    if (status !== "unlocked") {
+      closeQuickAccess()
+      return
+    }
+    if (quickAccessUnlockPending && !pinentryActive) Qt.callLater(resumeQuickAccessAfterUnlock)
+  }
+
+  function resumeQuickAccessAfterUnlock() {
+    if (!quickAccessUnlockPending || status !== "unlocked" || pinentryActive) return
+    quickAccessUnlockPending = false
+    openQuickAccess()
+  }
+
+  // The detail beside the list follows the cursor once it settles. Not while
+  // a re-prompt waits: a screen change would cancel it.
+  function previewQuickAccessSelection() {
+    if (!quickAccessOpen || status !== "unlocked" || repromptPending) return
+    var item = getSelectedItem()
+    if (item && detailItem && String(detailItem.id) === String(item.id)) return
+    if (!item || (item.typeCode === 5 && !item.rawObject)) {
+      // Nothing to load: the row itself is all the preview shows.
+      revealedFields = ({})
+      clearRepromptGrant()
+      detailItem = null
+      detailPassword = ""
+      liveTotp = ""
+      return
+    }
+    openDetail(item, true)
+  }
+
+  function quickAccessMove(delta) {
+    if (filteredItems.length === 0) return
+    selectedIndex = Math.max(0, Math.min(filteredItems.length - 1, selectedIndex + delta))
+  }
+
+  // The selected row, whatever the preview has loaded so far.
+  function quickAccessItem() {
+    return quickAccessOpen ? getSelectedItem() : null
+  }
+
+  // Enter: a login's password, then its TOTP follow-up, as Enter in the
+  // panel does, and Quick Access closes once copied (after any re-prompt).
+  // Anything without a password opens in the panel.
+  function quickAccessEnter() {
+    quickAccessPreviewTimer.stop()
+    var item = quickAccessItem()
+    if (!item) return
+    var copyable = Model.isLoginItem(item)
+      && (item.hasPassword !== undefined ? item.hasPassword : Boolean(item.password))
+    if (!copyable) {
+      quickAccessOpenInPanel(item)
+      return
+    }
+    if (totpFollowupActive && totpFollowupItem && totpFollowupItem.id === item.id) {
+      noteRecentItem(item)
+      copyTotpCodeNow(item)
+      totpFollowupActive = false
+      closeQuickAccess()
+      return
+    }
+    withReprompt(item, function() {
+      root.copyPasswordNow(item)
+      root.armTotpFollowup(item)
+      root.closeQuickAccess()
+    })
+  }
+
+  // Ctrl+C with auto-type on: copy and arm, as in the panel. The arm closes
+  // Quick Access (onAutoTypeItemIdChanged), since auto-type refuses while it
+  // has the keyboard.
+  function quickAccessArm() {
+    quickAccessPreviewTimer.stop()
+    var item = quickAccessItem()
+    return Boolean(item) && copyPasswordAndArm(item)
+  }
+
+  onAutoTypeItemIdChanged: if (autoTypeItemId !== "" && quickAccessOpen) closeQuickAccess()
+
+  // Alt+letter: p copies the password, u the username, m the TOTP code, w
+  // opens the website. Closes after, as closeOnCopy says, unless a re-prompt
+  // is now asking.
+  function quickAccessShortcut(lower) {
+    var item = quickAccessItem()
+    if (!item) return false
+    switch (lower) {
+      case "p": case "y": copyPassword(item); break
+      case "u": case "c": copyUsername(item); break
+      case "m": if (!item.hasTotp) return true; copyTotpCode(item); break
+      case "w": openItemUrl(item); break
+      case "e": quickAccessOpenInPanel(item); return true
+      default: return false
+    }
+    if (closeOnCopy && !repromptPending) closeQuickAccess()
+    return true
+  }
+
+  // Ctrl+K in Quick Access: the list's actions for the selected row
+  // (Model.itemActions()), run on its id.
+  function quickAccessActions() {
+    var item = quickAccessItem()
+    return item ? Model.itemActions(item, { screen: "main", revealed: false }) : []
+  }
+
+  function runQuickAccessAction(actionId, itemId) {
+    var item = Model.findItemById(filteredItems, String(itemId)) || Model.findItemById(items, String(itemId))
+    if (!item || !quickAccessOpen) return
+    switch (actionId) {
+      case "copyPassword": quickAccessEnter(); return
+      case "copyUsername": copyUsername(item); break
+      case "copyTotp": if (item.hasTotp) copyTotpCode(item); break
+      case "openWebsite": openItemUrl(item); break
+      case "openDetail": quickAccessOpenInPanel(item); return
+      default: return
+    }
+    if (closeOnCopy && !repromptPending) closeQuickAccess()
+  }
+
+  // The full panel on this item, for what Quick Access does not show.
+  function quickAccessOpenInPanel(item) {
+    if (!item) return
+    var id = String(item.id)
+    closeQuickAccess()
+    open()
+    Qt.callLater(function() {
+      if (!root.opened || root.status !== "unlocked") return
+      var row = Model.findItemById(root.items, id)
+      if (row) root.openDetail(row)
+    })
+  }
+
+  // However the panel came up (open(), a bar click, a popout switch), Quick
+  // Access gives way: one surface holds the keyboard.
+  Connections {
+    target: root
+    function onOpenedChanged() { if (root.opened) root.closeQuickAccess() }
+  }
+
+  onSelectedIndexChanged: if (quickAccessOpen) quickAccessPreviewTimer.restart()
+  onFilteredItemsChanged: if (quickAccessOpen) quickAccessPreviewTimer.restart()
+
+  Timer {
+    id: quickAccessPreviewTimer
+    interval: 120
+    repeat: false
+    onTriggered: root.previewQuickAccessSelection()
   }
 
   function detectActiveWindowContext() {
@@ -3777,6 +4019,7 @@ Item {
   // site's domain or the app, never the title's words (only "Suggest here"
   // records those; see Model.associationEntryCounts()).
   function learnFromPick(item) {
+    noteRecentItem(item)
     if (!suggestOnOpen || !item || !item.id || !detectedContext || !Model.isLoginItem(item)) return
     if (Model.isAssociated(associations, detectedContext, item.id)) return
     saveAssociations(Model.recordAssociation(associations, detectedContext, item.id, new Date().toISOString()))
@@ -3889,6 +4132,8 @@ Item {
       // A closed panel must not keep a field focused, or the next open would
       // count as "already typing here" and skip the field the screen opens on.
       presenter.focusField("keyCatcher")
+      // Closed without unlocking: Quick Access is no longer wanted after it.
+      quickAccessUnlockPending = false
     }
   }
 
@@ -7169,6 +7414,10 @@ Item {
     searchAskedQuery = ""
     selectedCategory = "all"
     selectedIndex = 0
+    // Quick Access shows this vault, and the recents name its items; neither
+    // outlives it (never written anywhere).
+    quickAccessOpen = false
+    recentIds = []
     detailItem = null
     revealedFields = ({})
     attachmentSaved = ({})
@@ -9074,6 +9323,15 @@ Item {
     scheduleFilterRebuild()
   }
 
+  // A chip's close button: its token goes from the text, by its place.
+  function removeSearchToken(index) {
+    var next = Model.removeSearchToken(searchQuery, index, folders, organizations)
+    if (next === searchQuery) return
+    searchQuery = next
+    selectedIndex = 0
+    scheduleFilterRebuild()
+  }
+
   // While the helper is up it answers the text search: it has the notes the
   // list here no longer carries, and it is faster on a large vault. The list
   // keeps its previous result until the answer for the current text arrives.
@@ -9118,7 +9376,15 @@ Item {
   }
 
   function rebuildFilter() {
-    var query = searchQuery.trim()
+    // Tokens (type:, folder:, ...) filter the list here; only the free text
+    // is searched, by the helper when it is up.
+    var parsed = Model.parseSearchQuery(searchQuery, folders, organizations)
+    var query = parsed.textQuery
+    // Quick Access searches the whole vault, whatever the panel's drawers
+    // were left filtering.
+    var category = quickAccessOpen ? "all" : selectedCategory
+    var org = quickAccessOpen ? "all" : selectedOrg
+    var folder = quickAccessOpen ? "all" : selectedFolder
     var baseList
     if (query !== "" && vaultHelperActive) {
       if (searchAnsweredIds === null || searchAnsweredQuery !== query) {
@@ -9126,12 +9392,15 @@ Item {
         return
       }
       var found = searchAnsweredIds
-      baseList = Model.filterItems(items, "", selectedCategory, selectedOrg, selectedFolder)
+      baseList = Model.filterItems(items, "", category, org, folder)
         .filter(function(it) { return found[it.id] === true })
     } else {
-      baseList = Model.filterItems(items, searchQuery, selectedCategory, selectedOrg, selectedFolder)
+      baseList = Model.filterItems(items, query, category, org, folder)
     }
-    if (searchQuery.trim() === "" && selectedCategory === "all" && selectedOrg === "all" && selectedFolder === "all" && !suggestionsDismissed && suggestedItems.length > 0) {
+    baseList = Model.applySearchFilters(baseList, parsed.filters)
+    if (quickAccessOpen && searchQuery.trim() === "") {
+      filteredItems = Model.quickAccessOrder(baseList, suggestionsDismissed ? [] : suggestedItems, recentIds)
+    } else if (searchQuery.trim() === "" && selectedCategory === "all" && selectedOrg === "all" && selectedFolder === "all" && !suggestionsDismissed && suggestedItems.length > 0) {
       var suggestedIds = {}
       var topMatches = []
       for (var s = 0; s < suggestedItems.length; s++) {
@@ -9218,7 +9487,7 @@ Item {
       case "y": case "p": if (item) copyPassword(item); return true
       case "u": case "c": if (item) copyUsername(item); return true
       case "m": if (item && item.hasTotp) copyTotpCode(item); return true
-      case "w": if (item && item.uris && item.uris.length > 0) openUrl(item.uris[0]); return true
+      case "w": openItemUrl(item); return true
       case "e": if (item) openDetail(item); return true
       case "n": startAddNewItem(); return true
       case "l": lockVault(); return true
@@ -9497,7 +9766,8 @@ Item {
     if (autoTypeBusy) return "busy"
     // Something of ours has the keyboard, and would get the text: the
     // panel (its search box, say), the SSH approval card, pinentry.
-    if (opened || sshPrompt !== null || pinentryActive) {
+    // Quick Access too: its search box would get the text.
+    if (opened || sshPrompt !== null || pinentryActive || root.quickAccessOpen) {
       if (opened) errorMessage = "Close the panel first: auto-type types into the window it returns to"
       return "panel-open"
     }
@@ -9723,12 +9993,14 @@ Item {
   function copyUsername(item) {
     closeFilterGroup()
     if (!item || !item.username) return
+    noteRecentItem(item)
     copyToClipboard(item.username, "Username")
   }
 
   function copyTotpCode(item) {
     closeFilterGroup()
     if (!item || !Model.isLoginItem(item)) return
+    noteRecentItem(item)
     // The follow-up to Enter's copy already passed any re-prompt.
     if (totpFollowupActive && totpFollowupItem && totpFollowupItem.id === item.id) {
       copyTotpCodeNow(item)
@@ -9757,6 +10029,13 @@ Item {
       return
     }
     fetchTotp(item.id, true)
+  }
+
+  // An item's first website, which makes it a recent item.
+  function openItemUrl(item) {
+    if (!item || !item.uris || item.uris.length === 0) return
+    noteRecentItem(item)
+    openUrl(item.uris[0])
   }
 
   function openUrl(url) {
@@ -10171,7 +10450,7 @@ Item {
   Timer {
     id: totpCountdownTimer
     interval: 1000
-    running: root.opened && (root.currentScreen === "detail" || root.totpFollowupActive)
+    running: (root.opened || root.quickAccessOpen) && (root.currentScreen === "detail" || root.totpFollowupActive)
     repeat: true
     onTriggered: {
       var sec = 30 - (Math.floor(Date.now() / 1000) % 30)
@@ -11048,6 +11327,10 @@ Item {
     function open(): void { root.open() }
     function close(): void { root.close() }
     function toggle(): void { root.toggle() }
+    // The centered Quick Access launcher: opened, closed, or (vault locked or
+    // signed out) the panel's unlock, which hands over to it once unlocked.
+    function quickAccess(): string { return root.toggleQuickAccess() }
+    function closeQuickAccess(): string { root.closeQuickAccess(); return "closed" }
     function lock(): string { root.lockVault(); return "locked" }
     function settings(): string { root.open(); root.openSettings(); return "settings" }
     function setup(): string {

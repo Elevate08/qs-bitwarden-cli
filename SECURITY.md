@@ -62,6 +62,10 @@ you to it.
   - the panel: `open`, `close`, `toggle`; `settings` opens it on the settings
     screen and `setup` on the setup screen, running the dependency check
     again. Neither changes a setting;
+  - Quick Access: `quickAccess` opens or closes the centered launcher (on a
+    locked vault it opens the panel's unlock first) and `closeQuickAccess`
+    closes it. The launcher shows what the panel's list does; its secrets
+    are revealed or copied only by a key or click in it;
   - the vault: `lock`, `sync`, and `status` (locked, unlocked and so on);
   - accounts: `accounts` reads which exist (their emails and servers, and
     which is active) and `switchAccount <email>` makes another one active,
