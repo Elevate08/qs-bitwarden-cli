@@ -204,7 +204,9 @@ TestCase {
     { file: "FidoSetupScreen.qml", budget: panelBudget },
     { file: "SshApprovalScreen.qml", budget: popupBudget },
     { file: "SshUnlockScreen.qml", budget: popupBudget },
-    { file: "UnlockForm.qml", budget: panelBudget }
+    { file: "UnlockForm.qml", budget: panelBudget },
+    { file: "LiveStatusStrip.qml", budget: panelBudget },
+    { file: "SshConfigSnippets.qml", budget: panelBudget }
   ]
 
   // The budgets assume a monospace font; say so if `monospace` resolves to a
