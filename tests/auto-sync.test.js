@@ -37,7 +37,7 @@ function fixture() {
     "editItemProc", "deleteItemProc", "createFolderProc", "syncProc"])
     c[proc] = { running: false, command: [] }
   for (const name of ["cancelEnvelopeUnlockJobs", "cancelPinentry", "resetPinentryChoice",
-    "cancelFingerprintUnlock", "cancelFidoUnlock", "cancelAttachmentDownloads",
+    "cancelFingerprintUnlock", "cancelFaceUnlock", "cancelFidoUnlock", "cancelAttachmentDownloads",
     "forgetVault", "resetItemForm", "dropVaultSecrets"]) c[name] = () => {}
   c.Date = { now: () => c.now }
   vm.createContext(c)

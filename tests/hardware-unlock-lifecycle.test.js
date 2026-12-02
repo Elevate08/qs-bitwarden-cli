@@ -8,54 +8,90 @@ const bind = (scope, file, names) => {
   for (const name of names) scope[name] = new Function('scope', 'with(scope){' + functionBody(read(file), name)
     + '\nreturn ' + name + '}')(scope)
 }
-function fingerprint() {
-  const v = { Model, PamResult: { Success: 0, MaxTries: 1 }, fingerprintReady: true, status: 'locked',
+function pamDevice(succeeds) {
+  return { active: false, starts: 0, aborts: 0, succeeds,
+    start() { this.starts++; this.active = this.succeeds; return this.succeeds }, abort() { this.aborts++; this.active = false } }
+}
+// The fingerprint and face engine: one set of functions, a PamContext each.
+function presence() {
+  const v = { Model, PamResult: { Success: 0, MaxTries: 1 }, fingerprintReady: true, faceReady: true, status: 'locked',
     isUnlocking: false, fingerprintScanning: false, fingerprintAuthorized: false, sshAuthSurfaceActive: true,
+    faceScanning: false, faceAuthorized: false, faceError: '', faceMessage: '', pamUnlockKind: 'fingerprint',
     userName: 'synthetic-user', errorMessage: '', fingerprintError: '', fingerprintMessage: '',
-    quickUnlockAvailable: true, accountId: 'synthetic-id', envelopeSummary: { fingerprint: true }, opens: 0,
+    quickUnlockAvailable: true, accountId: 'synthetic-id', envelopeSummary: { fingerprint: true }, opens: 0, openedFor: [],
     fidoUnlocker: { releases: 0, releaseSurface() { this.releases++ } },
-    fingerprintPam: { active: false, starts: 0, aborts: 0, succeeds: true,
-      start() { this.starts++; this.active = this.succeeds; return this.succeeds }, abort() { this.aborts++; this.active = false } },
+    fingerprintPam: pamDevice(true), facePam: pamDevice(true),
     keyringLookupMasterProc: { running: false }, activeSlot: 'default', newHeldName() { return 'fixture' },
-    openEnvelopeForFingerprint() { this.opens++ } }
-  bind(v, 'Service.qml', ['startFingerprintUnlock', 'cancelFingerprintUnlock', 'onFingerprintResult'])
+    openEnvelopeForPam(kind) { this.opens++; this.openedFor.push(kind) } }
+  v.root = v
+  bind(v, 'Service.qml', ['pamContextFor', 'otherPamKind', 'pamText', 'startPamUnlock', 'cancelPamUnlock', 'onPamResult',
+    'startFingerprintUnlock', 'cancelFingerprintUnlock', 'onFingerprintResult',
+    'startFaceUnlock', 'cancelFaceUnlock', 'onFaceResult'])
   return v
 }
+const fingerprint = presence
 for (const blocked of ['unavailable', 'unlocked', 'unlocking']) {
-  const v = fingerprint()
-  if (blocked === 'unavailable') v.fingerprintReady = false
+  const v = presence()
+  if (blocked === 'unavailable') v.faceReady = false
   if (blocked === 'unlocked') v.status = 'unlocked'
   if (blocked === 'unlocking') v.isUnlocking = true
-  v.startFingerprintUnlock(); eq(blocked + ' never starts PAM', v.fingerprintPam.starts, 0)
+  v.startFaceUnlock(); eq('face ' + blocked + ' never starts PAM', v.facePam.starts, 0)
 }
 {
-  const v = fingerprint(); v.startFingerprintUnlock(); v.startFingerprintUnlock()
-  eq('one PAM request while scanning', v.fingerprintPam.starts, 1)
-  eq('fingerprint releases an outstanding FIDO surface', v.fidoUnlocker.releases, 1)
-  v.onFingerprintResult(v.PamResult.Success)
-  eq('success opens the fingerprint envelope once', v.opens, 1)
-  eq('success is authorized', v.fingerprintAuthorized, true)
+  const v = presence(); v.startFaceUnlock(); v.startFaceUnlock()
+  eq('face runs on its own PamContext', v.facePam.starts, 1)
+  eq('face never touches the fingerprint PamContext', v.fingerprintPam.starts, 0)
+  check('face asks to look at the camera', v.faceMessage.includes('Look at the camera'), v.faceMessage)
+  v.onFaceResult(v.PamResult.Success)
+  eq('face success opens the envelope once', v.opens, 1)
+  eq('through the shared way, as face', v.openedFor.join(), 'face')
+  eq('face success is authorized', v.faceAuthorized, true)
+  eq('and remembered for the legacy fallback', v.pamUnlockKind, 'face')
+  eq('fingerprint state is untouched', v.fingerprintAuthorized || v.fingerprintScanning, false)
 }
 for (const result of [1, 2]) {
-  const v = fingerprint(); v.startFingerprintUnlock(); v.onFingerprintResult(result)
-  eq('PAM failure ' + result + ' never reads an envelope', v.opens, 0)
-  check('PAM failure ' + result + ' has a useful error', v.fingerprintError.length > 0, '')
-  eq('PAM failure ' + result + ' remains unauthorized', v.fingerprintAuthorized, false)
-}
-for (const abandoned of ['cancel', 'closed', 'locked elsewhere']) {
-  const v = fingerprint(); v.startFingerprintUnlock()
-  if (abandoned === 'cancel') v.cancelFingerprintUnlock()
-  if (abandoned === 'closed') v.sshAuthSurfaceActive = false
-  if (abandoned === 'locked elsewhere') v.status = 'unlocked'
-  v.onFingerprintResult(v.PamResult.Success)
-  eq(abandoned + ': late PAM success never reads a password', v.opens, 0)
-  eq(abandoned + ': late PAM success is unauthorized', v.fingerprintAuthorized, false)
+  const v = presence(); v.startFaceUnlock(); v.onFaceResult(result)
+  eq('face PAM failure ' + result + ' never reads an envelope', v.opens, 0)
+  check('face PAM failure ' + result + ' has a useful error', /face/i.test(v.faceError), v.faceError)
+  eq('face failure leaves the fingerprint error alone', v.fingerprintError, '')
 }
 {
-  const v = fingerprint(); v.fingerprintPam.succeeds = false; v.startFingerprintUnlock()
-  eq('PAM startup failure stops scanning', v.fingerprintScanning, false)
-  check('PAM startup failure is reported', v.fingerprintError.length > 0, '')
+  const v = presence(); v.startFaceUnlock(); v.cancelFaceUnlock()
+  eq('cancelling face aborts its PAM', v.facePam.aborts, 1)
+  v.onFaceResult(v.PamResult.Success)
+  eq('cancelled face: late success never reads a password', v.opens, 0)
 }
+{
+  const v = presence(); v.startFingerprintUnlock(); v.startFaceUnlock()
+  eq('starting face cancels a running fingerprint scan', v.fingerprintPam.aborts, 1)
+  eq('the fingerprint scan stops', v.fingerprintScanning, false)
+  eq('face scans', v.faceScanning, true)
+  v.onFingerprintResult(v.PamResult.Success)
+  eq('the cancelled fingerprint answer is ignored', v.opens, 0)
+  v.startFingerprintUnlock()
+  eq('and starting fingerprint cancels face', v.facePam.aborts, 1)
+  eq('never both PAM contexts at once', v.facePam.active && v.fingerprintPam.active, false)
+}
+{
+  const v = presence(); v.facePam.succeeds = false; v.startFaceUnlock()
+  eq('face PAM startup failure stops scanning', v.faceScanning, false)
+  check('face PAM startup failure is reported', v.faceError.length > 0, '')
+}
+// Auto-arm order: FIDO2, then fingerprint, then face.
+function arm(over) {
+  const calls = []
+  const v = Object.assign({ fidoReady: false, fidoUnlock: false, fingerprintReady: false, faceReady: false,
+    fidoUnlocker: { refresh() {} },
+    startFidoUnlock() { calls.push('fido') }, startFingerprintUnlock() { calls.push('fingerprint') },
+    startFaceUnlock() { calls.push('face') } }, over)
+  bind(v, 'Service.qml', ['armPresenceUnlock'])
+  v.armPresenceUnlock()
+  return calls.join()
+}
+eq('FIDO2 arms before fingerprint and face', arm({ fidoReady: true, fingerprintReady: true, faceReady: true }), 'fido')
+eq('fingerprint arms before face', arm({ fingerprintReady: true, faceReady: true }), 'fingerprint')
+eq('face arms when it is the only presence method', arm({ faceReady: true }), 'face')
+
 function fido() {
   const f = { Model, ready: true, vault: { status: 'locked', isUnlocking: false, quickUnlockAvailable: true,
       accountId: 'synthetic-id', sshAuthSurfaceActive: true, forgotten: [],

@@ -128,6 +128,7 @@ Item {
   readonly property bool colorizeIcon: Model.boolSetting("colorizeIcon", setting("colorizeIcon", false))
   readonly property bool suggestOnOpen: Model.boolSetting("suggestOnOpen", setting("suggestOnOpen", true))
   readonly property bool fingerprintUnlock: Model.boolSetting("fingerprintUnlock", setting("fingerprintUnlock", false))
+  readonly property bool faceUnlock: Model.boolSetting("faceUnlock", setting("faceUnlock", false))
   readonly property bool fidoUnlock: Model.boolSetting("fidoUnlock", setting("fidoUnlock", false))
   readonly property bool pinUnlock: Model.boolSetting("pinUnlock", setting("pinUnlock", false))
   // Type the master password and PIN into the plugin's own pinentry, a
@@ -754,6 +755,18 @@ Item {
   // Why the last attempt failed; kept apart from fingerprintMessage (progress)
   // so it is still shown on the PIN or password screen.
   property string fingerprintError: ""
+  // Face unlock state, the fingerprint's counterparts (see "PAM presence
+  // unlock" below). Face opens the envelope through the fingerprint's way in,
+  // so fingerprintStored is face's "stored" too.
+  property bool faceAvailable: false          // a root-owned qs-bitwarden-face PAM service
+  property bool faceScanning: false
+  property bool faceAuthorized: false
+  property string faceMessage: ""
+  property string faceError: ""
+  // Which method's PAM success is being turned into a password: "fingerprint" | "face".
+  property string pamUnlockKind: "fingerprint"
+  // Which method the fingerprint setup screen enables: "fingerprint" | "face".
+  property string presenceSetupKind: "fingerprint"
   // FIDO2 unlock lives in FidoUnlock.qml; these forward what the lock screen
   // and settings read.
   readonly property bool fidoReady: fidoUnlocker.ready
@@ -786,7 +799,7 @@ Item {
   property string fpError: ""
   property bool fpBusy: false
   // What drove the in-flight unlock, so a stale stored secret is discarded
-  // rather than retried: "" | "fingerprint" | "fido" | "pin".
+  // rather than retried: "" | "fingerprint" | "face" | "fido" | "pin".
   property string pendingUnlockFrom: ""
 
   // Send state
@@ -861,6 +874,14 @@ Item {
   // Enrolled, stored and reachable. Everything that offers fingerprint unlock
   // reads this.
   readonly property bool fingerprintReady: fingerprintUnlock && fingerprintAvailable && fingerprintStored && !lidClosed
+  // The same for face: a closed lid covers the camera.
+  readonly property bool faceReady: faceUnlock && faceAvailable && fingerprintStored && !lidClosed
+  // Unlike the fingerprint scan, a face scan is cancelled whenever it stops
+  // being offered, the lid closing included.
+  onFaceReadyChanged: if (!faceReady && faceScanning) cancelFaceUnlock()
+  // Whether a usable method wants the fingerprint way in, so it is looked for.
+  readonly property bool fingerprintWayWanted: (fingerprintUnlock && fingerprintAvailable)
+    || (faceUnlock && faceAvailable)
 
   // Contextual suggestions state
   property var activeWindowData: null
@@ -1570,6 +1591,17 @@ Item {
     return !!settings && settings[name] === false
   }
 
+  // A way in that several settings use is off when one of them is off in
+  // shell.json and none is on.
+  function quickUnlockWayOff(names) {
+    var off = false
+    for (var i = 0; i < names.length; i++) {
+      if (!!settings && settings[names[i]] === true) return false
+      if (quickUnlockSettingOff(names[i])) off = true
+    }
+    return off
+  }
+
   // A method whose setting is off loses its way in even when the envelope has
   // none: the purge also clears the legacy keyring entry, which an account
   // with no envelope yet (or one turned off before it migrated) still has. The
@@ -1577,13 +1609,14 @@ Item {
   function reconcileDisabledMethods() {
     if (!quickUnlockAvailable || !accountId) return
     var checks = [
-      { method: "pin", setting: "pinUnlock" },
-      { method: "fingerprint", setting: "fingerprintUnlock" },
-      { method: "fido", setting: "fidoUnlock" }
+      { method: "pin", settings: ["pinUnlock"] },
+      // Fingerprint and face share the one way in: it goes once both are off.
+      { method: "fingerprint", settings: ["fingerprintUnlock", "faceUnlock"] },
+      { method: "fido", settings: ["fidoUnlock"] }
     ]
     for (var i = 0; i < checks.length; i++) {
       var c = checks[i]
-      if (!quickUnlockSettingOff(c.setting)) continue
+      if (!quickUnlockWayOff(c.settings)) continue
       if (Date.now() - Number(quickUnlockEnabledAt[c.method] || 0) < quickUnlockEnableGraceMs) continue
       var key = activeSlot + ":" + c.method
       if (reconciledMethods[key]) continue
@@ -1772,7 +1805,7 @@ Item {
         if (root.armAfterEnvelope) {
           root.armAfterEnvelope = false
           if (root.sshAuthSurfaceActive && root.status === "locked" && !root.isUnlocking
-              && !root.fingerprintScanning && !root.fidoScanning) root.armPresenceUnlock()
+              && !root.fingerprintScanning && !root.faceScanning && !root.fidoScanning) root.armPresenceUnlock()
         }
       }
     })
@@ -2197,6 +2230,7 @@ Item {
     dropVaultState()
     dropEnvelopeState()
     terminalLoginStartedAt = 0
+    cancelFaceUnlock()
     cancelFingerprintUnlock()
     fidoUnlocker.reset()
     legacyPinStored = false
@@ -2208,6 +2242,8 @@ Item {
     pinUnlockError = ""
     fingerprintMessage = ""
     fingerprintError = ""
+    faceMessage = ""
+    faceError = ""
     errorMessage = ""
     userEmail = ""
     loginEmail = ""
@@ -2229,7 +2265,7 @@ Item {
     // otherwise sit in the keyring unread and uncleared.
     if (!rememberSession) requestSessionCredentialClear()
     if (pinUnlock) refreshPinConfigured()
-    if (fingerprintAvailable && fingerprintUnlock) refreshLegacyFingerprint()
+    if (fingerprintWayWanted) refreshLegacyFingerprint()
     envelopeReadinessChanged()
     if (fidoUnlock) fidoUnlocker.refresh()
   }
@@ -2647,6 +2683,7 @@ Item {
   function clearSshPopupUnlockState() {
     root.pinUnlockSubmitted = false
     cancelEnvelopeUnlockJobs()
+    cancelFaceUnlock()
     cancelFingerprintUnlock()
     cancelFidoUnlock()
     cancelAuthPrewarm()
@@ -2665,6 +2702,8 @@ Item {
     root.pinUnlockError = ""
     root.fingerprintMessage = ""
     root.fingerprintError = ""
+    root.faceMessage = ""
+    root.faceError = ""
     // Not the reason the vault was locked under the popup.
     if (root.errorMessage !== root.vaultHelperLostMessage) root.errorMessage = ""
     syncLoginFieldsToState()
@@ -3224,6 +3263,8 @@ Item {
     suggestionsDismissed = false
     fingerprintMessage = ""
     fingerprintError = ""
+    faceMessage = ""
+    faceError = ""
 
     // show() flips `opened`, which runs onPanelOpened; call it directly only
     // if the panel was already open (else the startup work runs twice).
@@ -3245,6 +3286,7 @@ Item {
     // Closing a setup form cancels it; a write already running is discarded.
     abandonPinSetup()
     abandonFingerprintSetup()
+    cancelFaceUnlock()
     cancelFingerprintUnlock()
     // Released, not cancelled: the key's request stays adoptable.
     releaseFidoUnlock()
@@ -3386,6 +3428,7 @@ Item {
       pinentryAutoAsked = false
       clearRepromptGrant()
       resetPinentryChoice()
+      cancelFaceUnlock()
       cancelFingerprintUnlock()
       // Not a cancel; see releaseSurface() in FidoUnlock.qml.
       fidoUnlocker.releaseSurface()
@@ -3673,6 +3716,7 @@ Item {
     if (st.unlocked) {
       cancelAuthPrewarm()
       // Unlocked elsewhere: stop waiting on a finger or key touch.
+      cancelFaceUnlock()
       cancelFingerprintUnlock()
       cancelFidoUnlock()
       abandonAuthSecrets()
@@ -3967,6 +4011,7 @@ Item {
     pinEntry = ""
     pinUnlockSubmitted = false
     fingerprintAuthorized = false
+    faceAuthorized = false
     syncLoginFieldsToState()
   }
 
@@ -4498,10 +4543,13 @@ Item {
     suggestedItems = []
     detectedContext = null
     activeWindowData = null
+    cancelFaceUnlock()
     cancelFingerprintUnlock()
     fingerprintStored = false
     fingerprintMessage = ""
     fingerprintError = ""
+    faceMessage = ""
+    faceError = ""
     fidoUnlocker.reset()
     pinConfigured = false
     pinEntry = ""
@@ -5260,11 +5308,13 @@ Item {
     // The legacy entries checked here are the active account's.
     if (pinUnlock && accountsLoaded) refreshPinConfigured()
 
-    // Fingerprint availability comes from the same probe, so keep them in step.
+    // Fingerprint and face availability come from the same probe, so keep
+    // them in step.
     for (var i = 0; i < dependencies.items.length; i++) {
       if (dependencies.items[i].key === "fprintd") fingerprintAvailable = dependencies.items[i].ready
+      else if (dependencies.items[i].key === "faceAuth") faceAvailable = dependencies.items[i].ready
     }
-    if (fingerprintAvailable && fingerprintUnlock) {
+    if (fingerprintWayWanted) {
       if (accountsLoaded) refreshLegacyFingerprint()
     } else {
       fingerprintStored = false
@@ -5337,7 +5387,8 @@ Item {
     if (!dep) return
     // Rows Omarchy sets up itself are not a package install.
     if (dep.setup) {
-      runFingerprintSetup()
+      if (dep.key === "faceAuth") runFaceSetup()
+      else runFingerprintSetup()
       return
     }
     var cmd = Model.dependencyInstallCommand(dependencies, [dep.pkg], dep.label)
@@ -5359,6 +5410,13 @@ Item {
   function runFingerprintSetup() {
     Quickshell.execDetached(Model.fingerprintSetupCommand())
     flashNotification("Fingerprint setup opened -- this screen updates itself")
+  }
+
+  function runFaceSetup() {
+    var cmd = Model.faceSetupCommand(sshAgentPluginDir)
+    if (!cmd) return
+    Quickshell.execDetached(cmd)
+    flashNotification("Face unlock setup opened -- this screen updates itself")
   }
 
   // A setting whose dependency is missing does nothing if changed.
@@ -5399,8 +5457,8 @@ Item {
   }
 
   // The stored password is only as protected as the weakest way in; with
-  // fingerprint on (no secret involved) a PIN or key adds nothing, and those
-  // rows say so.
+  // fingerprint or face on (no secret involved) a PIN or key adds nothing,
+  // and those rows say so.
   function settingNote(entry) {
     if (entry && entry.confirm && settingConfirmKey === entry.key) return entry.confirm
     if (entry && entry.key === "autoTypeEnabled" && autoTypeEnabled && depsChecked
@@ -5408,15 +5466,23 @@ Item {
       return "wtype is not installed, so nothing can be typed yet: install it from Dependencies below."
     }
     if (!entry || (entry.key !== "pinUnlock" && entry.key !== "fidoUnlock")) return ""
-    if (!settingValue(entry) || !fingerprintUnlock || !fingerprintStored) return ""
-    return "Fingerprint unlock is also on, so the stored password is only as protected as "
-      + "fingerprint unlock: a program running as you can open it without the "
+    if (!settingValue(entry) || !(fingerprintUnlock || faceUnlock) || !fingerprintStored) return ""
+    var on = fingerprintUnlock && faceUnlock ? "Fingerprint and face unlock are"
+      : (fingerprintUnlock ? "Fingerprint unlock is" : "Face unlock is")
+    var weakest = fingerprintUnlock && faceUnlock ? "either of them"
+      : (fingerprintUnlock ? "fingerprint unlock" : "face unlock")
+    return on + " also on, so the stored password is only as protected as "
+      + weakest + ": a program running as you can open it without the "
       + (entry.key === "pinUnlock" ? "PIN." : "key.")
   }
 
   // Shown instead of the description, so an inert control says why.
   function settingBlockedReason(entry) {
-    if (settingDependencyMissing(entry)) return "Needs fingerprint setup -- see Dependencies below."
+    if (settingDependencyMissing(entry)) {
+      return entry.requires === "faceAuth"
+        ? "Needs face unlock setup -- see Dependencies below."
+        : "Needs fingerprint setup -- see Dependencies below."
+    }
     if (quickUnlockToolMissing(entry)) {
       return quickUnlockUnavailableReason + " Your master password still unlocks the vault."
     }
@@ -5472,9 +5538,15 @@ Item {
       else beginPinSetup()
       return
     }
+    // The way in is shared, so it being stored does not say this one is on.
     if (e.action === "fingerprint") {
-      if (fingerprintStored) forgetFingerprintUnlock()
+      if (fingerprintUnlock && fingerprintStored) forgetFingerprintUnlock()
       else beginFingerprintSetup()
+      return
+    }
+    if (e.action === "face") {
+      if (faceUnlock && fingerprintStored) forgetFaceUnlock()
+      else beginFaceSetup()
       return
     }
     if (e.action === "fido") {
@@ -5555,6 +5627,7 @@ Item {
       case "suggestOnOpen": return suggestOnOpen
       case "rememberSession": return rememberSession
       case "fingerprintUnlock": return fingerprintUnlock && fingerprintStored
+      case "faceUnlock": return faceUnlock && fingerprintStored
       case "fidoUnlock": return fidoUnlock && fidoStored
       // The toggle reflects a PIN actually being set, not just the flag.
       case "pinUnlock": return pinUnlock && pinConfigured
@@ -5574,7 +5647,7 @@ Item {
 
   function onFingerprintStoredChecked(raw) {
     if (masterCheckSlot !== activeSlot) {
-      if (fingerprintUnlock) masterRecheck = true
+      if (fingerprintUnlock || faceUnlock) masterRecheck = true
       return
     }
     legacyFingerprintStored = String(raw || "").trim() === "yes"
@@ -5583,45 +5656,98 @@ Item {
     if (sshAuthSurfaceActive && status === "locked") armPresenceUnlock()
   }
 
-  function startFingerprintUnlock() {
-    if (!fingerprintReady || status !== "locked" || isUnlocking) return
-    if (fingerprintScanning || fingerprintPam.active) return
+  // -------------------------------------------------------------------------
+  // PAM presence unlock: fingerprint and face
+  // -------------------------------------------------------------------------
+  //
+  // One engine for both. Each method has its own PAM service (pamContextFor())
+  // and its own <kind>Ready, <kind>Scanning, <kind>Authorized, <kind>Message
+  // and <kind>Error properties, which the functions below reach by name, so
+  // `kind` is only ever "fingerprint" or "face". Both open the envelope
+  // through its one `fingerprint` way: PAM's yes releases no secret either
+  // way, so a second wrap would hold the same data key. Only one PAM
+  // conversation runs at a time; starting one cancels the other.
+
+  function pamContextFor(kind) {
+    return kind === "face" ? facePam : fingerprintPam
+  }
+
+  function otherPamKind(kind) {
+    return kind === "face" ? "fingerprint" : "face"
+  }
+
+  function presenceSettingOn(kind) {
+    return kind === "face" ? faceUnlock : fingerprintUnlock
+  }
+
+  // What each method's messages call it.
+  function pamText(kind) {
+    return kind === "face"
+      ? { icon: "󰄀", name: "Face", noun: "face", setting: "faceUnlock", prompt: "Look at the camera..." }
+      : { icon: "󰈷", name: "Fingerprint", noun: "fingerprint", setting: "fingerprintUnlock",
+          prompt: "Touch the fingerprint reader..." }
+  }
+
+  // Whether the other method's setting is on and this account's envelope
+  // already has the way in, so enabling `kind` needs no write.
+  function presenceWayShared(kind) {
+    return presenceSettingOn(otherPamKind(kind)) && Boolean(accountId)
+      && Boolean(envelopeSummary && envelopeSummary.fingerprint)
+  }
+
+  function startFingerprintUnlock() { startPamUnlock("fingerprint") }
+  function startFaceUnlock() { startPamUnlock("face") }
+  function cancelFingerprintUnlock() { cancelPamUnlock("fingerprint") }
+  function cancelFaceUnlock() { cancelPamUnlock("face") }
+  function onFingerprintResult(result) { onPamResult("fingerprint", result) }
+  function onFaceResult(result) { onPamResult("face", result) }
+  function onFingerprintPasswordRetrieved(raw) { onPamPasswordRetrieved("fingerprint", raw) }
+
+  function startPamUnlock(kind) {
+    if (!root[kind + "Ready"] || status !== "locked" || isUnlocking) return
+    var pam = pamContextFor(kind)
+    if (root[kind + "Scanning"] || pam.active) return
+    cancelPamUnlock(otherPamKind(kind))
     // Release, not cancel: a return to the key can adopt its request.
     fidoUnlocker.releaseSurface()
+    var t = pamText(kind)
     if (!userName) {
-      fingerprintError = "Cannot determine current user for fingerprint verification"
+      root[kind + "Error"] = "Cannot determine current user for " + t.noun + " verification"
       return
     }
 
     errorMessage = ""
-    fingerprintError = ""
-    fingerprintAuthorized = false
-    fingerprintScanning = true
-    fingerprintMessage = "󰈷  Touch the fingerprint reader..."
-    if (!fingerprintPam.start()) {
-      fingerprintScanning = false
-      fingerprintMessage = ""
-      fingerprintError = "Could not start fingerprint verification"
+    root[kind + "Error"] = ""
+    root[kind + "Authorized"] = false
+    root[kind + "Scanning"] = true
+    root[kind + "Message"] = t.icon + "  " + t.prompt
+    if (!pam.start()) {
+      root[kind + "Scanning"] = false
+      root[kind + "Message"] = ""
+      root[kind + "Error"] = "Could not start " + t.noun + " verification"
     }
   }
 
-  function cancelFingerprintUnlock() {
-    fingerprintScanning = false
-    fingerprintAuthorized = false
-    if (fingerprintPam.active) fingerprintPam.abort()
+  function cancelPamUnlock(kind) {
+    root[kind + "Scanning"] = false
+    root[kind + "Authorized"] = false
+    var pam = pamContextFor(kind)
+    if (pam.active) pam.abort()
   }
 
-  function onFingerprintResult(result) {
-    var accepting = fingerprintScanning && sshAuthSurfaceActive && status === "locked"
-    fingerprintScanning = false
+  function onPamResult(kind, result) {
+    var accepting = root[kind + "Scanning"] && sshAuthSurfaceActive && status === "locked"
+    root[kind + "Scanning"] = false
     if (!accepting) return
 
+    var t = pamText(kind)
     if (result === PamResult.Success) {
-      fingerprintAuthorized = true
+      root[kind + "Authorized"] = true
+      pamUnlockKind = kind
       // The button under this says "Unlocking..." on its own now.
-      fingerprintMessage = "󰈷  Fingerprint verified"
+      root[kind + "Message"] = t.icon + "  " + t.name + " verified"
       if (quickUnlockAvailable && accountId && envelopeSummary && envelopeSummary.fingerprint) {
-        openEnvelopeForFingerprint()
+        openEnvelopeForPam(kind)
         return
       }
       if (!keyringLookupMasterProc.running) {
@@ -5630,24 +5756,24 @@ Item {
         keyringLookupMasterProc.running = true
       }
     } else if (result === PamResult.MaxTries) {
-      fingerprintMessage = ""
-      fingerprintError = "Too many fingerprint attempts. Use your master password."
+      root[kind + "Message"] = ""
+      root[kind + "Error"] = "Too many " + t.noun + " attempts. Use your master password."
     } else {
-      fingerprintMessage = ""
-      fingerprintError = "Fingerprint not recognised. Try again or use your master password."
+      root[kind + "Message"] = ""
+      root[kind + "Error"] = t.name + " not recognised. Try again or use your master password."
     }
   }
 
   // After PAM success, via the envelope's fingerprint wrap, falling back to
   // the legacy entry until it is migrated.
-  function openEnvelopeForFingerprint() {
+  function openEnvelopeForPam(kind) {
     queueEnvelopeJob({
       command: Model.unlockEnvelopeOpenCommand(envelopeTool(), envelopeAccount(), { kind: "fingerprint" }),
-      secretOutput: true, holdOutput: true, unlock: true, method: "fingerprint",
+      secretOutput: true, holdOutput: true, unlock: true, method: kind,
       onDone: function(code, out) {
         if (code === 0 && out) {
           root.fingerprintFromEnvelope = true
-          root.onFingerprintPasswordRetrieved(out)
+          root.onPamPasswordRetrieved(kind, out)
           return
         }
         var E = Model.envelopeExitCodes()
@@ -5658,45 +5784,51 @@ Item {
           keyringLookupMasterProc.running = true
           return
         }
-        root.fingerprintAuthorized = false
-        root.fingerprintMessage = ""
-        root.fingerprintError = "Could not read the stored password. Unlock with your master password."
+        root[kind + "Authorized"] = false
+        root[kind + "Message"] = ""
+        root[kind + "Error"] = "Could not read the stored password. Unlock with your master password."
         root.refreshEnvelope()
       },
       // Discarded without an answer: not left "Unlocking..." for nothing.
       onDropped: function(cancelled) {
-        if (cancelled || root.envelopeUnlockJobPending("fingerprint")) return
-        root.fingerprintAuthorized = false
-        root.fingerprintMessage = ""
-        if (root.status === "locked") root.fingerprintError = "Fingerprint unlock was interrupted. Try again."
+        if (cancelled || root.envelopeUnlockJobPending(kind)) return
+        root[kind + "Authorized"] = false
+        root[kind + "Message"] = ""
+        if (root.status === "locked") root[kind + "Error"] = root.pamText(kind).name + " unlock was interrupted. Try again."
         root.recheckStatusAfterUnlock()
       }
     })
   }
 
   // Only ever called after PamResult.Success.
-  function onFingerprintPasswordRetrieved(raw) {
-    if (!fingerprintAuthorized || !sshAuthSurfaceActive || status !== "locked") {
-      fingerprintAuthorized = false
+  function onPamPasswordRetrieved(kind, raw) {
+    if (!root[kind + "Authorized"] || !sshAuthSurfaceActive || status !== "locked") {
+      root[kind + "Authorized"] = false
       forgetHeldPassword(raw)
       clearProcessCollectorSoon(keyringLookupMasterProc)
       return
     }
-    fingerprintAuthorized = false
+    root[kind + "Authorized"] = false
     // Not trimmed: edge spaces can be part of the password.
     var pw = String(raw || "")
     if (!pw) {
       fingerprintStored = false
-      fingerprintMessage = ""
-      fingerprintError = "No stored master password. Unlock with your password once to enable this."
+      root[kind + "Message"] = ""
+      root[kind + "Error"] = "No stored master password. Unlock with your password once to enable this."
       return
     }
-    pendingUnlockFrom = "fingerprint"
+    pendingUnlockFrom = kind
     unlockVaultWithPassword(pw)
   }
 
-  // Enrolling asks for the master password up front, like PIN setup.
-  function beginFingerprintSetup() {
+  // Enrolling asks for the master password up front, like PIN setup. Both
+  // methods use the one setup screen ("fingerprint"), worded for
+  // presenceSetupKind.
+  function beginFingerprintSetup() { beginPresenceSetup("fingerprint") }
+  function beginFaceSetup() { beginPresenceSetup("face") }
+
+  function beginPresenceSetup(kind) {
+    presenceSetupKind = kind
     fpSetupMaster = ""
     fpError = ""
     currentScreen = "fingerprint"
@@ -5712,15 +5844,19 @@ Item {
   }
 
   // The typed master password must open the envelope; a fingerprint wrap is
-  // added. Nothing typed is stored.
+  // added. Nothing typed is stored. When the other presence method already
+  // put the wrap in, the password is only checked: the wrap is not added a
+  // second time.
   function submitFingerprintSetup() {
     if (fpBusy) return
+    var kind = presenceSetupKind
+    var t = pamText(kind)
     if (!quickUnlockAvailable) {
       fpError = quickUnlockUnavailableReason
       return
     }
     if (!fpSetupMaster) {
-      fpError = "Confirm your master password to enable fingerprint unlock"
+      fpError = "Confirm your master password to enable " + t.noun + " unlock"
       return
     }
     fpError = ""
@@ -5728,19 +5864,21 @@ Item {
     fpSetupActive = true
     var typed = fpSetupMaster
     fpSetupMaster = ""
+    var shared = presenceWayShared(kind)
     beginEpochOperation("fingerprintAdd")
-    addQuickUnlockMethod(typed, { kind: "add-fingerprint" }, null, function(ok, why) {
+    var finish = function(ok, why) {
       typed = ""
       root.fpBusy = false
-      // Stale by the time it landed: remove the unwanted wrap.
+      // Stale by the time it landed: remove the unwanted wrap, unless it
+      // was already there for the other method.
       if (root.epochOperationIsStale("fingerprintAdd") || !root.fpSetupActive) {
         root.fpSetupActive = false
-        if (ok) root.removeQuickUnlockMethod({ kind: "remove", method: "fingerprint" })
+        if (ok && !shared) root.removeQuickUnlockMethod({ kind: "remove", method: "fingerprint" })
         return
       }
       root.fpSetupActive = false
       if (!ok) {
-        root.fpError = root.quickUnlockErrorText(why, "Could not enable fingerprint unlock. Is the OS keyring available?")
+        root.fpError = root.quickUnlockErrorText(why, "Could not enable " + t.noun + " unlock. Is the OS keyring available?")
         return
       }
       root.noteQuickUnlockEnabled("fingerprint")
@@ -5748,61 +5886,108 @@ Item {
       root.legacyFingerprintStored = false
       root.requestMasterCredentialClear()
       root.recomputeFingerprintStored()
-      root.writeSetting("fingerprintUnlock", true, "bool")
-      root.flashNotification("Fingerprint unlock enabled")
+      root.writeSetting(t.setting, true, "bool")
+      root.flashNotification(t.name + " unlock enabled")
       root.currentScreen = "settings"
+    }
+    if (shared) checkMasterAgainstEnvelope(typed, finish)
+    else addQuickUnlockMethod(typed, { kind: "add-fingerprint" }, null, finish)
+  }
+
+  // Whether `password` opens this account's envelope through its master
+  // wrap. Nothing is written, and the copy the open prints is not kept.
+  // `done(ok, why)` as for addQuickUnlockMethod().
+  function checkMasterAgainstEnvelope(password, done) {
+    var env = {}
+    env[Model.keyringSecretEnvVar()] = String(password || "")
+    queueEnvelopeJob({
+      command: Model.unlockEnvelopeOpenCommand(envelopeTool(), envelopeAccount(), { kind: "master" }),
+      env: env, secretOutput: true, holdOutput: true,
+      onDone: function(code, out) {
+        if (Model.heldSecretName(out)) root.forgetVaultSecret(Model.heldSecretName(out))
+        if (code === 0) { done(true, ""); return }
+        if (code === 3) {
+          done(false, root.envelopeSummary && root.envelopeSummary.stale ? "stale" : "wrong-password")
+          return
+        }
+        done(false, "failed")
+      }
     })
   }
+
+  function forgetFingerprintUnlock() { forgetPresenceUnlock("fingerprint") }
+  function forgetFaceUnlock() { forgetPresenceUnlock("face") }
 
   // The fingerprint wrap holds the envelope's data key in the clear, and the
   // key is never rotated, so the envelope goes with the wrap (see "Removing a
   // method from every account" in BitwardenModel.js): this account's PIN and
   // FIDO2 ways in go too, and writeEnvelope()'s refresh reads their rows off.
-  function forgetFingerprintUnlock() {
+  // While the other presence method is on, the wrap is its too: only this
+  // method's setting goes.
+  function forgetPresenceUnlock(kind) {
+    var t = pamText(kind)
+    if (presenceSettingOn(otherPamKind(kind))) {
+      cancelPamUnlock(kind)
+      root[kind + "Message"] = ""
+      root[kind + "Error"] = ""
+      writeSetting(t.setting, false, "bool")
+      flashNotification(t.name + " unlock off; " + pamText(otherPamKind(kind)).noun
+        + " unlock still uses the stored password")
+      return
+    }
     requestMasterCredentialClear()
     legacyFingerprintStored = false
-    var notice = fingerprintForgottenText()
+    var notice = presenceForgottenText(kind)
     if (envelopeSummary && envelopeSummary.fingerprint) {
       removeQuickUnlockMethod({ kind: "delete" })
     }
     fingerprintStored = false
-    cancelFingerprintUnlock()
-    fingerprintMessage = ""
-    fingerprintError = ""
+    cancelPamUnlock(kind)
+    root[kind + "Message"] = ""
+    root[kind + "Error"] = ""
     flashNotification(notice)
   }
 
   // Names what the deletion took with it, from the account on screen's
   // summary; other accounts' rows read off once each is switched to.
-  function fingerprintForgottenText() {
+  function fingerprintForgottenText() { return presenceForgottenText("fingerprint") }
+
+  function presenceForgottenText(kind) {
     var s = envelopeSummary
     var others = Boolean(s && s.fingerprint && (s.pin || (Array.isArray(s.fido) && s.fido.length > 0)))
+    var name = pamText(kind).name
     return others
-      ? "Fingerprint unlock forgotten; the stored password was deleted, so set up PIN or security-key unlock again"
-      : "Fingerprint unlock forgotten"
+      ? name + " unlock forgotten; the stored password was deleted, so set up PIN or security-key unlock again"
+      : name + " unlock forgotten"
   }
 
-  onFingerprintUnlockChanged: {
-    if (!fingerprintUnlock) {
-      cancelFingerprintUnlock()
-      fingerprintMessage = ""
-      fingerprintError = ""
-      // Unconditional: fingerprintStored also goes false when the reader or
-      // fprintd is missing, and a way in may still be stored.
-      if (!started || !accountsLoaded) {
-        forgetFingerprintUnlock()
-        return
-      }
-      // Every account's envelope that has the wrap, and its legacy copy, not
-      // only this one's; the purge's completion refreshes the summary.
-      var notice = fingerprintForgottenText()
-      legacyFingerprintStored = false
-      fingerprintStored = false
-      purgeQuickUnlockMethod("fingerprint")
-      flashNotification(notice)
-    } else {
+  onFingerprintUnlockChanged: presenceSettingChanged("fingerprint")
+  onFaceUnlockChanged: presenceSettingChanged("face")
+
+  function presenceSettingChanged(kind) {
+    if (presenceSettingOn(kind)) {
       refreshFingerprintAvailability()
+      return
     }
+    cancelPamUnlock(kind)
+    root[kind + "Message"] = ""
+    root[kind + "Error"] = ""
+    // The other method still opens the envelope through the same wrap.
+    if (presenceSettingOn(otherPamKind(kind))) return
+    // Unconditional: fingerprintStored also goes false when the reader,
+    // fprintd or the face PAM service is missing, and a way in may still be
+    // stored.
+    if (!started || !accountsLoaded) {
+      forgetPresenceUnlock(kind)
+      return
+    }
+    // Every account's envelope that has the wrap, and its legacy copy, not
+    // only this one's; the purge's completion refreshes the summary.
+    var notice = presenceForgottenText(kind)
+    legacyFingerprintStored = false
+    fingerprintStored = false
+    purgeQuickUnlockMethod("fingerprint")
+    flashNotification(notice)
   }
 
   // -------------------------------------------------------------------------
@@ -5815,6 +6000,7 @@ Item {
   // One presence method at a time: a second would wait for a touch that goes
   // nowhere.
   function startFidoUnlock() {
+    cancelFaceUnlock()
     cancelFingerprintUnlock()
     fidoUnlocker.startUnlock()
   }
@@ -5826,7 +6012,8 @@ Item {
   function runFidoSetup() { fidoUnlocker.runOmarchySetup() }
   function forgetFidoUnlock() { fidoUnlocker.forget("") }
 
-  // Arm the FIDO2 key if one is ready, else the reader; both stay offered.
+  // Arm the FIDO2 key if one is ready, else the reader, else the camera; all
+  // stay offered.
   function armPresenceUnlock() {
     if (fidoReady) {
       startFidoUnlock()
@@ -5835,7 +6022,8 @@ Item {
     // Re-probe: a key plugged in since the last probe arms itself when the
     // answer lands.
     if (fidoUnlock) fidoUnlocker.refresh()
-    startFingerprintUnlock()
+    if (fingerprintReady) startFingerprintUnlock()
+    else startFaceUnlock()
   }
 
   // -------------------------------------------------------------------------
@@ -6142,6 +6330,7 @@ Item {
       errorMessage = "Master password required"
       return
     }
+    cancelFaceUnlock()
     cancelFingerprintUnlock()
     cancelFidoUnlock()
     errorMessage = ""
@@ -6181,7 +6370,10 @@ Item {
       // and asked for again. Any other failure is shown as it is.
       var askAgain = pinentryMasterName !== "" && Model.isWrongMasterPassword(err)
       pinentryMasterName = ""
-      var fromEnvelope = (pendingUnlockFrom === "fingerprint" && fingerprintFromEnvelope)
+      // Face comes through the fingerprint's way in, so its flag too.
+      var fromPam = pendingUnlockFrom === "fingerprint" || pendingUnlockFrom === "face"
+      var pamKind = pendingUnlockFrom
+      var fromEnvelope = (fromPam && fingerprintFromEnvelope)
         || (pendingUnlockFrom === "pin" && pinFromEnvelope)
         || (pendingUnlockFrom === "fido" && fidoFromEnvelope)
       // A held password stays only where a re-seal needs it
@@ -6198,24 +6390,26 @@ Item {
         return
       }
       // A stored secret the vault rejects: say which method went stale.
-      if (pendingUnlockFrom === "fingerprint" && fingerprintFromEnvelope) {
+      if (fromPam && fingerprintFromEnvelope) {
         // Changed elsewhere: keep the method and remember the old password so
         // the next typed unlock re-seals the envelope.
         pendingUnlockFrom = ""
         fingerprintFromEnvelope = false
         rotationOldPassword = pendingUnlockPassword
         pendingUnlockPassword = ""
-        fingerprintMessage = "Your master password was changed. Unlock with the new one once; fingerprint unlock will follow it."
+        root[pamKind + "Message"] = "Your master password was changed. Unlock with the new one once; "
+          + pamText(pamKind).noun + " unlock will follow it."
         errorMessage = ""
         focusAppropriateField()
         Qt.callLater(prepareUnlock)
         return
       }
-      if (pendingUnlockFrom === "fingerprint") {
+      if (fromPam) {
         pendingUnlockFrom = ""
         requestMasterCredentialClear()
         fingerprintStored = false
-        fingerprintMessage = "Stored password no longer valid. Unlock with your master password to re-enable fingerprint unlock."
+        root[pamKind + "Message"] = "Stored password no longer valid. Unlock with your master password to re-enable "
+          + pamText(pamKind).noun + " unlock."
         errorMessage = ""
         focusAppropriateField()
         Qt.callLater(prepareUnlock)
@@ -6336,6 +6530,8 @@ Item {
     pinUnlockError = ""
     fingerprintMessage = ""
     fingerprintError = ""
+    faceMessage = ""
+    faceError = ""
 
     beginInitialVaultLoad(true, false)
     resetAutoLockTimer()
@@ -6362,6 +6558,8 @@ Item {
     currentScreen = "locked"
     fingerprintMessage = ""
     fingerprintError = ""
+    faceMessage = ""
+    faceError = ""
     flashNotification("Vault locked")
     focusAppropriateField()
     // Arm whichever method the lock screen offers.
@@ -6477,6 +6675,7 @@ Item {
     // A question for the old vault's password is no longer wanted.
     cancelPinentry()
     resetPinentryChoice()
+    cancelFaceUnlock()
     cancelFingerprintUnlock()
     cancelFidoUnlock()
     cancelAttachmentDownloads()
@@ -9550,12 +9749,13 @@ Item {
     }
     onExited: function(exitCode) {
       if (root.finishScrubRun(keyringLookupMasterProc)) return
+      var kind = root.pamUnlockKind
       if (exitCode === 0) {
-        root.onFingerprintPasswordRetrieved(root.heldOutput(keyringLookupMasterProc, keyringLookupMasterStdout.text))
+        root.onPamPasswordRetrieved(kind, root.heldOutput(keyringLookupMasterProc, keyringLookupMasterStdout.text))
       } else {
-        root.fingerprintAuthorized = false
+        root[kind + "Authorized"] = false
         root.fingerprintStored = false
-        root.fingerprintMessage = "Stored master password unavailable. Use your password."
+        root[kind + "Message"] = "Stored master password unavailable. Use your password."
       }
     }
   }
@@ -9696,7 +9896,25 @@ Item {
     }
   }
 
-  // Lid state, for the fingerprint reader's reachability.
+  // Face unlock's own PAM service, which the user writes as root
+  // (scripts/setup-face-pam.sh); never run alongside fingerprintPam.
+  PamContext {
+    id: facePam
+    config: Model.facePamService()
+    user: root.userName
+
+    onCompleted: function(result) {
+      root.onFaceResult(result)
+    }
+
+    onError: function(error) {
+      root.faceScanning = false
+      root.faceAuthorized = false
+      root.faceMessage = "Face verification unavailable"
+    }
+  }
+
+  // Lid state, for the fingerprint reader's and camera's reachability.
   LidState {
     id: lidState
     vault: root
@@ -10099,6 +10317,8 @@ Item {
         fingerprintReady: root.fingerprintReady,
         fidoReady: root.fidoReady,
         fingerprintScanning: root.fingerprintScanning,
+        faceReady: root.faceReady,
+        faceScanning: root.faceScanning,
         fidoScanning: root.fidoScanning,
         views: views
       })

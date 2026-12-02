@@ -63,8 +63,24 @@ check("a lid closed mid-scan ends the scan it put out of reach",
   /onLidClosedChanged: if \(lidClosed && fingerprintScanning\) cancelFingerprintUnlock\(\)/.test(service),
   "the first reading can land after the auto-arm has already started a scan")
 check("and arming refuses while it is not ready",
-  /function startFingerprintUnlock\(\)\s*\{\s*if \(!fingerprintReady/.test(service),
+  /function startFingerprintUnlock\(\) \{ startPamUnlock\("fingerprint"\) \}/.test(service)
+    && /function startPamUnlock\(kind\)\s*\{\s*if \(!root\[kind \+ "Ready"\]/.test(service),
   "startFingerprintUnlock must refuse on !fingerprintReady")
+
+// Face: the camera sits in the lid, so a closed lid hides it the same way.
+check("a closed lid drops face readiness",
+  /readonly property bool faceReady:[^\n]*&& !lidClosed/.test(service),
+  "faceReady must carry the lid")
+check("the shared form offers face only while it is ready",
+  /if \(name === "face"\) return form\.vault\.faceReady/.test(unlockForm)
+    && /visible: form\.fieldsOffered && form\.method === "face"/.test(unlockForm),
+  "the face button must follow faceReady")
+check("a lid closed mid-scan ends a face scan too",
+  /onFaceReadyChanged: if \(!faceReady && faceScanning\) cancelFaceUnlock\(\)/.test(service),
+  "a face scan must not outlive its readiness")
+check("the face toggle reads the shared stored way, not the lid",
+  /case "faceUnlock": return faceUnlock && fingerprintStored/.test(service),
+  "the lid must not change what the face toggle reads")
 
 // --- what the lid must NOT touch ---------------------------------------------
 //
