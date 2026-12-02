@@ -26,8 +26,9 @@ TestCase {
 
   SignalSpy { id: copies; target: field; signalName: "copyRequested" }
   SignalSpy { id: reveals; target: field; signalName: "revealToggled" }
+  SignalSpy { id: largeTypes; target: field; signalName: "largeTypeRequested" }
 
-  function init() { copies.clear(); reveals.clear(); field.copied = false }
+  function init() { copies.clear(); reveals.clear(); largeTypes.clear(); field.copied = false }
 
   // The box's middle, left of the buttons.
   function box() { return field.children[1] }
@@ -36,16 +37,17 @@ TestCase {
     mouseClick(box(), 30, box().height / 2)
     compare(copies.count, 1)
     compare(reveals.count, 0)
+    compare(largeTypes.count, 0)
   }
 
   function test_buttons_do_not_double_fire() {
-    // Right to left: the copy button, then the reveal button.
-    var seen = 0
+    // Right to left: the copy button, large type button, then the reveal button.
     for (var x = box().width - 8; x > box().width / 2; x -= 4) {
-      var before = copies.count + reveals.count
+      var before = copies.count + reveals.count + largeTypes.count
       mouseClick(box(), x, box().height / 2)
-      compare(copies.count + reveals.count, before + 1, "one signal per click at " + x)
+      compare(copies.count + reveals.count + largeTypes.count, before + 1, "one signal per click at " + x)
     }
+    verify(largeTypes.count > 0, "the large type button was reached")
     verify(reveals.count > 0, "the reveal button was reached")
   }
 }
