@@ -202,6 +202,9 @@ Share a secret through a link that expires on its own, so a credential need not
 live in a chat log. Set a deletion window, a view limit and an optional
 password; the link is copied the moment it is created.
 
+**Share via Send** (an item's toolbar, or `Ctrl+K`) asks what to include, then
+fills in that form with hidden text, one day and one view for you to review.
+
 <br clear="all">
 
 ### SSH agent

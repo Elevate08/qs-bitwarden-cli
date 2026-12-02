@@ -21,12 +21,12 @@ const login = { typeCode: 1, type: "login", username: "me", hasPassword: true, h
 
 check("list login: password, username, TOTP, large type, website, details",
   JSON.stringify(Model.itemActions(login, LIST).map(a => [a.id, a.key])) ===
-  JSON.stringify([["copyPassword", "p"], ["copyUsername", "u"], ["copyTotp", "m"], ["largePassword", ""], ["largeTotp", ""], ["openWebsite", "w"], ["openAndArm", ""], ["toggleFavorite", "*"], ["openDetail", "e"]]))
+  JSON.stringify([["copyPassword", "p"], ["copyUsername", "u"], ["copyTotp", "m"], ["largePassword", ""], ["largeTotp", ""], ["openWebsite", "w"], ["openAndArm", ""], ["toggleFavorite", "*"], ["openDetail", "e"], ["share", ""]]))
 check("list: nothing the item lacks",
   JSON.stringify(ids({ typeCode: 1, type: "login", hasPassword: false, uris: [] }, LIST)) === JSON.stringify(["toggleFavorite", "openDetail"]))
 check("list: a non-web link is not offered as a website",
   !ids(Object.assign({}, login, { uris: ["ssh://host"] }), LIST).includes("openWebsite"))
-check("list: card offers large type, favorite and details", JSON.stringify(ids({ typeCode: 3, card: { number: "4" } }, LIST)) === JSON.stringify(["largeCard", "toggleFavorite", "openDetail"]))
+check("list: card offers large type, favorite, details and sharing", JSON.stringify(ids({ typeCode: 3, card: { number: "4" } }, LIST)) === JSON.stringify(["largeCard", "toggleFavorite", "openDetail", "share"]))
 check("null item gives none", Model.itemActions(null, LIST).length === 0)
 
 // --- detail context -------------------------------------------------------------
@@ -40,7 +40,7 @@ check("Edit and Delete come last", d.slice(-2).join() === "edit,delete")
 check("reveal flips to hide", Model.itemActions(login, { screen: "detail", revealed: true }).find(a => a.id === "reveal").label === "Hide password")
 
 const card = { typeCode: 3, type: "card", hasPassword: false, card: { number: "4111", code: "123", brand: "Visa", cardholderName: "A B", expMonth: "1", expYear: "30" } }
-check("card actions", JSON.stringify(Model.itemActions(card, DETAIL).map(a => a.key)) === JSON.stringify(["n", "k", "v", "", "", "", "", "*", "e", "x"]))
+check("card actions", JSON.stringify(Model.itemActions(card, DETAIL).map(a => a.key)) === JSON.stringify(["n", "k", "v", "", "", "", "", "", "*", "e", "x"]))
 check("card: number and code letters", keyOf(card, DETAIL, "copyCardNumber") === "n" && keyOf(card, DETAIL, "copyCardCode") === "k")
 check("card without a code omits it", !ids(Object.assign({}, card, { card: { number: "4111", code: "" } }), DETAIL).includes("copyCardCode"))
 check("card reveal names the number", Model.itemActions(card, DETAIL).find(a => a.id === "reveal").label === "Reveal card number")
@@ -61,7 +61,7 @@ check("custom fields by their own index, empty plain ones skipped",
   JSON.stringify(df.map(a => [a.id, a.label])) === JSON.stringify([["customField:0", "Copy field: PIN"], ["customField:2", "Copy field: Site"]]))
 
 const ssh = { typeCode: 5, type: "sshKey", publicKey: "ssh-ed25519 AAA" }
-check("ssh key is read-only", JSON.stringify(ids(ssh, DETAIL)) === '["copyPublicKey"]')
+check("ssh key is read-only: public key copy and sharing at most", JSON.stringify(ids(ssh, DETAIL)) === JSON.stringify(["copyPublicKey", "share"]))
 
 // --- filtering --------------------------------------------------------------------
 
@@ -114,6 +114,7 @@ function makePanel(items, detailItem) {
     copyPassword: rec("copyPassword"), copyUsername: rec("copyUsername"), copyTotpCode: rec("copyTotpCode"),
     openAndArm: rec("openAndArm"), toggleFavorite: rec("toggleFavorite"),
     openUrl: rec("openUrl"), openDetail: rec("openDetail"), copyToClipboard: rec("copyToClipboard"),
+    prepareShareViaSend: rec("prepareShareViaSend"),
     // What the palette must never fall back to.
     runShortcut: rec("runShortcut"),
     getSelectedItem() { calls.push(["getSelectedItem"]); return vault.items[vault.selectedIndex] || null }
@@ -156,8 +157,8 @@ const listActions = Model.itemActions(Object.assign({ id: "a" }, login), LIST)
   .filter(a => a.id.indexOf("large") !== 0)
 const expectCall = { copyPassword: "copyPassword", copyUsername: "copyUsername", copyTotp: "copyTotpCode",
   openWebsite: "openUrl", openDetail: "openDetail",
-  openAndArm: "openAndArm", toggleFavorite: "toggleFavorite" }
-check("the list offers the seven actions the dispatch test covers",
+  openAndArm: "openAndArm", toggleFavorite: "toggleFavorite", share: "openDetail,prepareShareViaSend" }
+check("the list offers the eight actions the dispatch test covers",
   listActions.map(a => a.id).sort().join() === Object.keys(expectCall).sort().join())
 for (const action of listActions) {
   const fresh = Object.assign({ id: "a" }, login)
@@ -165,8 +166,9 @@ for (const action of listActions) {
   p.vault.selectedIndex = 0
   p.runPaletteAction(action, "main", "a")
   const want = action.id === "openWebsite" ? fresh.uris[0] : fresh
+  // Share opens the item and then asks about whatever detail that made.
   check(`list ${action.id}: runs ${expectCall[action.id]} once, on the palette's item, not the selected row`,
-    p.calls.length === 1 && p.calls[0][0] === expectCall[action.id] && p.calls[0][1] === want && p.calls[0].length === 2,
+    p.calls.map(c => c[0]).join() === expectCall[action.id] && p.calls[0][1] === want && p.calls[0].length === 2,
     JSON.stringify(p.calls.map(c => c[0])))
   const gone = makePanel([other, { id: "x" }])
   gone.runPaletteAction(action, "main", "a")

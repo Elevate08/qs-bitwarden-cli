@@ -308,6 +308,8 @@ Panel {
         case "openDetail": root.vault.openDetail(item); return
         case "openAndArm": root.vault.openAndArm(item); return
         case "toggleFavorite": root.vault.toggleFavorite(item); return
+        // The confirmation is on the detail screen.
+        case "share": root.vault.openDetail(item); root.vault.prepareShareViaSend(item); return
       }
       return
     }
@@ -321,6 +323,7 @@ Panel {
       return
     }
     switch (action.id) {
+      case "share": root.vault.prepareShareViaSend(item); return
       case "openWebsite": if (item.uris && item.uris.length > 0) root.vault.openUrl(item.uris[0]); return
       case "openAndArm": root.vault.openAndArm(item); return
       case "copyPublicKey": root.vault.copyToClipboard(item.publicKey, "Public key", "", "publicKey"); return
@@ -1107,6 +1110,8 @@ Panel {
           root.smartEnter(root.vault.getSelectedItem())
           return
         }
+        // The share question takes 1 or 2, not Enter.
+        if (root.vault.pendingShare) return
         // Enter copies the item's primary secret, like `y`: a login's password,
         // a card's number. Nothing on notes and identities.
         if (root.vault.currentScreen === "detail") root.copyPrimarySecret()
@@ -1122,6 +1127,11 @@ Panel {
       }
       onTextKey: function(key) {
         var lower = String(key).toLowerCase()
+        if (root.vault.pendingShare && root.vault.currentScreen === "detail") {
+          var choice = root.vault.pendingShare.options[Number(lower) - 1]
+          if (choice) root.vault.confirmShareViaSend(choice.id)
+          return
+        }
         if (root.vault.currentScreen === "sends" && root.vault.sendMode === "list") {
           if (lower === "n") root.vault.beginCreateSend()
           else if (lower === "r") root.vault.loadSends()
@@ -1621,6 +1631,8 @@ Panel {
               LineField {
                 id: sendTextField
                 width: parent.width
+                // A shared item's text has several lines, all to be reviewed.
+                height: Math.max(implicitHeight, contentHeight + 2 * verticalPadding + Style.space(4))
                 placeholderText: "The secret to share..."
                 text: root.vault.sendFormText
                 onTextChanged: root.vault.sendFormText = text
@@ -3904,6 +3916,18 @@ Panel {
               }
 
               PanelButton {
+                visible: Model.shareSendOptions(root.vault.detailItem).length > 0
+                text: root.splitView ? "" : "Share via Send"
+                iconText: "󰒗"
+                tooltipText: root.splitView ? "Share via Send" : ""
+                fontSize: Style.font.bodySmall
+                onClicked: {
+                  root.vault.engagePreview()
+                  root.vault.prepareShareViaSend(root.vault.detailItem)
+                }
+              }
+
+              PanelButton {
                 visible: Boolean(root.vault.detailItem && root.vault.detailItem.typeCode !== 5)
                 text: root.splitView ? "" : "Delete"
                 iconText: "󰆴"
@@ -3957,6 +3981,67 @@ Panel {
                   text: "Cancel"
                   fontSize: Style.font.caption
                   onClicked: root.vault.showDeleteConfirm = false
+                }
+              }
+            }
+
+            // Share Confirmation Banner. Nothing secret is read until one of
+            // its choices is taken.
+            BorderSurface {
+              visible: root.vault.pendingShare !== null
+              width: parent.width
+              implicitHeight: shareConfirmColumn.implicitHeight + Style.space(28)
+              color: Util.alpha(Color.accent, 0.12)
+              radius: Style.cornerRadius
+              borderSpec: Border.surfaceSpec("menu", "border", Color.accent, 1)
+
+              Column {
+                id: shareConfirmColumn
+                anchors.centerIn: parent
+                width: parent.width - Style.space(28)
+                spacing: Style.space(8)
+
+                PanelText {
+                  width: parent.width
+                  text: "Share secret via Bitwarden Send?"
+                  color: root.fg
+                  font.pixelSize: Style.font.bodySmall
+                  font.bold: true
+                  wrapMode: Text.WordWrap
+                }
+
+                Repeater {
+                  model: root.vault.pendingShare ? root.vault.pendingShare.options : []
+                  PanelText {
+                    width: shareConfirmColumn.width
+                    text: (index + 1) + ": includes " + modelData.includes
+                    color: root.dim
+                    font.pixelSize: Style.font.caption
+                    wrapMode: Text.WordWrap
+                  }
+                }
+
+                Flow {
+                  width: parent.width
+                  spacing: Style.space(8)
+
+                  Repeater {
+                    model: root.vault.pendingShare ? root.vault.pendingShare.options : []
+                    PanelButton {
+                      text: modelData.label + " (" + (index + 1) + ")"
+                      iconText: "󰒗"
+                      selected: true
+                      accent: Color.accent
+                      fontSize: Style.font.caption
+                      onClicked: root.vault.confirmShareViaSend(modelData.id)
+                    }
+                  }
+
+                  PanelButton {
+                    text: "Cancel (Esc)"
+                    fontSize: Style.font.caption
+                    onClicked: root.vault.cancelShareViaSend()
+                  }
                 }
               }
             }

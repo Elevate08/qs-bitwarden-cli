@@ -92,7 +92,7 @@ function fixture() {
     flashes: [], derived: 0,
     bwEnv: () => ({}), endSshAgentLoad() {}, maybeStartupLoad() {}, deferredMetadataTimer: { restart() {} },
     refreshDerivedFromItems() { c.derived++ }, flashNotification: m => c.flashes.push(m),
-    closeFilterGroup() {}, clearRepromptGrant() {}, learnFromPick() {}, fetchTotp() {},
+    closeFilterGroup() {}, clearRepromptGrant() {}, learnFromPick() {}, fetchTotp() {}, cancelShareViaSend() {},
     itemPayloadJson: "", failedSave: null, screenBeforeSshApproval: "main", forgotten: [],
     formIsEditing: false, formItemId: "", generatorReturnScreen: "main",
     forgetVaultItem: id => c.forgotten.push(id)

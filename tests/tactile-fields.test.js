@@ -98,7 +98,7 @@ for (const [what, key] of [["password", '"password"'], ["public key", '"publicKe
 check("URL rows copy as well as open", /tooltipText: "Copy URL"[\s\S]*?tooltipText: "Open in browser \(w\)"/.test(readView()))
 check("SSH keys offer both copies",
   Model.itemActions({ typeCode: 5, publicKey: "k", fingerprint: "f" }, { screen: "detail" }).map(a => a.id).join()
-    === "copyPublicKey,copyFingerprint")
+    === "copyPublicKey,copyFingerprint,share")
 
 // --- 3. favorite -----------------------------------------------------------------
 
