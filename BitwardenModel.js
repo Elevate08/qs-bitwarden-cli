@@ -10020,9 +10020,19 @@ function watchtowerMatches(issues, filter) {
   return issues.indexOf(filter) !== -1
 }
 
+function formatThousands(n) {
+  var digits = String(Math.floor(Number(n) || 0))
+  var out = ""
+  for (var i = 0; i < digits.length; i++) {
+    if (i > 0 && (digits.length - i) % 3 === 0) out += ","
+    out += digits.charAt(i)
+  }
+  return out
+}
+
 function watchtowerBadge(issue, entry, breachCount) {
   switch (issue) {
-    case "breached": return "Breached" + (breachCount > 0 ? " (" + String(breachCount).replace(/\B(?=(\d{3})+$)/g, ",") + " times)" : "")
+    case "breached": return "Breached" + (breachCount > 0 ? " (" + formatThousands(breachCount) + " times)" : "")
     case "reused": return "Reused on " + entry.reuseCount + " items"
     case "weak": return "Weak" + (entry.reasons.length ? ": " + entry.reasons.join(", ") : "")
     case "expired": return "Card expired " + entry.expiry
