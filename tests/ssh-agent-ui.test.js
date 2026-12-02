@@ -690,6 +690,9 @@ check("each method draws on its own, so only one is on screen",
   ['fingerprint', 'pin', 'password']
     .every((name) => new RegExp(`visible: form\\.fieldsOffered && form\\.method === "${name}"`).test(unlockFormSrc)),
   unlockFormSrc)
+check("no Unlock Vault button beside the face prompt",
+  /visible: form\.fieldsOffered && form\.method !== "fingerprint" && form\.method !== "face" && form\.method !== "fido"/.test(unlockFormSrc),
+  "face needs no field, so a second button only competes with the scan")
 check("one Unlock Vault button submits whichever typed method is offered",
   /visible: form\.fieldsOffered && form\.method !== "fingerprint"[\s\S]{0,400}?text: form\.busy \?[\s\S]{0,200}?"Unlock Vault"[\s\S]{0,400}?onClicked: form\.submitCurrentMethod\(\)/.test(unlockFormSrc)
     && /function submitCurrentMethod\(\)[\s\S]{0,300}?submitPinUnlock\(\)[\s\S]{0,120}?unlockVault\(\)/.test(unlockFormSrc),
@@ -701,7 +704,7 @@ check("a failed fingerprint keeps its reason on whichever screen follows",
 check("the fingerprint prompt and glyph belong to the fingerprint screen only",
   /visible: form\.method === "fingerprint" && form\.vault\.fingerprintMessage !== ""/.test(unlockFormSrc)
     && /visible: form\.method === "face" && form\.vault\.faceMessage !== ""/.test(unlockFormSrc)
-    && /text: form\.method === "fido" \? "\u{f07f5}" : \(form\.fingerprintBusy \? "\u{f0237}" : \(form\.faceBusy \? "\u{f0100}" : "\u{f030b}"\)\)/u.test(unlockFormSrc)
+    && /text: form\.method === "fido" \? "\u{f07f5}" : \(form\.fingerprintBusy \? "\u{f0237}" : \(form\.faceBusy \? "\u{f0c7b}" : "\u{f030b}"\)\)/u.test(unlockFormSrc)
     && /text: form\.method === "fido"[\s\S]{0,400}?color: Color\.accent/.test(unlockFormSrc),
   "a PIN or password screen has no reader to touch; the header glyph stays accent on every method")
 check("the fingerprint button says what the vault is doing once the finger is read",

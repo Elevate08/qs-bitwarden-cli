@@ -128,7 +128,7 @@ Column {
   function methodIcon(name) {
     if (name === "fido") return "󰟵"
     if (name === "fingerprint") return "󰈷"
-    if (name === "face") return "󰄀"
+    if (name === "face") return "󰱻"
     if (name === "pin") return "󰌿"
     return "󰌋"
   }
@@ -188,7 +188,7 @@ Column {
       id: fingerprintIcon
       textFormat: Text.PlainText
       anchors.horizontalCenter: parent.horizontalCenter
-      text: form.method === "fido" ? "󰟵" : (form.fingerprintBusy ? "󰈷" : (form.faceBusy ? "󰄀" : "󰌋"))
+      text: form.method === "fido" ? "󰟵" : (form.fingerprintBusy ? "󰈷" : (form.faceBusy ? "󰱻" : "󰌋"))
       // Accent the key glyph on the PIN and password screens too.
       color: Color.accent
       opacity: 0.85
@@ -337,7 +337,7 @@ Column {
       && !(form.vault.fingerprintUnlock && form.vault.fingerprintAvailable)
     width: parent.width
     horizontalAlignment: Text.AlignHCenter
-    text: "󰄀  Unlock once with your master password to enable face unlock."
+    text: "󰱻  Unlock once with your master password to enable face unlock."
     color: form.panel.dim
     font.family: form.panel.fontFamily
     font.pixelSize: Style.font.caption
@@ -382,7 +382,7 @@ Column {
     text: form.vault.isUnlocking
       ? "Unlocking..."
       : (form.vault.faceScanning ? "Waiting for face..." : "Unlock with face")
-    iconText: form.vault.isUnlocking ? "󰑐" : "󰄀"
+    iconText: form.vault.isUnlocking ? "󰑐" : ""
     iconSpinning: form.vault.isUnlocking
     selected: true
     accent: Color.accent
@@ -551,7 +551,7 @@ Column {
 
   // One Unlock button for both typed methods.
   Button {
-    visible: form.fieldsOffered && form.method !== "fingerprint" && form.method !== "fido"
+    visible: form.fieldsOffered && form.method !== "fingerprint" && form.method !== "face" && form.method !== "fido"
     width: parent.width
     text: form.busy ? (form.method === "pin" ? "Checking..." : "Unlocking...")
       : (form.waitingForHelper ? "Waiting for the vault helper..."

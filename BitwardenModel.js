@@ -7355,7 +7355,7 @@ var SETTINGS_SCHEMA = [
     description: "Keep the unlocked session in the OS keyring so it survives a shell restart." },
   { key: "fingerprintUnlock", group: "security", type: "bool", label: "Unlock with fingerprint", defaultValue: false,
     requires: "fprintd", action: "fingerprint",
-    description: "A verified fingerprint opens your master password, stored once, encrypted and sealed to this machine. Turning this off deletes the stored password, so PIN and security-key unlock need setting up again." },
+    description: "A verified fingerprint opens your master password, stored once, encrypted and sealed to this machine. Turning off the last of fingerprint and face unlock deletes the stored password, so PIN and security-key unlock need setting up again." },
   { key: "faceUnlock", group: "security", type: "bool", label: "Unlock with face", defaultValue: false,
     requires: "faceAuth", action: "face",
     description: "A face recognised by glance or howdy opens your master password, stored once, encrypted and sealed to this machine, through the same way in as fingerprint unlock. Turning off the last of fingerprint and face unlock deletes the stored password, so PIN and security-key unlock need setting up again." },

@@ -1656,7 +1656,7 @@ Panel {
 
                 Button {
                   text: root.vault.fpBusy ? "Checking..." : "Enable"
-                  iconText: root.vault.fpBusy ? "󰑐" : (root.vault.presenceSetupKind === "face" ? "󰄀" : "󰈷")
+                  iconText: root.vault.fpBusy ? "󰑐" : (root.vault.presenceSetupKind === "face" ? "󰱻" : "󰈷")
                   iconSpinning: root.vault.fpBusy
                   selected: true
                   accent: Color.accent
@@ -2335,7 +2335,7 @@ Panel {
                   anchors.verticalCenter: parent.verticalCenter
                   visible: modelData.setup ? !modelData.ready : !modelData.installed
                   text: modelData.setup ? "Set up" : "Install"
-                  iconText: modelData.setup ? "󰈷" : "󰐕"
+                  iconText: modelData.setup ? (modelData.key === "faceAuth" ? "󰱻" : "󰈷") : "󰐕"
                   tooltipText: modelData.setup
                     ? modelData.setupHint
                     : root.vault.installHint([modelData.pkg])

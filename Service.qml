@@ -5683,7 +5683,7 @@ Item {
   // What each method's messages call it.
   function pamText(kind) {
     return kind === "face"
-      ? { icon: "󰄀", name: "Face", noun: "face", setting: "faceUnlock", prompt: "Look at the camera..." }
+      ? { icon: "", name: "Face", noun: "face", setting: "faceUnlock", prompt: "Look at the camera..." }
       : { icon: "󰈷", name: "Fingerprint", noun: "fingerprint", setting: "fingerprintUnlock",
           prompt: "Touch the fingerprint reader..." }
   }
@@ -5720,7 +5720,7 @@ Item {
     root[kind + "Error"] = ""
     root[kind + "Authorized"] = false
     root[kind + "Scanning"] = true
-    root[kind + "Message"] = t.icon + "  " + t.prompt
+    root[kind + "Message"] = (t.icon ? t.icon + "  " : "") + t.prompt
     if (!pam.start()) {
       root[kind + "Scanning"] = false
       root[kind + "Message"] = ""
@@ -5745,7 +5745,7 @@ Item {
       root[kind + "Authorized"] = true
       pamUnlockKind = kind
       // The button under this says "Unlocking..." on its own now.
-      root[kind + "Message"] = t.icon + "  " + t.name + " verified"
+      root[kind + "Message"] = (t.icon ? t.icon + "  " : "") + t.name + " verified"
       if (quickUnlockAvailable && accountId && envelopeSummary && envelopeSummary.fingerprint) {
         openEnvelopeForPam(kind)
         return
