@@ -17,7 +17,7 @@ const source = read("Service.qml")
 
 const functions = ["beginEpochOperation", "invalidateEpochOperation", "beginVaultRead", "vaultReadIsStale",
   "vaultProcBusy", "vaultReadRunning", "startVaultRead", "supersededVaultRead", "finishScrubRun",
-  "loadItems", "abandonSyncReload", "startVaultListRead", "vaultListEnv", "onListFinished", "onListProcessExited",
+  "loadItems", "loadPendingMetadata", "abandonSyncReload", "startVaultListRead", "vaultListEnv", "onListFinished", "onListProcessExited",
   "loadOrganizations", "onListOrgsFinished", "loadFolders", "onListFoldersFinished",
   "loadOrgCollections", "onOrgCollectionsLoaded", "loadSends", "onSendsLoaded",
   "openDetail", "onDetailFinished", "itemNeedsReprompt", "dropVaultState", "listSnapshotOutdated",

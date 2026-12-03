@@ -4887,8 +4887,9 @@ Item {
       status = "unlocked"
       currentScreen = "main"
       ensureItemsFresh()
-      // Held back while an early list read ran on an unconfirmed session.
-      loadPendingMetadata()
+      // Held back while an early list read ran on an unconfirmed session. With
+      // no rows yet, it waits for the list (deferredMetadataTimer).
+      if (items.length > 0) loadPendingMetadata()
       resetAutoLockTimer()
       focusAppropriateField()
       // No lastSync means an empty local vault: `bw login` swallows a failed
@@ -8584,14 +8585,15 @@ Item {
     return true
   }
 
-  // Items, organizations and folders together: each is its own bw start, and
-  // bw spends most of one waiting, so queueing them only added ~3 s. On a
-  // session `bw status` has not confirmed yet, the metadata waits for it.
+  // Items first; organizations and folders wait for deferredMetadataTimer.
+  // Every bw locks data.json for each read of its state and sleeps 100 ms or
+  // more when another bw holds it, so the three started together made the
+  // item list about 0.5 s slower. On a session `bw status` has not confirmed
+  // yet, the metadata waits for that as well.
   function beginInitialVaultLoad(showSpinner, forceMetadata) {
     metadataLoadPending = true
     metadataForceRefresh = forceMetadata === true
     loadItems(showSpinner)
-    loadPendingMetadata()
   }
 
   function loadPendingMetadata() {
@@ -8632,6 +8634,8 @@ Item {
     listReadMode = Model.vaultListMode(dependencies)
     if (listReadMode === "blocked") {
       isLoading = false
+      // No list read to wait for.
+      loadPendingMetadata()
       abandonSyncReload()
       errorMessage = Model.vaultListBlockedMessage(dependencies)
       listReadError = errorMessage
@@ -8802,6 +8806,8 @@ Item {
     isSyncing = false
     syncReloadPending = false
     backgroundSync = false
+    // The metadata no longer waits for a list that is not coming.
+    loadPendingMetadata()
     metadataLoadPending = false
     metadataForceRefresh = false
     if (statusRefreshAfterItems) {

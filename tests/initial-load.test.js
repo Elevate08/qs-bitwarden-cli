@@ -14,9 +14,8 @@ const { check, done } = createSuite("initial-load")
 const bodyOf = name => functionBody(panelSrc, name)
 
 const initial = bodyOf("beginInitialVaultLoad")
-check("initial loading starts the item list, then the metadata",
-  /loadItems\(/.test(initial) && /loadPendingMetadata\(\)/.test(initial)
-    && initial.indexOf("loadItems(") < initial.indexOf("loadPendingMetadata()"),
+check("initial loading starts the item list alone; the metadata waits for it",
+  /loadItems\(/.test(initial) && !/loadPendingMetadata\(\)|loadOrganizations\(|loadFolders\(/.test(initial),
   initial)
 const pendingMeta = bodyOf("loadPendingMetadata")
 check("metadata starts only for a confirmed session",
@@ -35,8 +34,8 @@ check("an early read never feeds the SSH agent",
     && /useAgent\s*=\s*!retrying\s*&&\s*!listReadEarly/.test(startRead),
   startRead)
 const statusDone = bodyOf("onStatusFinished")
-check("a confirmed unlock starts the metadata the early read held back",
-  /ensureItemsFresh\(\)\s*\n\s*\/\/[^\n]*\n\s*loadPendingMetadata\(\)/.test(statusDone),
+check("a confirmed unlock starts the held-back metadata only beside rows already shown",
+  /ensureItemsFresh\(\)\s*\n(?:\s*\/\/[^\n]*\n)+\s*if\s*\(items\.length\s*>\s*0\)\s*loadPendingMetadata\(\)/.test(statusDone),
   statusDone)
 
 for (const source of ["onUnlockSuccess", "onSessionHandoff"]) {
