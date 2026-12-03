@@ -3556,7 +3556,7 @@ Panel {
               id: searchField
               width: parent.width - quickAccessBtn.width - parent.spacing
                 - (root.vault.searchQuery ? clearSearchBtn.width + parent.spacing : 0)
-              placeholderText: "Search or filter  (type:login  has:totp  is:fav  folder:\u2026)"
+              placeholderText: "Search or filter (type: has: is:fav folder:)"
               // Bound, never assigned here: an assignment breaks the binding,
               // and a later clear (panel closed, lock) leaves old text behind.
               text: root.vault.searchQuery

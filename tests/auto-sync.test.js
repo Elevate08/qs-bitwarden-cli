@@ -478,7 +478,6 @@ check("and reaches isSyncing nowhere else",
 // The footer is the last thing in the panel's column, and the scrolling areas
 // above it leave it room under the panel's 640 cap: the list is 342 side by
 // side (was 380) and 286 compact (was 320), a compact detail 346 (was 380).
-
 {
   const code = panel.replace(/"(?:[^"\\\n]|\\.)*"|\/\/[^\n]*/g, "")
   const open = code.lastIndexOf("{", code.indexOf("id: mainColumn"))
@@ -491,7 +490,7 @@ check("and reaches isSyncing nowhere else",
   }
   eq("the footer is the main column's last child", last, "SyncStatusFooter")
   check("the lists and the compact detail leave it room",
-    /height: root\.splitView \? Style\.space\(342\) : Style\.space\(286\)/.test(panel)
+    /height: \(?root\.splitView \? Style\.space\(342\) : Style\.space\(286\)\)?/.test(panel)
       && /Math\.min\(Style\.space\(346\), detailContentColumn\.implicitHeight\)/.test(panel), "heights")
 }
 done()
