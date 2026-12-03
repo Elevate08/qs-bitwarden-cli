@@ -153,9 +153,13 @@ check("ItemIcon draws only the URL websiteIconUrl() gives",
 check("the glyph stays until the image has loaded",
   /imageShown: imageUrl !== "" && favicon\.status === Image\.Ready/.test(icon)
     && /visible: !icon\.imageShown/.test(icon))
-check("icons are decoded at device pixels, not logical ones",
-  /pixelSize: Math\.ceil\(size \* Math\.max\(1, Screen\.devicePixelRatio/.test(icon)
-    && /sourceSize\.width: icon\.pixelSize/.test(icon) && /sourceSize\.height: icon\.pixelSize/.test(icon))
+check("icons are decoded at the window's device pixels, once its ratio is known",
+  /Window\.window\.devicePixelRatio/.test(icon)
+    && /pixelSize: Math\.round\(size \* ratio\)/.test(icon)
+    && /sourceSize: Qt\.size\(icon\.pixelSize, icon\.pixelSize\)/.test(icon)
+    && /width: icon\.pixelSize \/ icon\.ratio/.test(icon)
+    && /smooth: false/.test(icon)
+    && /imageUrl: pending \|\| !ratioKnown \? ""/.test(icon))
 check("search spans both panes", /id: vaultSearchBar[\s\S]{0,600}id: searchField/.test(panel)
     && panel.indexOf("id: vaultSearchBar") < panel.indexOf("id: vaultSplit"))
 check("x reaches the detail and Sends list through the kit's deleteRequested",

@@ -20,14 +20,51 @@ Item {
   property int size: 20
   property int glyphSize: Math.round(size * 0.85)
 
-  readonly property string imageUrl: pending ? ""
+  // Nothing is loaded until the decode ratio is known.
+  readonly property string imageUrl: pending || !ratioKnown ? ""
     : Model.websiteIconUrl(item, showWebsiteIcons, serverUrl)
-  // The image's size in device pixels on this item's screen.
-  readonly property int pixelSize: Math.ceil(size * Math.max(1, Screen.devicePixelRatio || 1))
+  // The window's device pixel ratio, which on a scaled Wayland output is not
+  // Screen's (1.33 against 2); 0 while there is no window. Qt before 6.11 has
+  // no such property on a window.
+  readonly property real windowRatio: Window.window
+    ? (Window.window.devicePixelRatio || Screen.devicePixelRatio) : 0
+  // The ratio the icon is decoded for. Assigned, never bound: each new decode
+  // size is another request to the icon service, and a window being shown
+  // reads 1 for a moment, then its real ratio, and has none once hidden.
+  property real decodeRatio: 0
+  property bool ratioKnown: false
+  readonly property real ratio: decodeRatio || Screen.devicePixelRatio || 1
+  // The image's size in the window's device pixels.
+  readonly property int pixelSize: Math.round(size * ratio)
   readonly property bool imageShown: imageUrl !== "" && favicon.status === Image.Ready
 
   implicitWidth: size
   implicitHeight: size
+
+  function takeRatio() {
+    if (windowRatio <= 0) return
+    decodeRatio = windowRatio
+    ratioKnown = true // after the ratio, so the first load has its size
+  }
+
+  // A window not yet on screen reports whole numbers (the screen's 2, then 1)
+  // before its own ratio. So a fraction is taken at once, and a row scrolled
+  // into view has no delay; a whole number has to hold still first.
+  function watchRatio() {
+    if (windowRatio <= 0) return
+    if (windowRatio === decodeRatio) ratioSettle.stop() // back before it held
+    else if (!ratioKnown && windowRatio % 1 !== 0) takeRatio()
+    else ratioSettle.restart()
+  }
+
+  onWindowRatioChanged: watchRatio()
+  Component.onCompleted: watchRatio()
+
+  Timer {
+    id: ratioSettle
+    interval: 50
+    onTriggered: icon.takeRatio()
+  }
 
   Text {
     id: glyph
@@ -54,22 +91,24 @@ Item {
 
   Image {
     id: favicon
-    // Whole pixels: a half-pixel offset resamples the image again.
+    // Whole logical pixels, which at 1.33 can still start part-way into a
+    // device pixel; see `smooth`.
     x: Math.round((parent.width - width) / 2)
     y: Math.round((parent.height - height) / 2)
-    width: icon.size
-    height: icon.size
+    width: icon.pixelSize / icon.ratio
+    height: icon.pixelSize / icon.ratio
     visible: icon.imageShown
     source: icon.imageUrl
     // Off the GUI thread, and kept: a list scrolls back past the same rows.
     asynchronous: true
     cache: true
     fillMode: Image.PreserveAspectFit
-    smooth: true
-    // Decoded at the screen pixels it covers, so the service's 32-64 px icon
-    // is scaled once and drawn about 1:1. sourceSize is in device pixels for a
-    // raster image: plain `size` is stretched blurry on a scaled display.
-    sourceSize.width: icon.pixelSize
-    sourceSize.height: icon.pixelSize
+    // Nearest sampling: drawn 1:1, each texel then lands on one device pixel
+    // wherever the row sits. Filtering would blur it across two.
+    smooth: false
+    // Decoded at exactly the device pixels it is drawn on, so the service's
+    // icon is scaled once and then drawn 1:1. sourceSize is in device pixels
+    // for a raster image. One binding: width and height set apart load twice.
+    sourceSize: Qt.size(icon.pixelSize, icon.pixelSize)
   }
 }
