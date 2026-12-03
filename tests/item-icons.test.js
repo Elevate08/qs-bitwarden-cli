@@ -91,6 +91,12 @@ check("no item gets none", Model.websiteIconUrl(null, true, "") === "")
 check("an unusable server address means no icon rather than a guess",
   Model.websiteIconUrl(login("https://github.com"), true, "javascript:alert(1)") === "")
 
+// natural size, size drawn (device pixels), shown
+for (const [natural, needed, want] of [[64, 48, true], [32, 48, true], [24, 48, true], [18, 18, true], [18, 32, false]]) {
+  check(`a ${natural} px icon drawn at ${needed} px is ${want ? "" : "not "}shown`,
+    Model.websiteIconSharpEnough(natural, needed) === want)
+}
+
 // --- glyphs --------------------------------------------------------------------
 
 check("a plain login keeps the type glyph",
@@ -151,14 +157,15 @@ check("ItemIcon draws only the URL websiteIconUrl() gives",
   /Model\.websiteIconUrl\(item, showWebsiteIcons, serverUrl\)/.test(icon)
     && (icon.match(/source:/g) || []).length === 1 && /source: icon\.imageUrl/.test(icon))
 check("the glyph stays until the image has loaded",
-  /imageShown: imageUrl !== "" && favicon\.status === Image\.Ready/.test(icon)
+  /imageShown: imageUrl !== "" && favicon\.status === Image\.Ready\s*&& Model\.websiteIconSharpEnough\(decodedPx, pixelSize\)/.test(icon)
+    && !/fillMode/.test(icon)
     && /visible: !icon\.imageShown/.test(icon))
 check("icons are decoded at the window's device pixels, once its ratio is known",
   /Window\.window\.devicePixelRatio/.test(icon)
     && /pixelSize: Math\.round\(size \* ratio\)/.test(icon)
     && /sourceSize: Qt\.size\(icon\.pixelSize, icon\.pixelSize\)/.test(icon)
-    && /width: icon\.pixelSize \/ icon\.ratio/.test(icon)
-    && /smooth: false/.test(icon)
+    && /width: Math\.round\(icon\.pixelSize \* implicitWidth [^\n]*\/ icon\.ratio/.test(icon)
+    && /smooth: icon\.decodedPx < icon\.pixelSize/.test(icon)
     && /imageUrl: pending \|\| !ratioKnown \? ""/.test(icon))
 check("icon sizes, and the widths that make room for them",
   /size: Style\.space\(24\)\s*glyphSize: Style\.font\.title/.test(panel)

@@ -3589,6 +3589,13 @@ function websiteIconUrl(item, showWebsiteIcons, serverUrl) {
   return base ? base + "/" + host + "/icon.png" : ""
 }
 
+// Whether a loaded icon is worth showing: one that covers the pixels it is
+// drawn on, or is at least 24 px. A smaller one stretched is worse than the
+// glyph.
+function websiteIconSharpEnough(naturalPx, neededPx) {
+  return naturalPx >= neededPx || naturalPx >= 24
+}
+
 // -------------------------------------------------------------------------
 // Attachments
 // -------------------------------------------------------------------------

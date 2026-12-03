@@ -5,7 +5,8 @@ import "BitwardenModel.js" as Model
 // An item's icon, drawn as Bitwarden's clients draw it: a login's website
 // icon when "Show website icons" is on and the icon service has one, the
 // glyph from itemIconGlyph() (type, app or card-brand mark) otherwise. The
-// glyph stays until the image has loaded, and comes back if it fails.
+// glyph stays until the image has loaded, and comes back if it fails or the
+// image is too small to draw sharply.
 Item {
   id: icon
 
@@ -36,7 +37,11 @@ Item {
   readonly property real ratio: decodeRatio || Screen.devicePixelRatio || 1
   // The image's size in the window's device pixels.
   readonly property int pixelSize: Math.round(size * ratio)
+  // The decoded image's long side: the source's own where that is smaller than
+  // asked for, as Qt only scales down on the default fill mode.
+  readonly property int decodedPx: Math.max(favicon.implicitWidth, favicon.implicitHeight)
   readonly property bool imageShown: imageUrl !== "" && favicon.status === Image.Ready
+    && Model.websiteIconSharpEnough(decodedPx, pixelSize)
 
   implicitWidth: size
   implicitHeight: size
@@ -95,18 +100,20 @@ Item {
     // device pixel; see `smooth`.
     x: Math.round((parent.width - width) / 2)
     y: Math.round((parent.height - height) / 2)
-    width: icon.pixelSize / icon.ratio
-    height: icon.pixelSize / icon.ratio
+    // The box's long side, keeping the source's shape: a PreserveAspect fill
+    // mode would have Qt enlarge a small source on load and hide its size.
+    width: Math.round(icon.pixelSize * implicitWidth / Math.max(1, icon.decodedPx)) / icon.ratio
+    height: Math.round(icon.pixelSize * implicitHeight / Math.max(1, icon.decodedPx)) / icon.ratio
     visible: icon.imageShown
     source: icon.imageUrl
     // Off the GUI thread, and kept: a list scrolls back past the same rows.
     asynchronous: true
     cache: true
-    fillMode: Image.PreserveAspectFit
-    // Nearest sampling: drawn 1:1, each texel then lands on one device pixel
-    // wherever the row sits. Filtering would blur it across two.
-    smooth: false
-    // Decoded at exactly the device pixels it is drawn on, so the service's
+    // Nearest sampling for a source drawn 1:1: each texel then lands on one
+    // device pixel wherever the row sits. A smaller source that is stretched
+    // is filtered.
+    smooth: icon.decodedPx < icon.pixelSize
+    // Decoded at no more than the device pixels it is drawn on, so a large
     // icon is scaled once and then drawn 1:1. sourceSize is in device pixels
     // for a raster image. One binding: width and height set apart load twice.
     sourceSize: Qt.size(icon.pixelSize, icon.pixelSize)

@@ -382,7 +382,8 @@
 
 - **Website icons are sharper and a little larger.** Each is now drawn at the
   exact size of the pixels it covers on a scaled display, and the icons in
-  the lists and item headings have grown.
+  the lists and item headings have grown. A site whose icon is too small to
+  be sharp keeps the type glyph.
 - **Entries show sooner after an unlock.** The folder and organization lists
   are read once the items are on screen, no longer beside them. Every `bw`
   locks its `data.json` for each read of its state and waits 100 ms or more
