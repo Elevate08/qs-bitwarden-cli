@@ -3810,7 +3810,7 @@ Panel {
                       color: itemData.favorite ? Color.accent : root.fg
                       pendingColor: root.dim
                       fontFamily: root.fontFamily
-                      size: Style.space(20)
+                      size: Style.space(24)
                       glyphSize: Style.font.title
                     }
 
@@ -3819,7 +3819,7 @@ Panel {
                       anchors.verticalCenter: parent.verticalCenter
                       // Beside the detail the buttons are not drawn, so
                       // they take no room from the name.
-                      width: parent.width - Style.space(20)
+                      width: parent.width - Style.space(24)
                         - (root.splitView ? 0 : itemRow.actionButtonsWidth) - Style.space(28)
                       spacing: Style.space(1)
 
@@ -4286,13 +4286,13 @@ Panel {
                     serverUrl: root.vault.accountServer
                     color: (root.vault.detailItem && root.vault.detailItem.favorite) ? Color.accent : root.fg
                     fontFamily: root.fontFamily
-                    size: Style.space(30)
-                    glyphSize: Style.space(26)
+                    size: Style.space(36)
+                    glyphSize: Style.space(31)
                   }
 
                   Column {
                     anchors.verticalCenter: parent.verticalCenter
-                    width: parent.width - Style.space(40)
+                    width: parent.width - Style.space(46)
                     spacing: Style.space(2)
 
                     Row {
