@@ -213,4 +213,7 @@ for (const row of results) {
     + `  ${(row.openNew.toFixed(2) + "ms").padStart(17)}`
     + `  ${(row.openSame.toFixed(2) + "ms").padStart(18)}`)
 }
+// Six hidden buttons a row cost about 1 ms each to build, on every row drawn.
+check("a list row builds its action buttons only once it is selected or hovered",
+  /Loader \{\s*id: actionButtonsRow[\s\S]{0,400}active: \(isSelected \|\| isHovered\) && !root\.splitView/.test(read("Panel.qml")), "")
 done()
