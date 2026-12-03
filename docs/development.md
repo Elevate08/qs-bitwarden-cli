@@ -114,6 +114,16 @@ instead of 2.7-3.0 s, and `get item`/`password`/`totp` 1.25 s instead of
 3.1 s, each with identical output and exit code. `tests/bw-fast-exit.test.js`
 covers the guard that keeps the preload to `bw` itself.
 
+The preload does not exit while a file request is in flight. `bw` saves state
+after it has answered, under a `proper-lockfile` lock on `data.json` (a
+`data.json.lock` directory). The library notes a lock for removal on exit only
+after three requests, and forgets it before the `rmdir` of a release, so an
+exit in between left the directory behind and the next `bw` waited the 10 s it
+takes to count as stale. With `bw` 2026.2.0 and a 500-item test vault a lone
+`bw list items` left the directory behind in 8 of 50 runs, and a read stalled
+in 4 of 36 groups of three overlapping reads; with the wait, in none of 50 and
+none of 60. The wait adds about 0.1 s to `bw list items`.
+
 Node's compile cache (`NODE_COMPILE_CACHE`) is the opt-in `bwCompileCache`
 setting, off by default. With it on, `bwEnv()` gives `bw` the directory
 `Model.bwCompileCacheCommand()` printed once it had checked it; with it off,

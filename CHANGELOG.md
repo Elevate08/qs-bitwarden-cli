@@ -432,6 +432,12 @@
 
 ### Fixed
 
+- **`bw` no longer leaves its lock behind.** The preload that lets `bw` exit
+  as soon as it has answered could end it while it was taking or releasing
+  the lock on its `data.json`. The lock then stayed until it counted as
+  stale, and the next `bw` command -- the item list, a copy, a TOTP code --
+  waited about 10 s. The preload now waits for file requests in flight,
+  which adds about 0.1 s to the item list read.
 - **Bar shield icon sizing and badge placement.** The custom bar shield now
   sizes itself from the glyph's painted ink bounds plus badge overhang instead
   of filling a zero-sized parent loader, keeping the lock and install badges
