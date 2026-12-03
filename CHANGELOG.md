@@ -376,6 +376,13 @@
 
 ### Changed
 
+- **Entries show sooner after an unlock.** The folder and organization lists
+  are read once the items are on screen, no longer beside them. Every `bw`
+  locks its `data.json` for each read of its state and waits 100 ms or more
+  when another `bw` holds it, so the three reads started together slowed the
+  item list. With `bw` 2026.2.0 and a 500-item test vault the rows appeared
+  about 0.4 s sooner (1.9 s to 1.5 s); folder and organization names follow
+  about a second after the rows, where they used to be ready first.
 - **The release workflows take less on trust.** One file,
   `.github/release-assets.txt`, now names every asset of a release. The job
   that attests and publishes stops unless the run's artifacts hold exactly

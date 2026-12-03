@@ -8,7 +8,7 @@ const Model = loadModule()
 const source = read("Service.qml")
 const functions = ["autoSyncIdle", "maybeAutoSync", "syncVault", "onSyncFinished",
   "onListFinished", "dropVaultState", "beginVaultRead", "vaultReadIsStale",
-  "beginEpochOperation", "epochOperationIsStale", "loadItems", "abandonSyncReload",
+  "beginEpochOperation", "epochOperationIsStale", "loadItems", "loadPendingMetadata", "abandonSyncReload",
   "vaultProcBusy", "vaultReadRunning", "startVaultRead", "supersededVaultRead"]
 const deps = Model.parseDependencies("bw=1\njq=1\nomarchy=1", null, {})
 const noJq = Model.parseDependencies("bw=1\njq=0\nomarchy=1", null, {})
