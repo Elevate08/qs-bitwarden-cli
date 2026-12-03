@@ -216,4 +216,8 @@ for (const row of results) {
 // Six hidden buttons a row cost about 1 ms each to build, on every row drawn.
 check("a list row builds its action buttons only once it is selected or hovered",
   /Loader \{\s*id: actionButtonsRow[\s\S]{0,400}active: \(isSelected \|\| isHovered\) && !root\.splitView/.test(read("Panel.qml")), "")
+// An unbuilt Loader is 0 wide: the name would move as the buttons appear.
+check("the row's name keeps room for the buttons before they are built",
+  /- \(root\.splitView \? 0 : itemRow\.actionButtonsWidth\)/.test(read("Panel.qml"))
+    && !/actionButtonsRow\.implicitWidth/.test(read("Panel.qml")), "")
 done()
