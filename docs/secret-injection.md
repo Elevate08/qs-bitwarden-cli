@@ -52,7 +52,8 @@ it. `--no-masking` hands the terminal straight to the command. A value
 shorter than four bytes is never masked, since masking every `1` or `yes`
 would hide nothing. Masking holds back output that might be the start of a
 value until the next output settles it. After a short pause the held output
-is let through, so a prompt is never left hidden.
+is let through, with any whole value in it still masked, so a prompt is never
+left hidden.
 
 ## The card
 
