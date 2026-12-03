@@ -4,8 +4,8 @@ import qs.Ui
 import "BitwardenModel.js" as Model
 
 // What is still running while the vault is unlocked: an armed auto-type, a
-// secret waiting to be cleared from the clipboard, live SSH approvals. Takes
-// no space with none. Stateless: the vault holds the state and the countdown.
+// secret waiting to be cleared from the clipboard, live SSH and secret
+// injection approvals. Takes no space with none. Stateless: the vault holds the state and the countdown.
 Column {
   id: strip
 
@@ -78,5 +78,12 @@ Column {
     label: Model.sshGrantsSummary(strip.vault.sshGrants)
     actionText: "Revoke all"
     onTriggered: strip.vault.revokeAllSshGrants()
+  }
+
+  Pill {
+    visible: strip.vault.secretGrants.length > 0
+    label: Model.secretGrantsSummary(strip.vault.secretGrants)
+    actionText: "Revoke all"
+    onTriggered: strip.vault.revokeSecretGrants()
   }
 }

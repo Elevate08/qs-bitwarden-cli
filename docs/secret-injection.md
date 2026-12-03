@@ -10,6 +10,24 @@ Settings → Secret Injection. The vault helper then opens a socket while the
 vault is unlocked, and closes it on lock, logout, account switch, when you
 turn it off, and when the helper exits.
 
+## Setting it up
+
+**Install on PATH.** With the setting on, Settings → Secret Injection offers
+**Install on PATH**, which links `~/.local/bin/qs-bitwarden-run` to the
+command, so you can type `qs-bitwarden-run` if `~/.local/bin` is on your
+`PATH`. The plugin replaces or removes that path only while it is a symlink
+into the plugin's own directory; a file, or a link to anything else, is left
+alone, and the settings screen says so. Turning the setting off removes the
+link. Remove the link before you remove the plugin, or it is left pointing at
+nothing. **Copy Path** copies the command's full path.
+
+**Copy a reference.** With the setting on, `Ctrl+K` on an item offers
+**Copy bw:// … ref** for each field it has. The reference uses the item's name,
+or its id where the name is shared or would need quoting. A reference holds no
+value, so it is copied as ordinary text and not cleared. A custom field is not
+offered if its name holds `/` or quoting characters, or is used twice in the
+item.
+
 ## References
 
 ```
@@ -53,6 +71,95 @@ shorter than four bytes is never masked, since masking every `1` or `yes`
 would hide nothing. Masking holds back output that might be the start of a
 value until the next output settles it. After a short pause the held output
 is let through, so a prompt is never left hidden.
+
+## Recipes
+
+These assume `qs-bitwarden-run` is on your `PATH` and that the items named
+exist. The vault must be unlocked, and each run asks on the card.
+
+**Shell functions**, so a tool asks Bitwarden instead of reading a credential
+stored on disk. `--no-masking` hands the tool your terminal, which interactive
+tools need; its output is then not masked.
+
+```sh
+# bash and zsh
+gh()     { GH_TOKEN='bw://GitHub/custom:TOKEN' qs-bitwarden-run run --no-masking -- gh "$@"; }
+stripe() { STRIPE_API_KEY='bw://Stripe/password' qs-bitwarden-run run --no-masking -- stripe "$@"; }
+psql()   { PGPASSWORD='bw://Prod DB/password' qs-bitwarden-run run --no-masking -- psql "$@"; }
+aws() {
+  AWS_ACCESS_KEY_ID='bw://AWS/username' AWS_SECRET_ACCESS_KEY='bw://AWS/password' \
+    qs-bitwarden-run run --no-masking -- aws "$@"
+}
+```
+
+```fish
+# ~/.config/fish/functions/gh.fish
+function gh --wraps gh
+    GH_TOKEN='bw://GitHub/custom:TOKEN' qs-bitwarden-run run --no-masking -- gh $argv
+end
+```
+
+A function covers what you type in that shell; scripts and other programs run
+the tool without it. Remove the credential the tool had already stored (for
+example with `gh auth logout`, or from `~/.aws/credentials` or `~/.pgpass`),
+or it is still on disk.
+
+**An env file you can commit.** `.env.secrets` holds references, not values.
+Item and field names are still visible to anyone who reads the repository.
+
+```sh
+# .env.secrets
+DATABASE_PASSWORD=bw://Prod DB/password
+STRIPE_API_KEY=bw://Stripe/password
+```
+
+```sh
+qs-bitwarden-run run --env-file .env.secrets -- npm run dev
+```
+
+**mise** tasks:
+
+```toml
+# mise.toml
+[tasks.dev]
+run = "qs-bitwarden-run run --env-file .env.secrets -- npm run dev"
+```
+
+**direnv** can set references for a directory. They stay references except in
+a command run through `qs-bitwarden-run`.
+
+```sh
+# .envrc
+export DATABASE_PASSWORD='bw://Prod DB/password'
+```
+
+```sh
+qs-bitwarden-run run -- npm run dev
+```
+
+**MCP servers and coding agents.** Put a reference where the config would hold
+an API key, and start the server through `run`. `--no-masking` leaves the
+server's standard input and output untouched. Give the full path as `command`
+if the client does not see `~/.local/bin`.
+
+```json
+{
+  "mcpServers": {
+    "example": {
+      "command": "qs-bitwarden-run",
+      "args": ["run", "--no-masking", "--", "npx", "-y", "your-mcp-server"],
+      "env": { "EXAMPLE_API_KEY": "bw://Example/password" }
+    }
+  }
+}
+```
+
+The server asks when the client starts it, so have the vault unlocked; a
+client with a short startup timeout may give up before you answer. This keeps
+the key out of the config file, not out of reach: the server has it, and any
+program running as you, the agent included, can read the server's
+environment. An agent can also make requests of its own, so read the card
+before you approve.
 
 ## The card
 

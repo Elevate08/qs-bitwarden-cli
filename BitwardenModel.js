@@ -7094,6 +7094,196 @@ function secretRunPath(pluginDir, source, arch) {
   return helperPath(pluginDir, SECRET_RUN_SPEC, source, arch)
 }
 
+// "Install on PATH": a symlink ~/.local/bin/qs-bitwarden-run to the command.
+// It is this plugin's only while it points inside the plugin's directory;
+// anything else at that path is the user's and is never replaced or removed.
+var SECRET_LINK_REL = ".local/bin/qs-bitwarden-run"
+var SECRET_LINK_EXIT_NO_HOME = 3
+var SECRET_LINK_EXIT_PARENT = 4
+var SECRET_LINK_EXIT_FOREIGN = 6
+var SECRET_LINK_EXIT_WRITE = 7
+var SECRET_LINK_EXIT_TARGET = 8
+
+function secretRunLinkDisplayPath() {
+  return "~/" + SECRET_LINK_REL
+}
+
+// $1 is the plugin's directory and $2 the command: positional arguments,
+// never part of the script. A target with "." or ".." in it could leave the
+// directory it appears to be in, so it is not ours.
+function secretRunLinkCommand(body, pluginDir, target) {
+  var script = "test -n \"${HOME:-}\" || exit " + SECRET_LINK_EXIT_NO_HOME + "; "
+    + "__link=\"$HOME/" + SECRET_LINK_REL + "\"; "
+    + "__owned() { local __to; [ -n \"$1\" ] || return 1; __to=\"$(readlink -- \"$__link\")\" || return 1; "
+    + "case \"$__to\" in */../*|*/..|*/./*) return 1;; \"$1\"/*) return 0;; *) return 1;; esac; }; "
+    + body
+  return ["bash", "-c", cappedScript(script, MAX_STDERR_BYTES), "bash",
+    cleanAbsoluteDir(pluginDir), String(target || "")]
+}
+
+function secretRunLinkInspectCommand(pluginDir, target) {
+  return secretRunLinkCommand("if [ -L \"$__link\" ]; then "
+    + "  if ! __owned \"$1\"; then echo foreign-link; "
+    + "  elif [ \"$(readlink -- \"$__link\")\" = \"$2\" ]; then echo installed; else echo stale; fi; "
+    + "elif [ -e \"$__link\" ]; then echo not-a-link; else echo missing; fi", pluginDir, target)
+}
+
+// -T never writes into a directory that appeared at the path; without -f, a
+// path that something else took meanwhile is left to it.
+function secretRunLinkInstallCommand(pluginDir, target) {
+  var refuse = "exit " + SECRET_LINK_EXIT_TARGET
+  return secretRunLinkCommand("[ -n \"$1\" ] && [ -x \"$2\" ] || " + refuse + "; "
+    + "case \"$2\" in */../*) " + refuse + ";; \"$1\"/*) ;; *) " + refuse + ";; esac; "
+    + "mkdir -p -- \"$HOME/.local/bin\" || exit " + SECRET_LINK_EXIT_PARENT + "; "
+    + "if [ -L \"$__link\" ]; then "
+    + "  __owned \"$1\" || exit " + SECRET_LINK_EXIT_FOREIGN + "; "
+    + "  ln -sfnT -- \"$2\" \"$__link\" || exit " + SECRET_LINK_EXIT_WRITE + "; "
+    + "elif [ -e \"$__link\" ]; then exit " + SECRET_LINK_EXIT_FOREIGN + "; "
+    + "else ln -sT -- \"$2\" \"$__link\" || exit " + SECRET_LINK_EXIT_WRITE + "; fi; "
+    + "echo installed", pluginDir, target)
+}
+
+function secretRunLinkRemoveCommand(pluginDir) {
+  return secretRunLinkCommand("if [ ! -L \"$__link\" ]; then "
+    + "  [ ! -e \"$__link\" ] || exit " + SECRET_LINK_EXIT_FOREIGN + "; echo absent; exit 0; fi; "
+    + "__owned \"$1\" || exit " + SECRET_LINK_EXIT_FOREIGN + "; "
+    + "rm -f -- \"$__link\" || exit " + SECRET_LINK_EXIT_WRITE + "; "
+    + "echo removed", pluginDir, "")
+}
+
+function uninspectedSecretRunLink() {
+  return { state: "unknown", installable: false, removable: false, message: "" }
+}
+
+function parseSecretRunLinkInspection(raw) {
+  var where = secretRunLinkDisplayPath()
+  var verdicts = {
+    "installed": ["installed", "On PATH: " + where + " points at this command."],
+    "stale": ["stale", where + " points at another path inside this plugin. Update it to use this command."],
+    "missing": ["missing", "Not on PATH: there is no " + where + "."],
+    "foreign-link": ["conflict", where + " is a symlink to something outside this plugin, so it is "
+      + "left alone. Remove it yourself to install this command there."],
+    "not-a-link": ["conflict", where + " already exists and is not a symlink, so it is left alone. "
+      + "Move or remove it yourself to install this command there."]
+  }
+  var verdict = String(raw === undefined || raw === null ? "" : raw).trim()
+  if (!verdicts.hasOwnProperty(verdict)) return uninspectedSecretRunLink()
+  var state = verdicts[verdict][0]
+  return {
+    state: state,
+    installable: state === "missing" || state === "stale",
+    removable: state === "installed" || state === "stale",
+    message: verdicts[verdict][1]
+  }
+}
+
+function parseSecretRunLinkResult(exitCode, stdout) {
+  var where = secretRunLinkDisplayPath()
+  var failures = {}
+  failures[SECRET_LINK_EXIT_NO_HOME] = { code: "NO_HOME", message: "No HOME is set, so there is no " + where + "." }
+  failures[SECRET_LINK_EXIT_PARENT] = { code: "PARENT", message: "Could not create ~/.local/bin." }
+  failures[SECRET_LINK_EXIT_FOREIGN] = { code: "FOREIGN",
+    message: where + " is not this plugin's link, so it was left untouched." }
+  failures[SECRET_LINK_EXIT_TARGET] = { code: "TARGET", message: "The command is not there to link to." }
+  return parseExitCodeResult(exitCode, stdout, function(out) {
+    if (out === "installed") return { ok: true, code: "INSTALLED", message: "Linked " + where + "." }
+    if (out === "removed") return { ok: true, code: "REMOVED", message: "Removed " + where + "." }
+    if (out === "absent") return { ok: true, code: "ABSENT", message: "There was no " + where + " to remove." }
+    return null
+  }, failures, "Could not update " + where + ".")
+}
+
+// bw:// references (secret-run/src/reference.rs, vault/src/store.rs). The
+// item is everything up to the last "/", so a name may hold slashes and a
+// field may not. Limits are in characters.
+var SECRET_REF_MAX_ITEM = 256
+var SECRET_REF_MAX_CUSTOM = 128
+// The linked ids the helper resolves (store.rs reference_in()).
+var SECRET_REF_LINKED_IDS = [100, 101, 303, 305, 412, 414, 415]
+
+// A name fit to paste: within the parser's rules, and nothing that quoting,
+// an env file (" #", trimmed ends) or a template ("}}") would change.
+function secretRefSafeName(text, max) {
+  var value = String(text || "")
+  if (value === "" || value !== value.trim()) return false
+  if (value.replace(/[\uD800-\uDBFF][\uDC00-\uDFFF]/g, "_").length > max) return false
+  if (/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2066-\u2069\ufeff]/.test(value)) return false
+  return !/["'`\\$]|\{\{|\}\}|\s#/.test(value)
+}
+
+// The item by name where that finds only this one, else by id. The helper
+// tries ids first (store.rs Store::find), so a name that is another item's id
+// would find that item. "Untitled" stands in here for an item with no name.
+function secretRefItem(item, items) {
+  var id = String((item && item.id) || "")
+  if (!id) return ""
+  var name = String(item.name || "")
+  if (name === "Untitled" || !secretRefSafeName(name, SECRET_REF_MAX_ITEM)) return id
+  var list = items || []
+  var listed = false
+  for (var i = 0; i < list.length; i++) {
+    var other = list[i]
+    if (!other) continue
+    if (String(other.id) === id) listed = String(other.name) === name
+    else if (String(other.name) === name || String(other.id) === name) return id
+  }
+  return listed ? name : id
+}
+
+// The fields of `item` (a list row or the open detail) a reference can give,
+// as [{ field, label }]. Presence only: no value is returned.
+function secretRefFields(item) {
+  var out = []
+  if (!item) return out
+  var push = function(field, label) { out.push({ field: field, label: label }) }
+  var type = Number(item.typeCode || 1)
+  if (type === 5) return out
+  if (type === 1) {
+    if (item.hasPassword !== undefined ? item.hasPassword : item.password) push("password", "password")
+    if (item.username) push("username", "username")
+    if (item.hasTotp) push("totp", "TOTP")
+  }
+  if (type === 3 && item.card) {
+    var flags = item.heldFlags || {}
+    if (item.card.number) push("number", "card number")
+    if (flags.cardCode !== undefined ? flags.cardCode : (item.card.code || item.secretsHeld)) {
+      push("code", "security code")
+    }
+  }
+  if (item.hasNotes || item.notes) push("notes", "notes")
+  var fields = toList(item.fields)
+  if (fields.length === 0 && item.rawObject) fields = itemCustomFields(item.rawObject.fields, item.rawObject)
+  var count = {}
+  for (var i = 0; i < fields.length; i++) {
+    if (fields[i]) count["$" + fields[i].name] = (count["$" + fields[i].name] || 0) + 1
+  }
+  for (var j = 0; j < fields.length; j++) {
+    var f = fields[j]
+    // The helper refuses a name two fields share.
+    if (!f || count["$" + f.name] !== 1) continue
+    if (!secretRefSafeName(f.name, SECRET_REF_MAX_CUSTOM) || String(f.name).indexOf("/") >= 0) continue
+    if (!f.sensitive && f.value === "") continue
+    if (f.type === 3 && SECRET_REF_LINKED_IDS.indexOf(f.linkedId) === -1) continue
+    push("custom:" + f.name, "field: " + f.name)
+  }
+  return out
+}
+
+// bw://<item>/<field>, or "" when `item` has no such field to give.
+function secretReferenceUri(item, field, items) {
+  var known = secretRefFields(item).some(function(entry) { return entry.field === field })
+  var name = known ? secretRefItem(item, items) : ""
+  return name ? "bw://" + name + "/" + field : ""
+}
+
+// The palette's "Copy bw:// … ref" actions for `item`.
+function secretReferenceActions(item, items) {
+  if (!secretRefItem(item, items)) return []
+  return secretRefFields(item).map(function(entry) {
+    return { id: "secretRef:" + entry.field, label: "Copy bw:// " + entry.label + " ref", key: "" }
+  })
+}
+
 // The helper's limits (vault/src/secret_socket.rs).
 var SECRET_INJECTION_WINDOW_MAX_SEC = 900
 var SECRET_INJECTION_MAX_PENDING = 4
@@ -7402,21 +7592,32 @@ function secondsUntil(deadlineMs, nowMs) {
 
 // "1 approval · 4m left", or the shortest and longest of several.
 function sshGrantsSummary(grants) {
+  return grantsSummary(grants, "SSH approval")
+}
+
+function secretGrantsSummary(grants) {
+  return grantsSummary(grants, "secret injection approval")
+}
+
+function grantsSummary(grants, noun) {
   var list = grants || []
   if (list.length === 0) return ""
   var left = list.map(function(g) { return g.remainingSec })
   var low = Math.min.apply(null, left)
   var high = Math.max.apply(null, left)
-  return list.length + (list.length === 1 ? " SSH approval · " : " SSH approvals · ")
+  return list.length + " " + noun + (list.length === 1 ? " · " : "s · ")
     + (low === high ? formatDuration(low) : formatDuration(low) + " to " + formatDuration(high)) + " left"
 }
 
 // The bar tooltip's line. No countdown: nothing ticks while the panel is shut.
-function liveStatusSummary(armed, clipboard, grantCount) {
+function liveStatusSummary(armed, clipboard, grantCount, secretGrantCount) {
   var parts = []
   if (armed) parts.push("auto-type armed")
   if (clipboard) parts.push("secret on clipboard")
   if (grantCount > 0) parts.push(grantCount + (grantCount === 1 ? " SSH approval" : " SSH approvals"))
+  if (secretGrantCount > 0) {
+    parts.push(secretGrantCount + (secretGrantCount === 1 ? " secret approval" : " secret approvals"))
+  }
   return parts.join(", ")
 }
 
