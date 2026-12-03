@@ -1191,7 +1191,10 @@ Panel {
               if (root.userSyncing) return "Syncing..."
               if (root.vault.isLoading && root.vault.items.length === 0) return "Loading items..."
               // `bw status` can lag the list; show the count meanwhile.
-              return root.vault.userEmail || (root.vault.filteredItems.length + " items")
+              // The wide header has room for the sync time too; the compact
+              // one leaves it to the footer.
+              return (root.vault.userEmail || (root.vault.filteredItems.length + " items"))
+                + (root.splitView && root.vault.lastSyncLabel !== "" ? " · Synced " + root.vault.lastSyncLabel : "")
             }
             if (root.vault.status === "locked") return "Vault Locked"
             if (root.vault.status === "checking") return "Checking status..."
@@ -3741,7 +3744,9 @@ Panel {
             // Item List View (Fast Virtualized ListView with Delegate Recycling)
             Item {
               width: parent.width
-              height: root.splitView ? Style.space(380) : Style.space(320)
+              // Both leave the footer its room: at 380 and 320, banners and the
+              // suggestion row passed the panel's cap.
+              height: root.splitView ? Style.space(342) : Style.space(286)
 
               ListView {
                 id: itemsListView
@@ -4261,7 +4266,7 @@ Panel {
               // jump with the item's length.
               height: root.splitView
                 ? Math.max(Style.space(120), vaultDetailColumn.height - y)
-                : Math.min(Style.space(380), detailContentColumn.implicitHeight)
+                : Math.min(Style.space(346), detailContentColumn.implicitHeight)
               contentHeight: detailContentColumn.implicitHeight
 
               // Another item previewed starts at its top.
@@ -5956,6 +5961,12 @@ Panel {
             }
           }
         }
+
+        SyncStatusFooter {
+          id: syncFooter
+          panel: root
+          vault: root.vault
+        }
       }
 
       // Asks for the master password of a flagged item (see protect()).
@@ -6197,6 +6208,8 @@ Panel {
       // shift the active screen.
       StatusNotice {
         id: statusNotice
+        // Above the footer, which an error that stays up would otherwise hide.
+        anchors.bottomMargin: Style.space(10) + (syncFooter.shown ? syncFooter.height : 0)
         statusMessage: root.vault.flashMessage
         errorMessage: root.vault.errorMessage
         statusSuppressed: root.vault.totpFollowupActive

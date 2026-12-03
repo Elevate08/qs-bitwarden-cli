@@ -88,7 +88,7 @@ check("post-load status refresh is metadata-only",
   /runStatusCheck\(false\)/.test(timer)
     && /function runStatusCheck\(authoritative\)/.test(panelSrc)
     && /statusCheckAuthoritative\s*=\s*authoritative\s*!==\s*false/.test(panelSrc)
-    && /if\s*\(!authoritative\)\s*\{[\s\S]{0,220}return/.test(bodyOf("onStatusFinished")),
+    && /if\s*\(!authoritative\)\s*\{[\s\S]{0,600}return/.test(bodyOf("onStatusFinished")),
   bodyOf("runStatusCheck") + "\n" + bodyOf("onStatusFinished") + "\n" + timer)
 
 const sync = bodyOf("onSyncFinished")

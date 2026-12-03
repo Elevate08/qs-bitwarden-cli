@@ -32,7 +32,7 @@ function readPluginSource(file) {
 
 // The files that make up the per-monitor view that Panel.qml is, as one text
 // in drawing order: Panel.qml itself, then what it builds.
-const viewFiles = ["Panel.qml"]
+const viewFiles = ["Panel.qml", "SyncStatusFooter.qml"]
 
 function readView() {
   return viewFiles.map(read).join("\n")
