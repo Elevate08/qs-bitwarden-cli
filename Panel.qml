@@ -539,6 +539,11 @@ Panel {
   // A private vault is this view's child and goes with it; the shared one stays.
   Component.onDestruction: if (root.resolvedVault) root.resolvedVault.detachView(root)
 
+  // The height the main column can have: the panel's cap less the card's own
+  // padding and border. A screen sizes its scrolling list from it.
+  readonly property real screenHeightBudget:
+    panel.fittedContentHeight(Style.space(640), Style.space(640)) - panel.verticalContentInset
+
   // Width reserved for the overlay scrollbar, so it never covers controls at
   // the right edge. Measured from a real scrollbar, with a floor for before it
   // has a size.

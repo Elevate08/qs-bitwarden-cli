@@ -21,6 +21,7 @@ Column {
   visible: active
   width: parent.width
   spacing: Style.space(10)
+  clip: true
 
   PanelSeparator { width: parent.width }
 
@@ -33,7 +34,7 @@ Column {
       : "Checks your items on this machine for reused and weak passwords, expiring cards and websites without HTTPS."
   }
 
-  Row {
+  Flow {
     width: parent.width
     spacing: Style.space(8)
 
@@ -94,8 +95,10 @@ Column {
     width: parent.width
     spacing: Style.space(6)
 
+    // Read before the first check; afterwards the list needs the room.
     Text {
       textFormat: Text.PlainText
+      visible: !vault.breachRan && !vault.breachBusy
       width: parent.width
       text: "The breach check asks Have I Been Pwned about your passwords by k-anonymity: only the first 5 characters of each password's SHA-1 hash are sent, with padding, and the match is made on this machine. It runs only when you start it."
       color: panel.dim
@@ -104,11 +107,13 @@ Column {
       wrapMode: Text.WordWrap
     }
 
-    Row {
+    // The status wraps under the button when both do not fit on one line.
+    Flow {
       width: parent.width
       spacing: Style.space(8)
 
       Button {
+        id: breachButton
         visible: !vault.breachBusy
         text: vault.breachRan ? "Check breaches again" : "Check breaches (HIBP)"
         iconText: "󰒃"
@@ -118,6 +123,7 @@ Column {
       }
 
       Button {
+        id: breachCancel
         visible: vault.breachBusy
         text: "Cancel"
         iconText: "󰅖"
@@ -128,8 +134,11 @@ Column {
 
       Text {
         textFormat: Text.PlainText
-        anchors.verticalCenter: parent.verticalCenter
         visible: vault.breachBusy || vault.breachRan
+        width: Math.min(implicitWidth, parent.width)
+        height: Math.max(implicitHeight, vault.breachBusy ? breachCancel.height : breachButton.height)
+        verticalAlignment: Text.AlignVCenter
+        wrapMode: Text.WordWrap
         text: vault.breachBusy
           ? "Checking: " + vault.breachChecked + " of " + vault.breachTotal + " lookups"
           : vault.breachChecked + " of " + vault.breachTotal + " lookups checked"
@@ -166,7 +175,11 @@ Column {
     id: watchtowerFlick
     visible: screen.rows.length > 0
     width: parent.width
-    height: Math.min(Style.space(360), watchtowerList.implicitHeight)
+    // What the panel has left under everything above the list, banners
+    // included, with a floor so a row stays reachable. Neither y depends on
+    // this height.
+    height: Math.min(watchtowerList.implicitHeight, Style.space(360),
+      Math.max(Style.space(80), panel.screenHeightBudget - screen.y - y))
     contentHeight: watchtowerList.implicitHeight
 
     Column {
