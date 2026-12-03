@@ -137,7 +137,14 @@ export DATABASE_PASSWORD='bw://Prod DB/password'
 qs-bitwarden-run run -- npm run dev
 ```
 
-**MCP servers and coding agents.** Put a reference where the config would hold
+**Coding agents.** Wrap the agent the same way, with whichever variable it
+reads its key from:
+
+```sh
+claude() { ANTHROPIC_API_KEY='bw://Anthropic/password' qs-bitwarden-run run --no-masking -- claude "$@"; }
+```
+
+**MCP servers.** Put a reference where the config would hold
 an API key, and start the server through `run`. `--no-masking` leaves the
 server's standard input and output untouched. Give the full path as `command`
 if the client does not see `~/.local/bin`.

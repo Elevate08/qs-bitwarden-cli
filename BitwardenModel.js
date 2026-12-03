@@ -7158,9 +7158,9 @@ function uninspectedSecretRunLink() {
 function parseSecretRunLinkInspection(raw) {
   var where = secretRunLinkDisplayPath()
   var verdicts = {
-    "installed": ["installed", "On PATH: " + where + " points at this command."],
+    "installed": ["installed", "Linked: " + where + " points at this command."],
     "stale": ["stale", where + " points at another path inside this plugin. Update it to use this command."],
-    "missing": ["missing", "Not on PATH: there is no " + where + "."],
+    "missing": ["missing", "Not linked: there is no " + where + "."],
     "foreign-link": ["conflict", where + " is a symlink to something outside this plugin, so it is "
       + "left alone. Remove it yourself to install this command there."],
     "not-a-link": ["conflict", where + " already exists and is not a symlink, so it is left alone. "

@@ -1,9 +1,10 @@
 # Uninstall
 
-**Turn the SSH agent off first, if you had it on**, and press **Remove Plugin
+**Turn the SSH agent and secret injection off first, if you had them on**, and press **Remove Plugin
 Data** on the settings screen. Between them those clear everything this plugin
 put outside its own folder: the helper stops cleanly and takes its socket,
-FIFO and routing file with it, and the button clears the keyring entries, the
+FIFO and routing file with it, turning secret injection off removes its
+`~/.local/bin/qs-bitwarden-run` link, and the button clears the keyring entries, the
 learned suggestions, the exported public keys and the sign-ins of any accounts
 added beside the first. (If you turned on **Start bw faster with Node's
 compile cache**, its directory of compiled code, which holds no account or
@@ -38,6 +39,10 @@ rm -rf "${XDG_DATA_HOME:-$HOME/.local/share}/qs-bitwarden-cli/accounts"
 # SSH agent, if you used it: the exported public keys and the routing file
 rm -rf "${XDG_DATA_HOME:-$HOME/.local/share}/qs-bitwarden-cli/ssh"
 rm -f ~/.config/uwsm/env.d/50-qs-bitwarden-ssh-agent
+
+# Secret injection, if you installed the command on PATH: the link. Look first,
+# and remove it only if it points into this plugin's folder.
+ls -l ~/.local/bin/qs-bitwarden-run
 
 # Node's compiled-code cache for bw, if you had that setting on (no account
 # or vault data): the directory qs-bitwarden-cli in your cache home. The
