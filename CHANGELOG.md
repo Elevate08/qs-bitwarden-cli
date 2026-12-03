@@ -380,6 +380,8 @@
 
 ### Changed
 
+- **Show website icons says that Google can be asked too.** By its published
+  default, Bitwarden's icon service looks an icon up at Google.
 - **Item icons are a little larger.** The icons in the vault list, Quick
   Access and Watchtower rows, and beside an item's name in its detail, have
   grown.

@@ -132,7 +132,7 @@ for (const key of ["showWebsiteIcons", "sideBySide"]) {
     Model.boolSetting(key, on ? "false" : "true") === on && Model.boolSetting(key, !on) === !on)
 }
 check("the website icon setting says what it discloses",
-  /icon service.*named in the system journal/.test(Model.SETTINGS_SCHEMA.find(e => e.key === "showWebsiteIcons").description))
+  /icon service.*named in the system journal.*reach Google/.test(Model.SETTINGS_SCHEMA.find(e => e.key === "showWebsiteIcons").description))
 
 const service = read("Service.qml")
 check("the service reads both settings through boolSetting",
