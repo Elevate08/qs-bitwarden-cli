@@ -106,7 +106,7 @@ function makeVault() {
     autoTypeItemId: "", autoTypeArmEpoch: -1, autoTypeArmReprompt: false, autoTypeBusy: false, autoTypeSeq: 0, autoTypePendingText: "",
     autoTypeTypedItemId: "", autoTypeTypedEpoch: -1, autoCopyTotpSec: 3, fetches: [],
     totpFollowupItem: null, totpFollowupActive: false, totpFollowupCode: "", totpCopyItemId: "",
-    opened: false, sshPrompt: null, pinentryActive: false, vaultHelperActive: true,
+    opened: false, sshPrompt: null, secretPrompt: null, pinentryActive: false, vaultHelperActive: true,
     // A screen-lock reading from just now.
     screenIsLocked: false, screenLockCheckedAt: Date.now(), screenLockStateProc: { running: false },
     errorMessage: "", flashed: [], notices: [], queries: [], reads: [],
@@ -438,10 +438,10 @@ check("the IPC answers with requestAutoType()'s result",
   check("the panel open: refused, the arm kept, and the panel says why",
     v.requestAutoType() === "panel-open" && v.autoTypeArmed() && /Close the panel/.test(v.errorMessage), v.errorMessage)
   v.opened = false
-  for (const [k, val] of [["sshPrompt", {}], ["pinentryActive", true]]) {
+  for (const [k, val] of [["sshPrompt", {}], ["secretPrompt", {}], ["pinentryActive", true]]) {
     v[k] = val
     eq(`${k}: refused, it has the keyboard`, v.requestAutoType(), "panel-open")
-    v[k] = k === "sshPrompt" ? null : false
+    v[k] = k === "pinentryActive" ? false : null
   }
   v.screenIsLocked = true
   eq("the screen locked: refused", v.requestAutoType(), "screen-locked")

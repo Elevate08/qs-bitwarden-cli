@@ -11026,8 +11026,9 @@ Item {
     if (autoTypeBusy) return "busy"
     // Something of ours has the keyboard, and would get the text: the
     // panel (its search box, say), the SSH approval card, pinentry.
-    // Quick Access too: its search box would get the text.
-    if (opened || sshPrompt !== null || pinentryActive || root.quickAccessOpen) {
+    // Quick Access too: its search box would get the text. And the secret
+    // approval card: the Tab and a space would approve its request.
+    if (opened || sshPrompt !== null || secretPrompt !== null || pinentryActive || root.quickAccessOpen) {
       if (opened) errorMessage = "Close the panel first: auto-type types into the window it returns to"
       return "panel-open"
     }
