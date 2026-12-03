@@ -268,6 +268,10 @@ check("an older helper is not asked: its error names no request",
   check("the screen scrolls through PanelFlick, and Panel.qml mounts it with the vault",
     /PanelFlick \{\s*id: watchtowerFlick/.test(screen) && !/\b(Flickable|ListView)\s*\{/.test(screen)
       && /WatchtowerScreen \{\s*panel: root\s*vault: root\.vault\s*\}/.test(read("Panel.qml")), "")
+  // The kit layout test supplies its own budget, so the panel's is pinned here.
+  check("the list is sized from the height the panel says it has",
+    /readonly property real screenHeightBudget:\s*panel\.fittedContentHeight\(Style\.space\(640\), Style\.space\(640\)\) - panel\.verticalContentInset/.test(read("Panel.qml"))
+      && /panel\.screenHeightBudget - screen\.y - y/.test(screen), "")
 }
 
 // --- the real helper ----------------------------------------------------------------------
