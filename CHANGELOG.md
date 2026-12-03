@@ -380,6 +380,8 @@
 
 ### Changed
 
+- **Show website icons says that Google can be asked too.** By its published
+  default, Bitwarden's icon service looks an icon up at Google.
 - **Website icons are sharper and a little larger.** Each is now drawn at the
   exact size of the pixels it covers on a scaled display, and the icons in
   the lists and item headings have grown. A site whose icon is too small to
