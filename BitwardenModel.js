@@ -1579,6 +1579,26 @@ var AUTO_TYPE_HYPRLAND_REL = ".config/hypr/hyprland.lua"
 // Free on a stock Omarchy 4, which gives SUPER + SHIFT + A to its ChatGPT web
 // app. The first goes with the README's SUPER + CTRL + SLASH for the panel.
 var AUTO_TYPE_CHORD_SUGGESTIONS = ["SUPER + CTRL + BACKSLASH", "SUPER + ALT + A", "SUPER + ALT + BACKSLASH"]
+// The `quickAccess` IPC is bound the same way, by the same engine: each
+// feature is a spec of what its line says.
+var QUICK_ACCESS_IPC_COMMAND = "omarchy-shell io.github.elevate08.qs-bitwarden-cli quickAccess"
+var QUICK_ACCESS_BIND_DESCRIPTION = "Bitwarden quick access"
+var QUICK_ACCESS_BIND_COMMENT = "-- Added by the qs-bitwarden-cli plugin (Settings > General > Quick Access)."
+// Free on a stock Omarchy 4, which scales the monitor down with
+// SUPER + ALT + SLASH and gives SUPER + SHIFT + P to Google Photos.
+var QUICK_ACCESS_CHORD_SUGGESTIONS = ["CTRL + SHIFT + SPACE", "CTRL + ALT + SPACE", "SUPER + ALT + P"]
+var AUTO_TYPE_KEYBIND = {
+  ipc: "autoType", command: AUTO_TYPE_IPC_COMMAND, description: AUTO_TYPE_BIND_DESCRIPTION,
+  comment: AUTO_TYPE_BIND_COMMENT, suggestions: AUTO_TYPE_CHORD_SUGGESTIONS, label: "auto-type",
+  registered: "Arm a login, then press it in the window to type into.",
+  unbound: "No keybinding yet: register one under Settings > General > Auto-type logins."
+}
+var QUICK_ACCESS_KEYBIND = {
+  ipc: "quickAccess", command: QUICK_ACCESS_IPC_COMMAND, description: QUICK_ACCESS_BIND_DESCRIPTION,
+  comment: QUICK_ACCESS_BIND_COMMENT, suggestions: QUICK_ACCESS_CHORD_SUGGESTIONS, label: "Quick Access",
+  registered: "Press it anywhere to open Quick Access.",
+  unbound: "No keybinding yet: register one under Settings > General."
+}
 // Hyprland's modmask bits.
 var CHORD_MODIFIER_BITS = { SUPER: 64, SHIFT: 1, CTRL: 4, ALT: 8 }
 var CHORD_MODIFIER_ORDER = ["SUPER", "SHIFT", "CTRL", "ALT"]
@@ -1597,21 +1617,24 @@ function autoTypeChordSuggestions() { return AUTO_TYPE_CHORD_SUGGESTIONS.slice()
 // joined by " + ", then one key name. Case and spacing are forgiven and
 // normalised; anything else is refused with the reason. One of SUPER, CTRL or
 // ALT is required, so plain typing (Shift included) can never set it off.
-function autoTypeChord(raw) {
+function autoTypeChord(raw) { return keybindChord(AUTO_TYPE_KEYBIND, raw) }
+
+function keybindChord(spec, raw) {
+  var example = spec.suggestions[0]
   var text = (raw === undefined || raw === null) ? "" : String(raw)
   function fail(message) { return { ok: false, chord: "", modmask: 0, key: "", message: message } }
-  if (text.trim() === "") return fail("Type a key combination, such as " + AUTO_TYPE_CHORD_SUGGESTIONS[0] + ".")
+  if (text.trim() === "") return fail("Type a key combination, such as " + example + ".")
   if (text.length > CHORD_MAX_LENGTH) return fail("That is too long for a key combination.")
   if (!/^[A-Za-z0-9_+ ]+$/.test(text)) {
-    return fail("Use only letters, digits, _ and +, as in " + AUTO_TYPE_CHORD_SUGGESTIONS[0] + ".")
+    return fail("Use only letters, digits, _ and +, as in " + example + ".")
   }
   var parts = text.split("+")
   for (var i = 0; i < parts.length; i++) {
     parts[i] = parts[i].trim()
     if (parts[i] === "") return fail("Put one key name between each +.")
-    if (/\s/.test(parts[i])) return fail("Join the modifiers and the key with +, as in " + AUTO_TYPE_CHORD_SUGGESTIONS[0] + ".")
+    if (/\s/.test(parts[i])) return fail("Join the modifiers and the key with +, as in " + example + ".")
   }
-  if (parts.length < 2) return fail("Hold SUPER, CTRL or ALT with the key, as in " + AUTO_TYPE_CHORD_SUGGESTIONS[0] + ".")
+  if (parts.length < 2) return fail("Hold SUPER, CTRL or ALT with the key, as in " + example + ".")
   var key = parts.pop()
   var mods = []
   var modmask = 0
@@ -1684,35 +1707,46 @@ function parseHyprBinds(raw) {
   return out
 }
 
-function isAutoTypeCommand(text) {
-  return /io\.github\.elevate08\.qs-bitwarden-cli\s+autoType(?![A-Za-z0-9_])/.test(String(text || ""))
+function keybindIpcPattern(spec, space) {
+  return "io\\.github\\.elevate08\\.qs-bitwarden-cli" + space + "+" + spec.ipc
 }
 
-// A hyprctl bind that runs the autoType IPC: an `exec` of the command, or
-// (o.bind() shows only "__lua") the description this plugin writes.
-function hyprBindRunsAutoType(bind) {
-  if (!bind) return false
-  if (/^exec/.test(bind.dispatcher) && isAutoTypeCommand(bind.arg)) return true
-  return bind.description === AUTO_TYPE_BIND_DESCRIPTION
+function isKeybindCommand(spec, text) {
+  return new RegExp(keybindIpcPattern(spec, "\\s") + "(?![A-Za-z0-9_])").test(String(text || ""))
 }
+
+function isAutoTypeCommand(text) { return isKeybindCommand(AUTO_TYPE_KEYBIND, text) }
+function isQuickAccessCommand(text) { return isKeybindCommand(QUICK_ACCESS_KEYBIND, text) }
+
+// A hyprctl bind that runs the spec's IPC: an `exec` of the command, or
+// (o.bind() shows only "__lua") the description this plugin writes.
+function hyprBindRunsKeybind(spec, bind) {
+  if (!bind) return false
+  if (/^exec/.test(bind.dispatcher) && isKeybindCommand(spec, bind.arg)) return true
+  return bind.description === spec.description
+}
+
+function hyprBindRunsAutoType(bind) { return hyprBindRunsKeybind(AUTO_TYPE_KEYBIND, bind) }
 
 // The line the plugin appends for `chord`, or "" if the chord is not valid.
-function autoTypeBindLine(chord) {
-  var parsed = autoTypeChord(chord)
+function keybindLine(spec, chord) {
+  var parsed = keybindChord(spec, chord)
   if (!parsed.ok) return ""
-  return "o.bind(\"" + parsed.chord + "\", \"" + AUTO_TYPE_BIND_DESCRIPTION + "\", \""
-    + AUTO_TYPE_IPC_COMMAND + "\")"
+  return "o.bind(\"" + parsed.chord + "\", \"" + spec.description + "\", \"" + spec.command + "\")"
 }
 
+function autoTypeBindLine(chord) { return keybindLine(AUTO_TYPE_KEYBIND, chord) }
+function quickAccessBindLine(chord) { return keybindLine(QUICK_ACCESS_KEYBIND, chord) }
+
 // What bindings.lua holds: every o.bind() with a plain string chord and
-// command, and the line(s) that run the autoType IPC. Comment lines are
-// skipped. `removable` is the comment-and-line pair this plugin appends,
-// found exactly once and unchanged.
-function parseBindingsLua(text) {
+// command, and the line(s) that run the spec's IPC (`hit` the first, `count`
+// how many). Comment lines are skipped. `removable` is the comment-and-line
+// pair this plugin appends, found exactly once and unchanged.
+function parseKeybindLines(spec, text) {
   var lines = String(text === undefined || text === null ? "" : text).split("\n")
   var binds = []
-  var autoType = null
-  var autoTypeCount = 0
+  var hit = null
+  var count = 0
   var pairs = 0
   var pairChord = ""
   var bindRe = /^\s*o\.bind\(\s*"([^"\\]*)"\s*,\s*(?:nil|"((?:[^"\\]|\\.)*)")\s*,\s*"((?:[^"\\]|\\.)*)"/
@@ -1722,15 +1756,15 @@ function parseBindingsLua(text) {
     if (/^\s*--/.test(line)) continue
     var m = line.match(bindRe)
     if (m) binds.push({ chord: m[1], description: m[2] === undefined ? "" : m[2], command: m[3], line: i + 1 })
-    if (!isAutoTypeCommand(line)) continue
-    autoTypeCount++
+    if (!isKeybindCommand(spec, line)) continue
+    count++
     var c = line.match(chordRe)
-    var parsed = autoTypeChord(c ? c[1] : "")
-    var ours = i > 0 && lines[i - 1].replace(/\r$/, "") === AUTO_TYPE_BIND_COMMENT
-      && parsed.ok && line === autoTypeBindLine(parsed.chord)
+    var parsed = keybindChord(spec, c ? c[1] : "")
+    var ours = i > 0 && lines[i - 1].replace(/\r$/, "") === spec.comment
+      && parsed.ok && line === keybindLine(spec, parsed.chord)
     if (ours) { pairs++; pairChord = parsed.chord }
-    if (!autoType) {
-      autoType = {
+    if (!hit) {
+      hit = {
         chord: parsed.ok ? parsed.chord : (c ? c[1] : ""),
         description: m ? (m[2] === undefined ? "" : m[2]) : "",
         line: i + 1,
@@ -1740,11 +1774,17 @@ function parseBindingsLua(text) {
   }
   return {
     binds: binds,
-    autoType: autoType,
-    autoTypeCount: autoTypeCount,
+    hit: hit,
+    count: count,
     removable: pairs === 1,
     removableChord: pairs === 1 ? pairChord : ""
   }
+}
+
+function parseBindingsLua(text) {
+  var found = parseKeybindLines(AUTO_TYPE_KEYBIND, text)
+  return { binds: found.binds, autoType: found.hit, autoTypeCount: found.count,
+    removable: found.removable, removableChord: found.removableChord }
 }
 
 // Reads the live binds (compacted to one line by jq, a required tool), whether
@@ -1784,11 +1824,15 @@ function parseAutoTypeKeybindInspection(raw) {
     binds: parseHyprBinds(found["binds"]),
     requires: found["requires"] === "1",
     file: file === "present" || file === "absent" || file === "unusable" ? file : "unusable",
-    bindings: cut >= 0 ? parseBindingsLua(text.slice(cut + 5)) : parseBindingsLua("")
+    // bindings.lua's own text, read per spec by keybindState().
+    source: cut >= 0 ? text.slice(cut + 5) : ""
   }
 }
 
-function autoTypeKeybindState(inspection) {
+function autoTypeKeybindState(inspection) { return keybindState(AUTO_TYPE_KEYBIND, inspection) }
+function quickAccessKeybindState(inspection) { return keybindState(QUICK_ACCESS_KEYBIND, inspection) }
+
+function keybindState(spec, inspection) {
   var where = autoTypeBindingsDisplayPath()
   if (!inspection) {
     return { checked: false, bound: false, chord: "", live: false, removable: false, removableChord: "",
@@ -1796,24 +1840,24 @@ function autoTypeKeybindState(inspection) {
       status: "Checking the keybinding...", detail: "", blocked: "", setupNote: "" }
   }
   var binds = inspection.binds || []
-  var parsed = inspection.bindings || parseBindingsLua("")
+  var parsed = parseKeybindLines(spec, inspection.source)
   var state = {
     checked: true, bound: false, chord: "", live: false, removable: false, removableChord: "",
     hyprctl: inspection.binds !== null && inspection.binds !== undefined,
     binds: binds, fileBinds: parsed.binds, canRegister: false,
     status: "No keybinding yet", detail: "", blocked: "",
     // The setup screen's line under wtype.
-    setupNote: "No keybinding yet: register one under Settings > General > Auto-type logins."
+    setupNote: spec.unbound
   }
 
-  var hit = parsed.autoType
+  var hit = parsed.hit
   var live = null
   for (var i = 0; i < binds.length; i++) {
-    if (hyprBindRunsAutoType(binds[i])) { live = binds[i]; break }
+    if (hyprBindRunsKeybind(spec, binds[i])) { live = binds[i]; break }
   }
 
   if (hit) {
-    var hitChord = autoTypeChord(hit.chord)
+    var hitChord = keybindChord(spec, hit.chord)
     state.bound = true
     state.chord = hit.chord
     state.removable = parsed.removable
@@ -1821,15 +1865,15 @@ function autoTypeKeybindState(inspection) {
     // An o.bind() of the command with its own description, or ours.
     for (var j = 0; j < binds.length; j++) {
       if (hyprBindHasChord(binds[j], hitChord)
-          && (hyprBindRunsAutoType(binds[j]) || binds[j].description === hit.description)) {
+          && (hyprBindRunsKeybind(spec, binds[j]) || binds[j].description === hit.description)) {
         state.live = true
         break
       }
     }
-    state.detail = (parsed.removable && parsed.autoTypeCount === 1
+    state.detail = (parsed.removable && parsed.count === 1
       ? "Added by this plugin on line " + hit.line + " of " + where + "."
       : "Set on line " + hit.line + " of " + where + "; change or remove it there.")
-      + (parsed.autoTypeCount > 1 ? " " + parsed.autoTypeCount + " lines there run auto-type." : "")
+      + (parsed.count > 1 ? " " + parsed.count + " lines there run " + spec.label + "." : "")
     if (state.hyprctl && !state.live) {
       state.detail += " Hyprland has not loaded it yet: save the file again or run hyprctl reload."
     }
@@ -1865,14 +1909,17 @@ function autoTypeKeybindState(inspection) {
 // The chord field's verdict: the normalised chord, or why it cannot be used,
 // a key already taken included (named by its description, and by its command
 // when bindings.lua has it).
-function autoTypeChordCheck(text, state) {
-  var parsed = autoTypeChord(text)
+function autoTypeChordCheck(text, state) { return keybindChordCheck(AUTO_TYPE_KEYBIND, text, state) }
+function quickAccessChordCheck(text, state) { return keybindChordCheck(QUICK_ACCESS_KEYBIND, text, state) }
+
+function keybindChordCheck(spec, text, state) {
+  var parsed = keybindChord(spec, text)
   if (!parsed.ok) return { ok: false, chord: "", line: "", message: parsed.message, note: "" }
-  var out = { ok: true, chord: parsed.chord, line: autoTypeBindLine(parsed.chord), message: "", note: "" }
+  var out = { ok: true, chord: parsed.chord, line: keybindLine(spec, parsed.chord), message: "", note: "" }
   var fileBinds = (state && state.fileBinds) || []
   var fileHolder = null
   for (var f = 0; f < fileBinds.length; f++) {
-    var fc = autoTypeChord(fileBinds[f].chord)
+    var fc = keybindChord(spec, fileBinds[f].chord)
     if (fc.ok && fc.modmask === parsed.modmask && fc.key.toUpperCase() === parsed.key.toUpperCase()) {
       fileHolder = fileBinds[f]
     }
@@ -1896,9 +1943,9 @@ function autoTypeChordCheck(text, state) {
     : (fileHolder && fileHolder.description ? fileHolder.description : "")
   var command = holder && /^exec/.test(holder.dispatcher) && holder.arg ? holder.arg
     : (fileHolder ? fileHolder.command : "")
-  if ((holder && hyprBindRunsAutoType(holder)) || isAutoTypeCommand(command)) {
+  if ((holder && hyprBindRunsKeybind(spec, holder)) || isKeybindCommand(spec, command)) {
     out.ok = false
-    out.message = parsed.chord + " already runs auto-type."
+    out.message = parsed.chord + " already runs " + spec.label + "."
     return out
   }
   out.ok = false
@@ -1910,11 +1957,15 @@ function autoTypeChordCheck(text, state) {
 }
 
 // The chord the field starts with: the first suggestion nothing holds.
-function autoTypeChordSuggestion(state) {
-  for (var i = 0; i < AUTO_TYPE_CHORD_SUGGESTIONS.length; i++) {
-    if (autoTypeChordCheck(AUTO_TYPE_CHORD_SUGGESTIONS[i], state).ok) return AUTO_TYPE_CHORD_SUGGESTIONS[i]
+function autoTypeChordSuggestion(state) { return keybindChordSuggestion(AUTO_TYPE_KEYBIND, state) }
+function quickAccessChordSuggestion(state) { return keybindChordSuggestion(QUICK_ACCESS_KEYBIND, state) }
+function quickAccessChordSuggestions() { return QUICK_ACCESS_CHORD_SUGGESTIONS.slice() }
+
+function keybindChordSuggestion(spec, state) {
+  for (var i = 0; i < spec.suggestions.length; i++) {
+    if (keybindChordCheck(spec, spec.suggestions[i], state).ok) return spec.suggestions[i]
   }
-  return AUTO_TYPE_CHORD_SUGGESTIONS[0]
+  return spec.suggestions[0]
 }
 
 // Exit codes of the register and remove scripts.
@@ -1942,15 +1993,18 @@ function keybindApplyShell() {
 // but a regular file (a symlink to one is followed, as an editor would). A
 // missing file is created only when hyprland.lua loads it. A blank line
 // separates it from what is there; a last line with no newline gets one.
-function autoTypeKeybindRegisterCommand(chord) {
-  var line = autoTypeBindLine(chord)
+function autoTypeKeybindRegisterCommand(chord) { return keybindRegisterCommand(AUTO_TYPE_KEYBIND, chord) }
+function quickAccessKeybindRegisterCommand(chord) { return keybindRegisterCommand(QUICK_ACCESS_KEYBIND, chord) }
+
+function keybindRegisterCommand(spec, chord) {
+  var line = keybindLine(spec, chord)
   if (!line) return []
   var script = "test -n \"${HOME:-}\" || exit " + KEYBIND_EXIT_NO_HOME + "; "
     + "__f=\"$HOME/" + AUTO_TYPE_BINDINGS_REL + "\"; __main=\"$HOME/" + AUTO_TYPE_HYPRLAND_REL + "\"; "
     + "if [ -e \"$__f\" ] || [ -L \"$__f\" ]; then "
     + "[ -f \"$__f\" ] && [ -r \"$__f\" ] && [ -w \"$__f\" ] || exit " + KEYBIND_EXIT_FILE + "; "
     + "if grep -v '^[[:space:]]*--' -- \"$__f\" | grep -Eq "
-    + shellQuote("io\\.github\\.elevate08\\.qs-bitwarden-cli[[:space:]]+autoType([^A-Za-z0-9_]|$)")
+    + shellQuote(keybindIpcPattern(spec, "[[:space:]]") + "([^A-Za-z0-9_]|$)")
     + "; then exit " + KEYBIND_EXIT_BOUND + "; fi; "
     + "else " + hyprlandLoadsBindingsShell() + " || exit " + KEYBIND_EXIT_NOT_LOADED + "; fi; "
     + "__sep=''; if [ -s \"$__f\" ]; then __sep='\\n'; "
@@ -1958,7 +2012,7 @@ function autoTypeKeybindRegisterCommand(chord) {
     + "printf '%b%s\\n%s\\n' \"$__sep\" \"$2\" \"$1\" >> \"$__f\" || exit " + KEYBIND_EXIT_WRITE + "; "
     + "echo appended; "
     + keybindApplyShell()
-  return ["bash", "-c", cappedScript(script, MAX_STDERR_BYTES), "qsbw-keybind", line, AUTO_TYPE_BIND_COMMENT]
+  return ["bash", "-c", cappedScript(script, MAX_STDERR_BYTES), "qsbw-keybind", line, spec.comment]
 }
 
 // Removes the comment-and-line pair autoTypeKeybindRegisterCommand() wrote
@@ -1966,8 +2020,11 @@ function autoTypeKeybindRegisterCommand(chord) {
 // pair is there exactly once; anything else is left for the user. The file
 // is rewritten through a temporary file beside it (the symlink's target, if
 // it is one) and renamed over it, keeping its mode.
-function autoTypeKeybindRemoveCommand(chord) {
-  var line = autoTypeBindLine(chord)
+function autoTypeKeybindRemoveCommand(chord) { return keybindRemoveCommand(AUTO_TYPE_KEYBIND, chord) }
+function quickAccessKeybindRemoveCommand(chord) { return keybindRemoveCommand(QUICK_ACCESS_KEYBIND, chord) }
+
+function keybindRemoveCommand(spec, chord) {
+  var line = keybindLine(spec, chord)
   if (!line) return []
   var awk = "{ a[NR] = $0 } END { n = 0; "
     + "for (i = 1; i < NR; i++) if (a[i] == ENVIRON[\"QSBW_NOTE\"] && a[i + 1] == ENVIRON[\"QSBW_LINE\"]) { n++; at = i }; "
@@ -1985,18 +2042,25 @@ function autoTypeKeybindRemoveCommand(chord) {
     + "mv -f -- \"$__tmp\" \"$__real\" || { rm -f -- \"$__tmp\"; exit " + KEYBIND_EXIT_WRITE + "; }; "
     + "echo removed; "
     + keybindApplyShell()
-  return ["bash", "-c", cappedScript(script, MAX_STDERR_BYTES), "qsbw-keybind", line, AUTO_TYPE_BIND_COMMENT]
+  return ["bash", "-c", cappedScript(script, MAX_STDERR_BYTES), "qsbw-keybind", line, spec.comment]
 }
 
 // { ok, message } for the row, from either script.
 function parseAutoTypeKeybindResult(exitCode, stdout, chord) {
+  return parseKeybindResult(AUTO_TYPE_KEYBIND, exitCode, stdout, chord)
+}
+function parseQuickAccessKeybindResult(exitCode, stdout, chord) {
+  return parseKeybindResult(QUICK_ACCESS_KEYBIND, exitCode, stdout, chord)
+}
+
+function parseKeybindResult(spec, exitCode, stdout, chord) {
   var where = autoTypeBindingsDisplayPath()
   var failures = {}
   failures[KEYBIND_EXIT_NO_HOME] = { code: "NO_HOME", message: "No HOME is set, so there is no " + where + "." }
   failures[KEYBIND_EXIT_FILE] = { code: "FILE",
     message: where + " is not a regular file this plugin can read and write, so it was left alone." }
   failures[KEYBIND_EXIT_BOUND] = { code: "BOUND",
-    message: where + " already has a line that runs auto-type, so nothing was added." }
+    message: where + " already has a line that runs " + spec.label + ", so nothing was added." }
   failures[KEYBIND_EXIT_NOT_LOADED] = { code: "NOT_LOADED",
     message: where + " does not exist and your hyprland.lua does not load it, so it was not created. "
       + "Copy the line and add it where your bindings live." }
@@ -2016,7 +2080,7 @@ function parseAutoTypeKeybindResult(exitCode, stdout, chord) {
     }
     var message = action === "appended"
       ? (applied
-        ? "Registered " + shown + ". Arm a login, then press it in the window to type into."
+        ? "Registered " + shown + ". " + spec.registered
         : "Added " + shown + " to " + where + ". Hyprland uses it once it reloads its config (hyprctl reload).")
       : (applied
         ? "Removed the keybinding this plugin added."
@@ -4675,6 +4739,106 @@ function removeSearchToken(rawQuery, index, folders, organizations) {
   var before = raw.slice(0, token.start).replace(/\s+$/, "")
   var after = raw.slice(token.end).replace(/^\s+/, "")
   return before + (before !== "" && after !== "" ? " " : "") + after
+}
+
+// Filter assist: what the search box offers below it.
+
+var SEARCH_SUGGESTION_LIMIT = 6
+var SEARCH_FILTER_WORD = /^(type|is|has|folder|org):([\s\S]*)$/i
+
+var SEARCH_TYPE_COMPLETIONS = ["login", "card", "note", "identity", "ssh"]
+
+// A folder or organization name as the value of its token, quoted when it
+// holds spaces; "" when typing it would not select exactly that entry (a
+// quote in the name, a reserved word, a duplicate name).
+function searchNameValue(key, entry, folders, organizations) {
+  var name = String(entry.name || "")
+  if (!name || name.indexOf("\"") !== -1) return ""
+  var value = /\s/.test(name) ? "\"" + name + "\"" : name
+  var token = searchToken({ text: key + ":" + value, start: 0, end: 0 }, folders, organizations)
+  return token && token.value === String(entry.id) ? value : ""
+}
+
+function searchCompletionCandidates(key, folders, organizations) {
+  var out = []
+  function add(value, label, words) {
+    out.push({ insert: key + ":" + value + " ", label: label, words: words })
+  }
+  if (key === "type" || key === "is") {
+    if (key === "is") add("fav", "\u2605 Fav", ["fav", "favorite", "starred"])
+    for (var t = 0; t < SEARCH_TYPE_COMPLETIONS.length; t++) {
+      var word = SEARCH_TYPE_COMPLETIONS[t]
+      add(word, SEARCH_TYPE_LABELS[SEARCH_TYPE_ALIASES[word]], [word, SEARCH_TYPE_ALIASES[word].toLowerCase()])
+    }
+  } else if (key === "has") {
+    add("totp", "Has TOTP", ["totp", "otp", "2fa", "mfa"])
+    add("attachment", "Has attachment", ["attachment", "file"])
+  } else {
+    var folderKey = key === "folder"
+    if (folderKey) add("none", "No folder", ["none", "unfiled"])
+    else add("personal", "Personal vault", ["personal", "mine"])
+    var list = toList(folderKey ? folders : organizations)
+    for (var i = 0; i < list.length; i++) {
+      if (!list[i] || !list[i].id) continue
+      var value = searchNameValue(key, list[i], folders, organizations)
+      if (value) add(value, String(list[i].name), [String(list[i].name).toLowerCase()])
+    }
+  }
+  return out
+}
+
+// The word being typed at the end of the query, or null after a space. An
+// open quote keeps its spaces in the word.
+function searchActiveWord(raw) {
+  var pieces = tokenizeSearchQuery(raw)
+  var last = pieces[pieces.length - 1]
+  return last && last.end === raw.length ? last : null
+}
+
+// What to offer for the query: quick starters (`starter`) when no word is
+// being typed, completions of a type:, is:, has:, folder: or org: word, else
+// nothing. Each is { label, insert }; `keepTyping` leaves the word open.
+function searchFilterSuggestions(rawQuery, folders, organizations) {
+  var raw = String(rawQuery === undefined || rawQuery === null ? "" : rawQuery)
+  var word = searchActiveWord(raw)
+  if (!word) {
+    var starters = [
+      { label: "Logins", insert: "type:login " },
+      { label: "SSH", insert: "type:ssh " },
+      { label: "Cards", insert: "type:card " },
+      { label: "2FA", insert: "has:totp " },
+      { label: "\u2605 Fav", insert: "is:fav " }
+    ]
+    if (toList(folders).some(function(f) { return f && f.id })) {
+      starters.push({ label: "Folder\u2026", insert: "folder:", keepTyping: true })
+    }
+    return starters.map(function(s) { s.starter = true; return s })
+  }
+  var m = SEARCH_FILTER_WORD.exec(word.text)
+  if (!m) return []
+  var typed = unquoteSearchValue(m[2]).toLowerCase()
+  var candidates = searchCompletionCandidates(m[1].toLowerCase(), folders, organizations)
+  var starts = []
+  var holds = []
+  for (var i = 0; i < candidates.length; i++) {
+    var words = candidates[i].words
+    var entry = { label: candidates[i].label, insert: candidates[i].insert }
+    if (words.some(function(w) { return w.indexOf(typed) === 0 })) starts.push(entry)
+    else if (words.some(function(w) { return w.indexOf(typed) !== -1 })) holds.push(entry)
+  }
+  return starts.concat(holds).slice(0, SEARCH_SUGGESTION_LIMIT)
+}
+
+// The query with the suggestion in place of the filter word being typed, or
+// else added after what is there.
+function applySearchFilterSuggestion(rawQuery, suggestion) {
+  var raw = String(rawQuery === undefined || rawQuery === null ? "" : rawQuery)
+  if (!suggestion || !suggestion.insert) return raw
+  var active = searchActiveWord(raw)
+  var word = active && SEARCH_FILTER_WORD.test(active.text) ? active : null
+  var head = word ? raw.slice(0, word.start) : raw
+  if (!word && head !== "" && !/\s$/.test(head)) head += " "
+  return head + suggestion.insert
 }
 
 // -------------------------------------------------------------------------

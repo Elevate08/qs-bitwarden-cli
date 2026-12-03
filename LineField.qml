@@ -49,6 +49,9 @@ FocusScope {
   // TextEdit claims Return and Enter in ShortcutOverride. A field whose own
   // Return does something else (onAccepted) turns this off.
   property bool submitsForm: true
+  // Asked first on Tab; true means it used the key and focus stays. A caller's
+  // own Keys.onTabPressed would run beside the one below, not instead of it.
+  property var tabHandler: null
   // Off for a field drawn on a surface of its own (pinentry/PinentryCard.qml):
   // no fill and no border, the same text and caret.
   property bool framed: true
@@ -468,6 +471,7 @@ FocusScope {
   }
   Keys.onTabPressed: function(event) {
     event.accepted = true
+    if (root.tabHandler && root.tabHandler()) return
     root.focusFromTab(true)
   }
   Keys.onBacktabPressed: function(event) {

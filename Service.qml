@@ -295,6 +295,9 @@ Item {
   // The search box's text split into free text and filter tokens
   // (Model.parseSearchQuery()); the panel draws the tokens as chips.
   readonly property var searchParsed: Model.parseSearchQuery(searchQuery, folders, organizations)
+  // What the search box offers below it: the starters on an empty box only.
+  readonly property var searchSuggestions: Model.searchFilterSuggestions(searchQuery, folders, organizations)
+    .filter(function(s) { return !s.starter || root.searchQuery === "" })
   property string selectedCategory: "all"
   property int selectedIndex: 0
 
@@ -4288,6 +4291,8 @@ Item {
     pinentryWasOpen = false
     pinentryView = null
     if (opened) close()
+    // Opened from the panel's settings: the preview must not return to them.
+    if (currentScreen === "settings") currentScreen = "main"
     openFilterGroup = ""
     errorMessage = ""
     flashMessage = ""
@@ -7346,7 +7351,10 @@ Item {
     checkDependencies()
     inspectUwsmFragment()
     autoTypeKeybindResult = null
+    quickAccessKeybindResult = null
+    // One inspection answers for both keys.
     if (autoTypeEnabled) inspectAutoTypeKeybind()
+    else inspectQuickAccessKeybind()
     currentScreen = "settings"
     refreshVersionInfo()
     Qt.callLater(function() { eachView(function(view) { view.updateSettingsSticky() }) })
@@ -10482,6 +10490,15 @@ Item {
     scheduleFilterRebuild()
   }
 
+  function applySearchSuggestion(suggestion) {
+    var next = Model.applySearchFilterSuggestion(searchQuery, suggestion)
+    if (next === searchQuery) return
+    searchQuery = next
+    selectedIndex = 0
+    closeFilterGroup()
+    scheduleFilterRebuild()
+  }
+
   // While the helper is up it answers the text search: it has the notes the
   // list here no longer carries, and it is faster on a large vault. The list
   // keeps its previous result until the answer for the current text arrives.
@@ -10884,8 +10901,11 @@ Item {
   }
 
   function onAutoTypeKeybindInspected(raw) {
-    autoTypeKeybind = Model.autoTypeKeybindState(Model.parseAutoTypeKeybindInspection(raw))
+    var inspection = Model.parseAutoTypeKeybindInspection(raw)
+    autoTypeKeybind = Model.autoTypeKeybindState(inspection)
     if (autoTypeChordText === "") autoTypeChordText = Model.autoTypeChordSuggestion(autoTypeKeybind)
+    quickAccessKeybind = Model.quickAccessKeybindState(inspection)
+    if (quickAccessChordText === "") quickAccessChordText = Model.quickAccessChordSuggestion(quickAccessKeybind)
     if (autoTypeKeybindRecheck) {
       autoTypeKeybindRecheck = false
       inspectAutoTypeKeybind()
@@ -10893,7 +10913,7 @@ Item {
   }
 
   function registerAutoTypeKeybind() {
-    if (autoTypeKeybindBusy || !autoTypeKeybind.canRegister) return
+    if (keybindBusy || !autoTypeKeybind.canRegister) return
     var check = autoTypeChordCheck
     if (!check.ok) {
       autoTypeKeybindResult = { ok: false, message: check.message }
@@ -10908,7 +10928,7 @@ Item {
 
   // Only the pair this plugin wrote; parseBindingsLua() says when that is.
   function removeAutoTypeKeybind() {
-    if (autoTypeKeybindBusy || !autoTypeKeybind.removable) return
+    if (keybindBusy || !autoTypeKeybind.removable) return
     autoTypeKeybindBusy = true
     autoTypeKeybindResult = null
     autoTypeKeybindActionProc.chord = autoTypeKeybind.removableChord
@@ -10922,10 +10942,57 @@ Item {
     inspectAutoTypeKeybind()
   }
 
+  // The key that runs the quickAccess IPC, registered by the same engine.
+  property var quickAccessKeybind: Model.quickAccessKeybindState(null)
+  property string quickAccessChordText: ""
+  readonly property var quickAccessChordCheck: Model.quickAccessChordCheck(quickAccessChordText, quickAccessKeybind)
+  property bool quickAccessKeybindBusy: false
+  property var quickAccessKeybindResult: null
+  // Both keys live in one file, and a remove rewrites it: one writer at a time.
+  readonly property bool keybindBusy: autoTypeKeybindBusy || quickAccessKeybindBusy
+
+  function inspectQuickAccessKeybind() { inspectAutoTypeKeybind() }
+
+  function registerQuickAccessKeybind() {
+    if (keybindBusy || !quickAccessKeybind.canRegister) return
+    var check = quickAccessChordCheck
+    if (!check.ok) {
+      quickAccessKeybindResult = { ok: false, message: check.message }
+      return
+    }
+    quickAccessKeybindBusy = true
+    quickAccessKeybindResult = null
+    quickAccessKeybindActionProc.chord = check.chord
+    quickAccessKeybindActionProc.command = Model.quickAccessKeybindRegisterCommand(check.chord)
+    quickAccessKeybindActionProc.running = true
+  }
+
+  function removeQuickAccessKeybind() {
+    if (keybindBusy || !quickAccessKeybind.removable) return
+    quickAccessKeybindBusy = true
+    quickAccessKeybindResult = null
+    quickAccessKeybindActionProc.chord = quickAccessKeybind.removableChord
+    quickAccessKeybindActionProc.command = Model.quickAccessKeybindRemoveCommand(quickAccessKeybind.removableChord)
+    quickAccessKeybindActionProc.running = true
+  }
+
+  function onQuickAccessKeybindActionFinished(exitCode, stdout) {
+    quickAccessKeybindResult = Model.parseQuickAccessKeybindResult(exitCode, stdout, quickAccessKeybindActionProc.chord)
+    quickAccessKeybindBusy = false
+    inspectQuickAccessKeybind()
+  }
+
+  function copyQuickAccessBindLine() {
+    copyBindLine(quickAccessChordCheck.line || Model.quickAccessBindLine(quickAccessKeybind.chord))
+  }
+
   // For users who keep their bindings elsewhere. Not a secret, so no
   // sensitive mark and no timed clear.
   function copyAutoTypeBindLine() {
-    var line = autoTypeChordCheck.line || Model.autoTypeBindLine(autoTypeKeybind.chord)
+    copyBindLine(autoTypeChordCheck.line || Model.autoTypeBindLine(autoTypeKeybind.chord))
+  }
+
+  function copyBindLine(line) {
     if (!line) return
     var env = {}
     env[Model.clipboardEnvVar()] = line
@@ -11655,6 +11722,13 @@ Item {
     property string chord: ""
     stdout: StdioCollector { id: autoTypeKeybindActionStdout; waitForEnd: true }
     onExited: function(exitCode) { root.onAutoTypeKeybindActionFinished(exitCode, autoTypeKeybindActionStdout.text) }
+  }
+
+  Process {
+    id: quickAccessKeybindActionProc
+    property string chord: ""
+    stdout: StdioCollector { id: quickAccessKeybindActionStdout; waitForEnd: true }
+    onExited: function(exitCode) { root.onQuickAccessKeybindActionFinished(exitCode, quickAccessKeybindActionStdout.text) }
   }
 
   Process {

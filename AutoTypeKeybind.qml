@@ -79,7 +79,7 @@ Column {
     // Return registers; there is no form around it to submit.
     submitsForm: false
     onAccepted: section.vault.registerAutoTypeKeybind()
-    enabled: !section.vault.autoTypeKeybindBusy
+    enabled: !section.vault.keybindBusy
     inputMethodHints: Qt.ImhNoPredictiveText | Qt.ImhPreferUppercase
     // Escape leaves the field for the settings list, as it does nowhere else
     // on this screen.
@@ -115,7 +115,7 @@ Column {
       tooltipText: "Add this key to " + Model.autoTypeBindingsDisplayPath() + " and reload Hyprland"
       fontFamily: section.panel.fontFamily
       fontSize: Style.font.bodySmall
-      enabled: section.chordCheck.ok && !section.vault.autoTypeKeybindBusy
+      enabled: section.chordCheck.ok && !section.vault.keybindBusy
       onClicked: section.vault.registerAutoTypeKeybind()
     }
 
@@ -139,7 +139,7 @@ Column {
       tooltipText: "Delete the lines this plugin added to " + Model.autoTypeBindingsDisplayPath()
       fontFamily: section.panel.fontFamily
       fontSize: Style.font.bodySmall
-      enabled: !section.vault.autoTypeKeybindBusy
+      enabled: !section.vault.keybindBusy
       onClicked: section.vault.removeAutoTypeKeybind()
     }
   }
