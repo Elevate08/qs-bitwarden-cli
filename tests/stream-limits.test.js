@@ -20,7 +20,7 @@ check("sanitizedListCommand caps bw list items one byte past the limit",
   flat(listCmd).includes("bw list items | head -c 16777217"),
   flat(listCmd))
 check("sanitizedListCommand discards diagnostic stderr",
-  flat(listCmd).includes("} 2>/dev/null)"),
+  flat(listCmd).includes("} 2>/dev/null") && flat(listCmd).includes("16777216 2>/dev/null"),
   flat(listCmd))
 
 // 2. Vault item detail stream is capped

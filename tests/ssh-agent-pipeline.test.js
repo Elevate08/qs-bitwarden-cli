@@ -158,6 +158,10 @@ check("no re-prompt private marker reaches QML", enabled.result.stdout.indexOf(R
 check("no unknown cipher type reaches QML", enabled.result.stdout.indexOf("UNKNOWN_TYPE_MARKER") < 0, "leaked")
 
 const payload = JSON.parse(enabled.fifo)
+check("the FIFO payload is newline-terminated for the companion's line reader",
+  enabled.fifo.endsWith("\n"), JSON.stringify(enabled.fifo.slice(-20)))
+check("the FIFO payload puts loadId first for fragment recovery",
+  enabled.fifo.startsWith('{"loadId":"' + LOAD_ID + '"'), enabled.fifo.slice(0, 60))
 eq("the FIFO payload carries the matching nonce", payload.loadId, LOAD_ID)
 eq("the FIFO payload carries only eligible keys", payload.items.length, 1)
 eq("the eligible key is the non-reprompt one", payload.items[0].itemId, "ssh-1")

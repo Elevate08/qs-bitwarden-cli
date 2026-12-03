@@ -180,19 +180,38 @@ for (const tier of tiers) {
   const envelope = JSON.stringify({ sshCapability: "unconfirmed", items, sshKeys: [] })
   const realParse = JSON.parse
   const realStringify = JSON.stringify
+  const realSort = Array.prototype.sort
   let parses = 0
   let stringifies = 0
+  let itemSorts = 0
   JSON.parse = function () { parses++; return realParse.apply(JSON, arguments) }
   JSON.stringify = function () { stringifies++; return realStringify.apply(JSON, arguments) }
+  Array.prototype.sort = function () { if (this.length === items.length) itemSorts++; return realSort.apply(this, arguments) }
   let vault
   try {
     vault = Model.readSanitizedVault(envelope)
   } finally {
     JSON.parse = realParse
     JSON.stringify = realStringify
+    Array.prototype.sort = realSort
   }
   check("one vault read parses the document once", parses === 1, `${parses} JSON.parse calls`)
   check("one vault read never re-serializes the vault", stringifies === 0, `${stringifies} JSON.stringify calls`)
+  check("one vault read sorts the item list once, not twice", itemSorts === 1, `${itemSorts} full-list sorts`)
+  const mixed = Model.readSanitizedVault(JSON.stringify({
+    sshCapability: "confirmed",
+    items: [
+      { id: "l2", type: 1, name: "Zeta", favorite: false },
+      { id: "l1", type: 1, name: "Beta", favorite: true }
+    ],
+    sshKeys: [
+      { id: "s1", type: 5, name: "Alpha", favorite: true, publicKey: "ssh-ed25519 A", fingerprint: "SHA256:a" },
+      { id: "s2", type: 5, name: "Gamma", favorite: false, publicKey: "ssh-ed25519 B", fingerprint: "SHA256:b" }
+    ]
+  }))
+  check("merging ordinary items and SSH keys preserves favorites-first alphabetical order",
+    mixed.items.map(i => i.id).join(",") === "s1,l1,s2,l2",
+    mixed.items.map(i => i.id).join(","))
   check("the single parse still yields every item and the capability",
     vault.items.length === items.length && vault.sshCapability.state === "unconfirmed",
     `${vault.items.length} items, ${JSON.stringify(vault.sshCapability)}`)

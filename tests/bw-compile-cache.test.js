@@ -564,7 +564,7 @@ check("a bw that is given the master password or a login's credentials never get
   }
   // Pieces of the scripts above, and functions that only mention `bw` or
   // `node` in a message.
-  const parts = ["agentBranchScript", "buildCappedCommand", "savePipelineScript", "serverConfigPrefix"]
+  const parts = ["buildCappedCommand", "savePipelineScript", "serverConfigPrefix"]
   const words = ["autoTypeFailureMessage", "bwCompileCacheNote", "parseDependencies", "parsePluginDataRemoval",
     "pinentryMissingNotice"]
   const listed = new Set(Object.keys(sites).concat(parts, words))
@@ -599,7 +599,7 @@ check("a bw that is given the master password or a login's credentials never get
 {
   const nodeStarts = modelSrc.split("\n").filter(l => !/^\s*\/\//.test(l) && /(^|[^A-Za-z_.\/-])node -e\b/.test(l))
   check("no script starts a bare `node -e`: each goes through NODE_UNCACHED",
-    nodeStarts.length === 0 && (modelSrc.match(/NODE_UNCACHED \+ " -e "/g) || []).length === 6
+    nodeStarts.length === 0 && (modelSrc.match(/NODE_UNCACHED \+ " -e "/g) || []).length === 5
       && /var NODE_UNCACHED = "env -u " \+ BW_COMPILE_CACHE_ENV \+ " node"/.test(modelSrc), nodeStarts.join("\n"))
   const text = cmd => cmd.join(" ")
   const scripts = [Model.sanitizedListCommand({ agentBranch: true }), Model.createItemCommand({}), Model.editItemCommand("id", 1),
@@ -608,9 +608,8 @@ check("a bw that is given the master password or a login's credentials never get
     scripts.every(s => /env -u NODE_COMPILE_CACHE node -e /.test(text(s))
       && !/(^|[^E] )node -e /.test(text(s).replace(/env -u NODE_COMPILE_CACHE node -e /g, ""))),
     scripts.map(s => (text(s).match(/.{0,30}node -e/g) || []).join(" | ")).join("\n"))
-  check("the list script's two checks both do (the validator, and the writer that hands SSH keys to the agent)",
-    (text(Model.sanitizedListCommand({ agentBranch: true })).match(/env -u NODE_COMPILE_CACHE node -e /g) || []).length === 2
-      && /timeout 10 env -u NODE_COMPILE_CACHE node -e /.test(text(Model.sanitizedListCommand({ agentBranch: true }))))
+  check("the list script's combined sanitizer and SSH-key writer runs through NODE_UNCACHED once",
+    (text(Model.sanitizedListCommand({ agentBranch: true })).match(/env -u NODE_COMPILE_CACHE node -e /g) || []).length === 1)
 }
 
 // The terminal hand-off: the script that runs inside the terminal.

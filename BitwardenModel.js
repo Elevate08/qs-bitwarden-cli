@@ -2072,34 +2072,6 @@ var SANITIZED_ITEMS_FILTER = JQ_ITEM_HELPERS.concat([
   "end"
 ]).join("\n")
 
-// The agent branch's projection: eligible private keys framed by the load
-// nonce. Re-prompt items and empty keys are dropped here (the companion also
-// refuses them) so fewer copies travel. The shape must match the companion's
-// `deny_unknown_fields` decoder exactly. The key travels as base64 under its
-// own field name: a PEM's newlines would be JSON escapes, which the companion
-// could only unescape through copies it cannot wipe, and the new name makes
-// a companion or panel from before this change fail the load, not misread it.
-var AGENT_KEYS_FILTER = JQ_ITEM_HELPERS.concat([
-  "if type != \"array\" then",
-  "  error(\"expected one item array\")",
-  "else",
-  "  {",
-  "    loadId: ($ENV.QSBW_LOAD_ID // \"\"),",
-  "    items: [.[] | objects | select(ssh_type)",
-  "      | select((.reprompt | reprompt_or_zero) == 0)",
-  "      | {",
-  "        itemId: (.id | string_or_empty),",
-  "        name: (.name | string_or_empty),",
-  "        privateKeyB64: ((try (.sshKey.privateKey // .privateKey) catch null) | string_or_empty | @base64),",
-  "        publicKey: ((try (.sshKey.publicKey // .publicKey) catch null) | string_or_empty),",
-  "        fingerprint: ((try (.sshKey.fingerprint // .sshKey.keyFingerprint // .fingerprint // .keyFingerprint) catch null) | string_or_empty),",
-  "        requiresReprompt: false",
-  "      }",
-  "      | select(.privateKeyB64 != \"\")]",
-  "  }",
-  "end"
-]).join("\n")
-
 // jq accepts non-JSON extensions and rewrites bad UTF-8, so input is first
 // validated as strict JSON by node (which bw already requires). Nothing is
 // written unless the whole input parses.
@@ -2127,11 +2099,6 @@ function strictJsonStdinScript(rejectExpr, writeStmt) {
   ].join("\n")
 }
 
-var STRICT_JSON_PASSTHROUGH = strictJsonStdinScript(
-  "!Array.isArray(parsed)",
-  "process.stdout.write(raw);"
-)
-
 // The same validator for the single object `bw create/edit item` prints,
 // wrapped in [] so the array-based sanitizing filter applies unchanged. Node
 // must parse the untrusted bytes first, so this is not left to `jq -s`.
@@ -2149,67 +2116,156 @@ var SANITIZED_LIST_SSH_FIX_HINT = " Bitwarden CLI before " + SSH_MALFORMED_ITEM_
   + " can fail on malformed SSH key items. Upgrading to " + SSH_MALFORMED_ITEM_FIX_VERSION
   + " or newer may fix this."
 
-// The optional `tee` branch feeding the SSH agent's FIFO. It must never break
-// the item list it sits inside:
-//  1. It never blocks: O_RDWR on a FIFO does not wait for a reader.
-//  2. It writes only to the fd opened with O_NOFOLLOW and fstat-checked, so
-//     the path cannot be swapped under it.
-//  3. It always drains stdin (the trailing `cat`), so `tee` never sees EPIPE.
-// Its status is invisible to pipefail by design; the agent validates each
-// load by nonce and schema.
-function agentBranchScript() {
-  var fifoWriter = [
-    "const fs = require(\"fs\");",
-    "let fd = null;",
-    "try {",
-    "  const flags = fs.constants.O_RDWR | fs.constants.O_NOFOLLOW;",
-    "  const opened = fs.openSync(process.argv[1], flags);",
-    "  const stat = fs.fstatSync(opened);",
-    "  if ((stat.mode & fs.constants.S_IFMT) === fs.constants.S_IFIFO) fd = opened;",
-    "  else fs.closeSync(opened);",
-    "} catch (error) {}",
+// Validates `bw list items` as strict UTF-8 JSON, allowlists ordinary types
+// 1-4 (failing closed if any carries an `sshKey` subtree), reduces type 5 to
+// public metadata, and enforces the byte cap on both input and output -- all
+// in one Node pass instead of validating in Node, re-parsing in jq, and
+// copying the multi-MiB result through a bash variable.
+//
+// Input ends with a raw NUL byte (forbidden in JSON) followed by bw's exit
+// code; nothing is written to stdout (or the SSH agent FIFO) unless bw exited
+// 0 and the whole document passed. When `agentBranch` is true, eligible
+// non-reprompt type-5 private keys are written directly to the FIFO (opened
+// with O_RDWR | O_NOFOLLOW | O_NONBLOCK and fstat-checked as S_IFIFO),
+// reading QSBW_LOAD_ID from the environment; any FIFO error is swallowed so
+// the agent branch can never break the item list.
+function sanitizedListNodeScript(agentBranch) {
+  var lines = [
+    "const maxBytes = Number(process.argv[1]);",
+    "const chunks = [];",
+    "let byteLength = 0;",
     "process.stdin.on(\"data\", function (chunk) {",
-    "  if (fd === null) return;",
-    "  try {",
-    "    let offset = 0;",
-    "    while (offset < chunk.length) offset += fs.writeSync(fd, chunk, offset);",
-    "  } catch (error) { try { fs.closeSync(fd); } catch (ignored) {}; fd = null; }",
+    "  byteLength += chunk.length;",
+    "  if (byteLength > maxBytes + 32) process.exit(1);",
+    "  chunks.push(chunk);",
     "});",
-    "process.stdin.on(\"end\", function () { if (fd !== null) fs.closeSync(fd); });"
-  ].join("\n")
-  var inner = "__qsbw_fifo=\"$XDG_RUNTIME_DIR/" + RUNTIME_SUBDIR + "/ssh-keys.fifo\"; "
-    // A cheap pre-check (the fstat is the real one) that skips the whole
-    // decrypt-and-filter pass when the agent is gone.
-    + "if [ -p \"$__qsbw_fifo\" ]; then "
-    // The nonce is read from the environment, not argv, where ps could see it.
-    + "timeout 10 jq -c "
-    + shellQuote(AGENT_KEYS_FILTER) + " 2>/dev/null | timeout 10 " + NODE_UNCACHED + " -e "
-    + shellQuote(fifoWriter) + " \"$__qsbw_fifo\" 2>/dev/null || true; "
-    + "fi; "
-    + "cat >/dev/null 2>&1 || true"
-  return "tee >(" + inner + ") | "
+    "process.stdin.on(\"end\", function () {",
+    "  const raw = Buffer.concat(chunks, byteLength);",
+    "  const nul = raw.lastIndexOf(0);",
+    "  if (nul < 0) process.exit(1);",
+    "  if (raw.subarray(nul + 1).toString(\"ascii\") !== \"0\") process.exit(1);",
+    "  const data = raw.subarray(0, nul);",
+    "  if (data.length > maxBytes) process.exit(1);",
+    "  let parsed;",
+    "  try {",
+    "    const decoder = new (require(\"util\").TextDecoder)(\"utf-8\", { fatal: true });",
+    "    parsed = JSON.parse(decoder.decode(data));",
+    "    if (!Array.isArray(parsed)) process.exit(1);",
+    "  } catch (error) { process.exit(1); }",
+    "  const str = function (v) { return typeof v === \"string\" ? v : \"\"; };",
+    "  const strNull = function (v) { return typeof v === \"string\" ? v : null; };",
+    "  const reprompt = function (v) { return (v === 0 || v === 1) ? v : 0; };",
+    "  const alt = function (a, b) { return (a !== undefined && a !== null && a !== false) ? a : b; };",
+    "  const itemType = function (v) {",
+    "    if (typeof v === \"number\") return Number.isFinite(v) ? v : NaN;",
+    "    if (typeof v === \"string\" && /^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?(?:[eE][+-]?\\d+)?$/.test(v)) return Number(v);",
+    "    return NaN;",
+    "  };",
+    "  const items = [], sshKeys = [];"
+  ]
+  if (agentBranch) lines.push("  const agentItems = [];")
+  lines = lines.concat([
+    "  for (let i = 0; i < parsed.length; i++) {",
+    "    const it = parsed[i];",
+    "    if (!it || typeof it !== \"object\" || Array.isArray(it)) continue;",
+    "    const t = itemType(it.type);",
+    "    if (t === 1 || t === 2 || t === 3 || t === 4) {",
+    "      if (Object.prototype.hasOwnProperty.call(it, \"sshKey\")) process.exit(1);",
+    "      items.push(it);",
+    "    } else if (t === 5) {",
+    "      const sk = (it.sshKey && typeof it.sshKey === \"object\" && !Array.isArray(it.sshKey)) ? it.sshKey : null;",
+    "      const pk = alt(sk ? sk.publicKey : null, it.publicKey);",
+    "      const fp = alt(alt(alt(sk ? sk.fingerprint : null, sk ? sk.keyFingerprint : null), it.fingerprint), it.keyFingerprint);",
+    "      const rp = reprompt(it.reprompt);",
+    "      sshKeys.push({",
+    "        id: str(it.id), name: str(it.name), type: 5,",
+    "        organizationId: strNull(it.organizationId), folderId: strNull(it.folderId),",
+    "        favorite: it.favorite === true, reprompt: rp,",
+    "        publicKey: str(pk), fingerprint: str(fp)",
+    "      });"
+  ])
+  if (agentBranch) {
+    lines = lines.concat([
+      "      if (rp === 0) {",
+      "        const priv = str(alt(sk ? sk.privateKey : null, it.privateKey));",
+      "        if (priv !== \"\") {",
+      "          agentItems.push({",
+      "            itemId: str(it.id), name: str(it.name),",
+      "            privateKeyB64: Buffer.from(priv, \"utf8\").toString(\"base64\"),",
+      "            publicKey: str(pk), fingerprint: str(fp),",
+      "            requiresReprompt: false",
+      "          });",
+      "        }",
+      "      }"
+    ])
+  }
+  lines = lines.concat([
+    "    }",
+    "  }",
+    "  const out = JSON.stringify({",
+    "    sshCapability: sshKeys.length > 0 ? \"confirmed\" : \"unconfirmed\",",
+    "    items: items,",
+    "    sshKeys: sshKeys",
+    "  });",
+    "  if (Buffer.byteLength(out, \"utf8\") > maxBytes) process.exit(1);"
+  ])
+  if (agentBranch) {
+    lines = lines.concat([
+      "  try {",
+      "    const fs = require(\"fs\");",
+      "    const dir = process.env.XDG_RUNTIME_DIR || \"\";",
+      "    if (dir) {",
+      "      const fifo = dir + \"/" + RUNTIME_SUBDIR + "/ssh-keys.fifo\";",
+      "      const flags = fs.constants.O_RDWR | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK;",
+      "      const fd = fs.openSync(fifo, flags);",
+      "      try {",
+      "        const stat = fs.fstatSync(fd);",
+      "        if ((stat.mode & fs.constants.S_IFMT) === fs.constants.S_IFIFO) {",
+      "          const buf = Buffer.from(JSON.stringify({",
+      "            loadId: process.env." + LOAD_ID_ENV + " || \"\",",
+      "            items: agentItems",
+      "          }) + \"\\n\", \"utf8\");",
+      "          let offset = 0, tries = 0;",
+      "          while (offset < buf.length) {",
+      "            try {",
+      "              offset += fs.writeSync(fd, buf, offset, buf.length - offset);",
+      "              tries = 0;",
+      "            } catch (err) {",
+      "              if ((err.code === \"EAGAIN\" || err.code === \"EWOULDBLOCK\") && tries++ < 20) {",
+      "                Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 10);",
+      "                continue;",
+      "              }",
+      "              break;",
+      "            }",
+      "          }",
+      "        }",
+      "      } finally { try { fs.closeSync(fd); } catch (ignored) {} }",
+      "    }",
+      "  } catch (ignored) {}"
+    ])
+  }
+  lines = lines.concat([
+    "  process.stdout.write(out);",
+    "});"
+  ])
+  return lines.join("\n")
 }
 
 function sanitizedListCommand(opts) {
   // Caps allow one byte over the limit so overflow is detectable. All
-  // diagnostics are suppressed (bw and jq may quote decrypted data); QML sees
+  // diagnostics are suppressed (bw may quote decrypted data); QML sees
   // only SANITIZED_LIST_ERROR. vaultListFailureMessage() adds the SSH hint.
   var agentBranch = Boolean(opts && opts.agentBranch)
   var maxPlusOne = MAX_ITEMS_BYTES + 1
   var script = "export LC_ALL=C BW_NOINTERACTION=true; set -o pipefail; "
-  script += "__qsbw_items=$({ bw list items | head -c " + maxPlusOne
-    + " | " + NODE_UNCACHED + " -e " + shellQuote(STRICT_JSON_PASSTHROUGH) + " " + MAX_ITEMS_BYTES
-    // After the validator, so the agent only sees a strict JSON array.
-    + " | " + (agentBranch ? agentBranchScript() : "")
-    + "jq -c " + shellQuote(SANITIZED_ITEMS_FILTER)
-    + " | head -c " + maxPlusOne + "; } 2>/dev/null)\n"
-  script += "__rc=$?\n"
-  script += "if [ \"$__rc\" -ne 0 ] || [ \"${#__qsbw_items}\" -gt " + MAX_ITEMS_BYTES + " ]; then\n"
+  script += "if ! { bw list items | head -c " + maxPlusOne
+    + "; printf '\\0%d' \"${PIPESTATUS[0]}\"; } 2>/dev/null"
+    + " | " + NODE_UNCACHED + " -e " + shellQuote(sanitizedListNodeScript(agentBranch))
+    + " " + MAX_ITEMS_BYTES + " 2>/dev/null; then\n"
   script += "  printf '%s\\n' " + shellQuote(SANITIZED_LIST_ERROR) + " >&2\n"
   script += "  exit 1\n"
-  script += "fi\n"
-  script += "printf '%s' \"$__qsbw_items\""
-  // Only the fan-out form has extra processes a lock must reap.
+  script += "fi"
+  // Only the fan-out form has extra agent work a lock must reap as a group.
   return agentBranch ? supervisedProcessCommand(script) : ["bash", "-c", script]
 }
 
@@ -4105,6 +4161,17 @@ function parseSshKeys(keys) {
   return out
 }
 
+function mergeSortedItems(a, b) {
+  var out = new Array(a.length + b.length)
+  var i = 0, j = 0, k = 0
+  while (i < a.length && j < b.length) {
+    out[k++] = compareItems(a[i], b[j]) <= 0 ? a[i++] : b[j++]
+  }
+  while (i < a.length) out[k++] = a[i++]
+  while (j < b.length) out[k++] = b[j++]
+  return out
+}
+
 function parseSanitizedEnvelope(raw) {
   var envelope = null
   try { envelope = JSON.parse(raw) } catch (e) { return null }
@@ -4115,8 +4182,9 @@ function parseSanitizedEnvelope(raw) {
   var expectedCapability = envelope.sshKeys.length > 0 ? "confirmed" : "unconfirmed"
   if (envelope.sshCapability !== undefined && envelope.sshCapability !== expectedCapability) return null
   var sshKeys = parseSshKeys(envelope.sshKeys)
-  var items = parseItems(envelope.items).concat(sshKeys)
-  items.sort(compareItems)
+  var parsedItems = parseItems(envelope.items)
+  var items = sshKeys.length === 0 ? parsedItems
+    : (parsedItems.length === 0 ? sshKeys : mergeSortedItems(parsedItems, sshKeys))
   return {
     items: items,
     sshKeys: sshKeys,

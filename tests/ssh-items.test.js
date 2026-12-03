@@ -111,12 +111,12 @@ try {
     /onDeleteRequested:[\s\S]{0,400}currentScreen === "detail"[\s\S]{0,120}detailItem[\s\S]{0,120}typeCode !== 5[\s\S]{0,120}showDeleteConfirm = true/.test(panelSrc),
     "detail shortcut x can open delete confirmation for SSH")
 
-  check("the sanitizer is a bounded bash pipeline",
+  check("the sanitizer is a bounded single-pass bash/node pipeline",
     command[0] === "bash" && command[1] === "-c"
       && commandText.includes("node -e")
-      && commandText.includes("jq -c")
+      && !commandText.includes("jq -c")
       && commandText.includes("BW_NOINTERACTION=true")
-      && (commandText.match(/head -c 16777217/g) || []).length === 2,
+      && commandText.includes("head -c 16777217"),
     commandText)
 
   const valid = runFixture(JSON.stringify(fixture))
@@ -254,14 +254,14 @@ try {
       && !malformedOlderCli.stderr.includes("TypeError"),
     `exit=${malformedOlderCli.status} stdout=${JSON.stringify(malformedOlderCli.stdout)} stderr=${JSON.stringify(malformedOlderCli.stderr)}`)
 
-  const fakeJqDir = path.join(tempDir, "failed-filter")
-  fs.mkdirSync(fakeJqDir)
-  fs.writeFileSync(path.join(fakeJqDir, "jq"),
+  const fakeFilterDir = path.join(tempDir, "failed-filter")
+  fs.mkdirSync(fakeFilterDir)
+  fs.writeFileSync(path.join(fakeFilterDir, "node"),
     `#!/bin/bash\nprintf '%s' '${FILTER_STDERR_MARKER}' >&2\nexit 7\n`, { mode: 0o755 })
   const failedFilter = runFixture("[]", {
-    PATH: fakeJqDir + path.delimiter + testEnv.PATH
+    PATH: fakeFilterDir + path.delimiter + testEnv.PATH
   })
-  check("a failed jq filter exposes no raw diagnostic or partial output",
+  check("a failed sanitizer process exposes no raw diagnostic or partial output",
     failedFilter.status === 1
       && failedFilter.stdout === ""
       && !failedFilter.stderr.includes(FILTER_STDERR_MARKER)
