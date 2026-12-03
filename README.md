@@ -570,8 +570,8 @@ by hand.
 - The vault helper reads the armed login and writes it to `wtype`'s stdin, so
   the password never reaches the shell; without the helper the shell does the
   same. It is never an argument or an environment variable.
-- It does not type while the panel, an SSH approval or the unlock prompt has
-  the keyboard, since the text would land there, nor while the screen is
+- It does not type while the panel, Quick Access, an SSH or secret approval or
+  the unlock prompt has the keyboard, since the text would land there, nor while the screen is
   locked. The panel polls the lock state while a login is armed, and a reading
   that is missing or stale refuses too, rather than guess. A vault lock while
   it is typing stops it there. A username or password with a line break, tab
