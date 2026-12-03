@@ -101,7 +101,12 @@ PanelWindow {
 
   Connections {
     target: popup.vault
-    function onSecretPromptChanged() { popup.refocus() }
+    // Disarmed at once: a second click or key already on its way must not
+    // answer a queued request that has just taken the card.
+    function onSecretPromptChanged() {
+      popup.rearm()
+      popup.refocus()
+    }
     function onStatusChanged() { popup.refocus() }
   }
 
