@@ -18,15 +18,70 @@ command, so you can type `qs-bitwarden-run` if `~/.local/bin` is on your
 `PATH`. The plugin replaces or removes that path only while it is a symlink
 into the plugin's own directory; a file, or a link to anything else, is left
 alone, and the settings screen says so. Turning the setting off removes the
-link. Remove the link before you remove the plugin, or it is left pointing at
-nothing. **Copy Path** copies the command's full path.
+link. Turning the setting on installs the link by itself when that path is free
+or holds an older link of this plugin's. Remove the link before you remove the
+plugin, or it is left pointing at nothing. **Copy Path** copies the command's
+full path.
 
 **Copy a reference.** With the setting on, `Ctrl+K` on an item offers
-**Copy bw:// … ref** for each field it has. The reference uses the item's name,
-or its id where the name is shared or would need quoting. A reference holds no
-value, so it is copied as ordinary text and not cleared. A custom field is not
-offered if its name holds `/` or quoting characters, or is used twice in the
-item.
+**Copy bw:// reference** for its main field (a login's password, a card's
+number, a note's text); in Quick Access it also offers **Copy .env line**. At
+the foot of an item's detail, **Use in CLI, .env & MCP** opens its `.env` line,
+MCP server entry and reference for any field. The reference uses the item's
+name, or its id where the name is shared or would need quoting. A reference
+holds no value, so it is copied as ordinary text and not cleared. A custom field
+is not offered if its name holds `/` or quoting characters, or is used twice in
+the item.
+
+## CLI tool integrations
+
+Bind an item to a tool in Settings → Secret Injection → **Add CLI tool**, or
+from the item's detail, and typing the tool's name asks Bitwarden for its key.
+
+| Tool | Variables |
+|---|---|
+| `gh` | `GH_TOKEN` (password) |
+| `claude` | `ANTHROPIC_API_KEY` (password) |
+| `codex` | `OPENAI_API_KEY` (password) |
+| `aws` | `AWS_ACCESS_KEY_ID` (username), `AWS_SECRET_ACCESS_KEY` (password) |
+| `stripe` | `STRIPE_API_KEY` (password) |
+| `psql` | `PGPASSWORD` (password) |
+| `wrangler` | `CLOUDFLARE_API_TOKEN` (password) |
+| custom | your command and variable name |
+
+A tool with one variable can take another field instead. Shell words (`cd`,
+`eval`, `sudo`, `bash` and the like) and variables the shell or loader depends
+on (`PATH`, `LD_*` and the like) are refused.
+
+The plugin writes these files, which hold names, item ids and `bw://`
+references, never a value:
+
+- `~/.config/qs-bitwarden/shell-plugins.json`: the bindings (0600, in a 0700
+  directory). Item names are in it.
+- `~/.config/qs-bitwarden/shell-plugins.sh`: a bash and zsh function per tool,
+  plus `bw-run`.
+- `~/.config/fish/conf.d/qs-bitwarden-plugins.fish`: the same for fish, only if
+  `~/.config/fish` exists and something is bound.
+
+For bash or zsh, press **Connect to bash** (or zsh), which appends a comment and
+this line to the rc file; **Disconnect** removes exactly those:
+
+```sh
+[ -f "$HOME/.config/qs-bitwarden/shell-plugins.sh" ] && source "$HOME/.config/qs-bitwarden/shell-plugins.sh"
+```
+
+A symlinked `~/.bashrc` or `~/.zshrc` (GNU Stow and other dotfile managers) is
+never written: copy the line and add it yourself. Open a new shell after any
+change. Turning the setting off removes the `.sh` and fish files and keeps the
+bindings; shells already open keep their functions until you close them.
+
+A wrapper runs the tool with `--no-masking`, and needs `qs-bitwarden-run` on
+your `PATH` and the vault unlocked. It covers what you type in that shell, not
+scripts or other programs.
+
+`bw-run <command>` runs `qs-bitwarden-run run -- <command>`, adding
+`--env-file .env.secrets` when the current directory has that file. A
+repository's `.env.secrets` can name any item, so read the card.
 
 ## References
 
@@ -75,7 +130,8 @@ left hidden.
 
 ## Recipes
 
-These assume `qs-bitwarden-run` is on your `PATH` and that the items named
+These are the same things by hand, for what the integrations above do not
+cover. They assume `qs-bitwarden-run` is on your `PATH` and that the items named
 exist. The vault must be unlocked, and each run asks on the card.
 
 **Shell functions**, so a tool asks Bitwarden instead of reading a credential

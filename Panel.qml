@@ -5086,7 +5086,11 @@ Panel {
                   }
                 }
 
-
+                // Collapsed to one button until asked for.
+                SecretInjectionSnippets {
+                  panel: root
+                  vault: root.vault
+                }
               }
             }
 

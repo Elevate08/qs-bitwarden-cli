@@ -7465,12 +7465,443 @@ function secretReferenceUri(item, field, items) {
   return name ? "bw://" + name + "/" + field : ""
 }
 
-// The palette's "Copy bw:// … ref" actions for `item`.
-function secretReferenceActions(item, items) {
-  if (!secretRefItem(item, items)) return []
-  return secretRefFields(item).map(function(entry) {
-    return { id: "secretRef:" + entry.field, label: "Copy bw:// " + entry.label + " ref", key: "" }
+// The field a reference gives when none is chosen: a login's password, a
+// card's number, a note's notes, else the first the item has. "" for none.
+function secretRefPrimaryField(item) {
+  var fields = secretRefFields(item).map(function(entry) { return entry.field })
+  var type = Number((item && item.typeCode) || 1)
+  var want = type === 3 ? "number" : (type === 2 ? "notes" : "password")
+  return fields.indexOf(want) >= 0 ? want : (fields[0] || "")
+}
+
+// The palette's one "Copy bw:// reference" action for `item`, and with
+// `envLine` (Quick Access) its "Copy .env line".
+function secretReferenceActions(item, items, envLine) {
+  var field = secretRefItem(item, items) ? secretRefPrimaryField(item) : ""
+  if (!field) return []
+  var out = [{ id: "secretRef:" + field, label: "Copy bw:// reference", key: "" }]
+  if (envLine) out.push({ id: "secretEnv:" + field, label: "Copy .env line", key: "" })
+  return out
+}
+
+// --- .env, MCP and CLI tool snippets -------------------------------------
+
+// Variables a well-known item name stands for; the first match wins.
+var SECRET_ENV_KNOWN = [
+  { match: /\bgithub\b|\bgh\b/i, password: "GITHUB_TOKEN" },
+  { match: /\banthropic\b|\bclaude\b/i, password: "ANTHROPIC_API_KEY" },
+  { match: /\bopenai\b|\bcodex\b/i, password: "OPENAI_API_KEY" },
+  { match: /\baws\b|\bamazon web services\b/i, password: "AWS_SECRET_ACCESS_KEY", username: "AWS_ACCESS_KEY_ID" },
+  { match: /\bstripe\b/i, password: "STRIPE_API_KEY" },
+  { match: /\bpostgres(ql)?\b|\bpsql\b/i, password: "PGPASSWORD" },
+  { match: /\bcloudflare\b|\bwrangler\b/i, password: "CLOUDFLARE_API_TOKEN" }
+]
+
+function secretEnvIdent(text) {
+  return String(text || "").toUpperCase().replace(/[^A-Z0-9]+/g, "_").replace(/^_+|_+$/g, "")
+}
+
+// An environment variable name for `field` of `item`.
+function secretEnvVarName(item, field) {
+  var name = String((item && item.name) || "")
+  var chosen = String(field || "")
+  var custom = chosen.indexOf("custom:") === 0 ? secretEnvIdent(chosen.slice(7)) : ""
+  for (var i = 0; !custom && i < SECRET_ENV_KNOWN.length; i++) {
+    var known = SECRET_ENV_KNOWN[i]
+    if (known.match.test(name) && known.hasOwnProperty(chosen)) return known[chosen]
+  }
+  var out = custom
+  if (!out) out = (secretEnvIdent(name) || "SECRET") + "_" + (secretEnvIdent(chosen) || "VALUE")
+  if (/^[0-9]/.test(out)) out = "_" + out
+  out = out.slice(0, 64)
+  return shellPluginValidVar(out) ? out : "SECRET_VALUE"
+}
+
+// KEY='bw://item/field' for an env file or a shell, or "". The reference
+// rules leave no quote in it (secretRefSafeName()).
+function secretEnvLine(item, field, items) {
+  var uri = secretReferenceUri(item, field, items)
+  return uri ? secretEnvVarName(item, field) + "='" + uri + "'" : ""
+}
+
+// An MCP client's server entry with the reference where the key would be.
+function secretMcpSnippet(item, field, items) {
+  var uri = secretReferenceUri(item, field, items)
+  if (!uri) return ""
+  var env = {}
+  env[secretEnvVarName(item, field)] = uri
+  return JSON.stringify({ mcpServers: { example: { command: "qs-bitwarden-run",
+    args: ["run", "--no-masking", "--", "<server>"], env: env } } }, null, 2)
+}
+
+// CLI tool bindings: a shell function per tool that runs it through
+// `qs-bitwarden-run run` with bw:// references in its environment. Only
+// names are stored or written, never a value. shell-plugins.json is read back
+// as untrusted: everything in it is checked again before it becomes shell.
+var SHELL_PLUGIN_PRESETS = [
+  { id: "gh", command: "gh", label: "GitHub CLI", match: /\bgithub\b|\bgh\b/i,
+    envs: [{ varName: "GH_TOKEN", field: "password" }] },
+  { id: "claude", command: "claude", label: "Claude Code", match: /\banthropic\b|\bclaude\b/i,
+    envs: [{ varName: "ANTHROPIC_API_KEY", field: "password" }] },
+  { id: "codex", command: "codex", label: "OpenAI Codex", match: /\bopenai\b|\bcodex\b/i,
+    envs: [{ varName: "OPENAI_API_KEY", field: "password" }] },
+  { id: "aws", command: "aws", label: "AWS CLI", match: /\baws\b|\bamazon web services\b/i,
+    envs: [{ varName: "AWS_ACCESS_KEY_ID", field: "username" },
+           { varName: "AWS_SECRET_ACCESS_KEY", field: "password" }] },
+  { id: "stripe", command: "stripe", label: "Stripe CLI", match: /\bstripe\b/i,
+    envs: [{ varName: "STRIPE_API_KEY", field: "password" }] },
+  { id: "psql", command: "psql", label: "PostgreSQL", match: /\bpostgres(ql)?\b|\bpsql\b/i,
+    envs: [{ varName: "PGPASSWORD", field: "password" }] },
+  { id: "wrangler", command: "wrangler", label: "Cloudflare Wrangler", match: /\bcloudflare\b|\bwrangler\b/i,
+    envs: [{ varName: "CLOUDFLARE_API_TOKEN", field: "password" }] }
+]
+var SHELL_PLUGIN_CUSTOM = "custom"
+var SHELL_PLUGIN_MAX = 64
+// Shells, builtins and keywords (bash, zsh, fish), privilege tools, and what
+// the generated file itself runs.
+var SHELL_PLUGIN_REFUSED = ("alias and argparse autoload begin bg bind bindkey block break builtin bw-run "
+  + "caller case cd command commandline compgen complete compopt contains continue coproc count declare "
+  + "dirs disown do doas done echo elif else emit emulate enable end esac eval exec exit export false fc fg "
+  + "fi fish float for funced funcsave function functions getopts hash help history if in integer jobs "
+  + "kill let local logout mapfile math nocorrect noglob not or popd printf pushd pwd qs-bitwarden-run "
+  + "random read readarray readonly repeat return run0 select set set_color setopt sh bash zsh dash ksh "
+  + "shift shopt source status string su sudo suspend switch test then time times trap true type "
+  + "typeset ulimit umask unalias unfunction unset unsetopt until wait whence where which while zle "
+  + "zmodload zstyle abbr env pkexec").split(" ")
+// Variables that change what a shell or the loader does.
+var SHELL_PLUGIN_REFUSED_VARS = ("PATH HOME IFS ENV BASH_ENV SHELL SHELLOPTS BASHOPTS PWD USER PS4 "
+  + "PROMPT_COMMAND ZDOTDIR CDPATH").split(" ")
+
+function shellPluginValidCommand(command) {
+  return typeof command === "string" && /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,31}$/.test(command)
+    && SHELL_PLUGIN_REFUSED.indexOf(command) === -1
+}
+
+function shellPluginValidVar(name) {
+  return typeof name === "string" && /^[A-Z_][A-Z0-9_]{0,63}$/.test(name)
+    && SHELL_PLUGIN_REFUSED_VARS.indexOf(name) === -1 && !/^(LD_|DYLD_|BASH_FUNC)/.test(name) && name !== "_"
+}
+
+function shellPluginValidField(field) {
+  if (typeof field !== "string") return false
+  if (/^(password|username|totp|notes|number|code)$/.test(field)) return true
+  var name = field.indexOf("custom:") === 0 ? field.slice(7) : ""
+  return name.indexOf("/") === -1 && secretRefSafeName(name, SECRET_REF_MAX_CUSTOM)
+}
+
+// Item ids only: stable across renames, and nothing in one needs quoting.
+function shellPluginValidItemId(id) {
+  return typeof id === "string" && /^[A-Za-z0-9][A-Za-z0-9-]{0,63}$/.test(id)
+}
+
+function shellPluginPreset(id) {
+  return findBy(SHELL_PLUGIN_PRESETS, "id", id)
+}
+
+// The preset an item's name or website suggests, or "".
+function shellPluginSuggest(item) {
+  if (!item) return ""
+  var text = String(item.name || "")
+  var uris = toList(item.uris)
+  for (var u = 0; u < uris.length; u++) text += " " + String((uris[u] && uris[u].uri) || uris[u] || "")
+  for (var i = 0; i < SHELL_PLUGIN_PRESETS.length; i++) {
+    if (SHELL_PLUGIN_PRESETS[i].match.test(text)) return SHELL_PLUGIN_PRESETS[i].id
+  }
+  return ""
+}
+
+// A binding of `toolId` to `item`, or why not. `custom` is { command,
+// varName }; `field` overrides the field of a tool with one variable.
+function shellPluginBinding(toolId, item, custom, field) {
+  var refuse = function(message) { return { ok: false, message: message, binding: null } }
+  var preset = shellPluginPreset(toolId)
+  if (!preset && toolId !== SHELL_PLUGIN_CUSTOM) return refuse("Pick a tool.")
+  var id = String((item && item.id) || "")
+  if (!shellPluginValidItemId(id)) return refuse("Pick an item.")
+  var command = preset ? preset.command : String((custom && custom.command) || "")
+  var envs = preset ? preset.envs : [{ varName: String((custom && custom.varName) || ""), field: "password" }]
+  if (!shellPluginValidCommand(command)) {
+    return refuse("Use a command name of letters, digits, . _ - that is not a shell word.")
+  }
+  var have = secretRefFields(item).map(function(entry) { return entry.field })
+  var out = []
+  for (var i = 0; i < envs.length; i++) {
+    if (!shellPluginValidVar(envs[i].varName)) {
+      return refuse("Use a variable name in capitals, digits and _ that the shell does not depend on.")
+    }
+    var use = envs.length === 1 && field ? String(field) : envs[i].field
+    // A token kept as a custom field or a note, where there is no password.
+    if (envs.length === 1 && !field && have.indexOf(use) === -1) {
+      use = have.filter(function(f) { return f.indexOf("custom:") === 0 || f === "notes" })[0] || use
+    }
+    if (have.indexOf(use) === -1 || !shellPluginValidField(use)) return refuse("This item has no " + use + " to give.")
+    out.push({ varName: envs[i].varName, itemId: id, itemName: shellPluginItemName(item.name), field: use })
+  }
+  return { ok: true, message: "", binding: { tool: preset ? preset.id : SHELL_PLUGIN_CUSTOM, command: command, env: out } }
+}
+
+// For display only; never written into a script.
+function shellPluginItemName(name) {
+  return String(name || "").replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2066-\u2069\ufeff]/g, " ")
+    .slice(0, SECRET_REF_MAX_ITEM)
+}
+
+// The valid entries of `list`, one per command, a later one winning.
+function shellPluginClean(list) {
+  var byCommand = []
+  var entries = toList(list)
+  for (var i = 0; i < entries.length; i++) {
+    var b = entries[i]
+    if (!b || !shellPluginValidCommand(b.command)) continue
+    var envs = toList(b.env)
+    var env = []
+    for (var j = 0; j < envs.length && j < 8; j++) {
+      var e = envs[j]
+      if (!e || !shellPluginValidVar(e.varName) || !shellPluginValidItemId(e.itemId)
+          || !shellPluginValidField(e.field)) break
+      env.push({ varName: e.varName, itemId: e.itemId, itemName: shellPluginItemName(e.itemName), field: e.field })
+    }
+    if (env.length === 0 || env.length !== envs.length) continue
+    byCommand = byCommand.filter(function(other) { return other.command !== b.command })
+    byCommand.push({ tool: shellPluginPreset(b.tool) ? b.tool : SHELL_PLUGIN_CUSTOM, command: b.command, env: env })
+  }
+  return byCommand.slice(0, SHELL_PLUGIN_MAX)
+}
+
+function shellPluginAdd(bindings, binding) {
+  return shellPluginClean(toList(bindings).concat([binding]))
+}
+
+function shellPluginRemove(bindings, command) {
+  return toList(bindings).filter(function(b) { return b.command !== command })
+}
+
+function shellPluginJson(bindings) {
+  return JSON.stringify({ version: 1, bindings: shellPluginClean(bindings) }, null, 2)
+}
+
+// "gh  ←  GitHub (password)". `items` gives the item's current name.
+function shellPluginSummary(binding, items) {
+  var parts = toList(binding && binding.env).map(function(e) {
+    var item = findItemById(items || [], e.itemId)
+    return ((item && item.name) || e.itemName || e.itemId) + " (" + e.field.replace(/^custom:/, "") + ")"
   })
+  var unique = parts.filter(function(p, i) { return parts.indexOf(p) === i })
+  return binding.command + "  ←  " + unique.join(", ")
+}
+
+// The commands bound to this item.
+function shellPluginCommandsFor(bindings, itemId) {
+  return toList(bindings).filter(function(b) {
+    return toList(b.env).some(function(e) { return e.itemId === String(itemId) })
+  }).map(function(b) { return b.command })
+}
+
+var SHELL_PLUGIN_HEADER = "# Managed by qs-bitwarden-cli"
+var SHELL_PLUGIN_DIR_REL = ".config/qs-bitwarden"
+var SHELL_PLUGIN_FISH_REL = ".config/fish/conf.d/qs-bitwarden-plugins.fish"
+var SHELL_PLUGIN_MARKER = "# qs-bitwarden-cli shell plugins"
+var SHELL_PLUGIN_SOURCE_LINE = "[ -f \"$HOME/.config/qs-bitwarden/shell-plugins.sh\" ] "
+  + "&& source \"$HOME/.config/qs-bitwarden/shell-plugins.sh\""
+
+function shellPluginSourceLine() { return SHELL_PLUGIN_SOURCE_LINE }
+
+function shellPluginAssignments(binding) {
+  return binding.env.map(function(e) {
+    return e.varName + "=" + shellQuote("bw://" + e.itemId + "/" + e.field)
+  }).join(" ")
+}
+
+// For bash and zsh. `function name` is not alias-expanded, so an alias of the
+// same name is no syntax error. qs-bitwarden-run executes the tool from PATH,
+// where a shell function does not exist, so a wrapper never calls itself.
+function shellPluginsShText(bindings) {
+  var lines = [SHELL_PLUGIN_HEADER,
+    "# Rewritten on every change in Settings -> Secret Injection; edits are lost.",
+    "# References only: no secret is stored here.", ""]
+  shellPluginClean(bindings).forEach(function(b) {
+    lines.push("function " + b.command + " { " + shellPluginAssignments(b)
+      + " command qs-bitwarden-run run --no-masking -- " + b.command + " \"$@\"; }")
+  })
+  lines.push("",
+    "# bw-run <command>: with ./.env.secrets if the directory has one.",
+    "function bw-run {",
+    "  if [ -f .env.secrets ]; then command qs-bitwarden-run run --env-file .env.secrets -- \"$@\"",
+    "  else command qs-bitwarden-run run -- \"$@\"; fi",
+    "}")
+  return lines.join("\n") + "\n"
+}
+
+// fish's autoloaded file, "" with nothing bound (the file is then removed).
+function shellPluginsFishText(bindings) {
+  var clean = shellPluginClean(bindings)
+  if (clean.length === 0) return ""
+  var lines = [SHELL_PLUGIN_HEADER, "# References only: no secret is stored here.", ""]
+  clean.forEach(function(b) {
+    lines.push("function " + b.command + " --wraps=" + b.command,
+      "    " + shellPluginAssignments(b) + " command qs-bitwarden-run run --no-masking -- " + b.command + " $argv",
+      "end")
+  })
+  lines.push("function bw-run",
+    "    if test -f .env.secrets",
+    "        command qs-bitwarden-run run --env-file .env.secrets -- $argv",
+    "    else",
+    "        command qs-bitwarden-run run -- $argv",
+    "    end",
+    "end")
+  return lines.join("\n") + "\n"
+}
+
+var SHELL_PLUGIN_EXIT_NO_HOME = 3
+var SHELL_PLUGIN_EXIT_DIR = 4
+var SHELL_PLUGIN_EXIT_FOREIGN = 6
+var SHELL_PLUGIN_EXIT_WRITE = 7
+var SHELL_PLUGIN_EXIT_SYMLINK = 8
+var SHELL_PLUGIN_JSON_BYTES = 262144
+
+// The contents travel in the environment, not the argument list. An empty
+// QSBW_PLUGINS_SH or _FISH removes that file; an empty _JSON leaves the
+// bindings as they are. A file without our header is never touched.
+function shellPluginsEnvironment(bindings, enabled, saveBindings) {
+  return {
+    QSBW_PLUGINS_JSON: saveBindings ? shellPluginJson(bindings) : "",
+    QSBW_PLUGINS_SH: enabled ? shellPluginsShText(bindings) : "",
+    QSBW_PLUGINS_FISH: enabled ? shellPluginsFishText(bindings) : ""
+  }
+}
+
+function shellPluginsWriteCommand() {
+  var script = "test -n \"${HOME:-}\" || exit " + SHELL_PLUGIN_EXIT_NO_HOME + "; umask 077; __rc=0; "
+    + "__d=\"$HOME/" + SHELL_PLUGIN_DIR_REL + "\"; __fish=\"$HOME/" + SHELL_PLUGIN_FISH_REL + "\"; "
+    + "__ours() { [ ! -L \"$1\" ] && [ -f \"$1\" ] && [ \"$(head -n 1 -- \"$1\")\" = "
+    + shellQuote(SHELL_PLUGIN_HEADER) + " ]; }; "
+    + "__put() { local t; t=$(mktemp -- \"$(dirname -- \"$1\")/.qsbw.XXXXXXXX\") || return 1; "
+    + "{ printf '%s' \"$2\" > \"$t\" && mv -fT -- \"$t\" \"$1\"; } || { rm -f -- \"$t\"; return 1; }; }; "
+    // $1 path, $2 content ("" removes), for a file that carries our header.
+    + "__managed() { if [ -e \"$1\" ] || [ -L \"$1\" ]; then __ours \"$1\" || return " + SHELL_PLUGIN_EXIT_FOREIGN + "; fi; "
+    + "if [ -z \"$2\" ]; then rm -f -- \"$1\" || return " + SHELL_PLUGIN_EXIT_WRITE + "; "
+    + "else __put \"$1\" \"$2\" || return " + SHELL_PLUGIN_EXIT_WRITE + "; fi; }; "
+    + "if [ -n \"${QSBW_PLUGINS_JSON:-}${QSBW_PLUGINS_SH:-}\" ]; then "
+    + "mkdir -p -m 700 -- \"$__d\" && [ -O \"$__d\" ] || exit " + SHELL_PLUGIN_EXIT_DIR + "; "
+    + "[ -L \"$__d\" ] || chmod 700 -- \"$__d\" || exit " + SHELL_PLUGIN_EXIT_DIR + "; fi; "
+    + "if [ -n \"${QSBW_PLUGINS_JSON:-}\" ]; then __j=\"$__d/shell-plugins.json\"; "
+    + "[ ! -L \"$__j\" ] && { [ ! -e \"$__j\" ] || [ -f \"$__j\" ]; } || exit " + SHELL_PLUGIN_EXIT_FOREIGN + "; "
+    + "__put \"$__j\" \"$QSBW_PLUGINS_JSON\" || exit " + SHELL_PLUGIN_EXIT_WRITE + "; fi; "
+    + "__managed \"$__d/shell-plugins.sh\" \"${QSBW_PLUGINS_SH:-}\" || __rc=$?; "
+    + "if [ -z \"${QSBW_PLUGINS_FISH:-}\" ]; then if __ours \"$__fish\"; then rm -f -- \"$__fish\" || __rc="
+    + SHELL_PLUGIN_EXIT_WRITE + "; fi; "
+    + "elif [ -d \"$HOME/.config/fish\" ]; then "
+    + "{ mkdir -p -- \"$(dirname -- \"$__fish\")\" && __managed \"$__fish\" \"$QSBW_PLUGINS_FISH\"; } || __rc=$?; fi; "
+    + "[ \"$__rc\" -eq 0 ] || exit \"$__rc\"; echo written"
+  return ["bash", "-c", cappedScript(script, MAX_STDERR_BYTES)]
+}
+
+function parseShellPluginsWrite(exitCode, stdout) {
+  var failures = {}
+  failures[SHELL_PLUGIN_EXIT_NO_HOME] = { code: "NO_HOME", message: "No HOME is set." }
+  failures[SHELL_PLUGIN_EXIT_DIR] = { code: "DIR", message: "Could not create ~/.config/qs-bitwarden." }
+  failures[SHELL_PLUGIN_EXIT_FOREIGN] = { code: "FOREIGN",
+    message: "A shell plugin file there is not this plugin's, so it was left alone." }
+  failures[SHELL_PLUGIN_EXIT_WRITE] = { code: "WRITE", message: "Could not write the shell plugin files." }
+  return parseExitCodeResult(exitCode, stdout, function(out) {
+    return out === "written" ? { ok: true, code: "WRITTEN", message: "" } : null
+  }, failures, "Could not write the shell plugin files.")
+}
+
+// Read-only: each rc file's state, then shell-plugins.json after a `---` line.
+// A symlinked rc file (GNU Stow and the like) is reported, never written.
+function shellPluginsInspectCommand() {
+  var script = "test -n \"${HOME:-}\" || { echo home=0; exit 0; }; echo home=1; "
+    + "__rc() { local f=\"$HOME/$1\" n; "
+    + "if grep -v '^[[:space:]]*#' -- \"$f\" 2>/dev/null | grep -Fq 'qs-bitwarden/shell-plugins.sh'; then "
+    + "n=$(grep -Fxc -- " + shellQuote(SHELL_PLUGIN_SOURCE_LINE) + " \"$f\"); "
+    + "if [ ! -L \"$f\" ] && [ -w \"$f\" ] && [ \"$n\" = 1 ] && grep -Fxq -- " + shellQuote(SHELL_PLUGIN_MARKER)
+    + " \"$f\"; then echo ours; else echo connected; fi; "
+    + "elif [ -L \"$f\" ]; then echo symlink; elif [ ! -e \"$f\" ]; then echo absent; "
+    + "elif [ -f \"$f\" ] && [ -r \"$f\" ] && [ -w \"$f\" ]; then echo available; else echo unusable; fi; }; "
+    + "echo \"bash=$(__rc .bashrc)\"; echo \"zsh=$(__rc .zshrc)\"; "
+    + "[ -d \"$HOME/.config/fish\" ] && echo fish=1 || echo fish=0; "
+    + "__j=\"$HOME/" + SHELL_PLUGIN_DIR_REL + "/shell-plugins.json\"; "
+    + "if [ ! -e \"$__j\" ] && [ ! -L \"$__j\" ]; then echo json=absent; "
+    + "elif [ -L \"$__j\" ] || [ ! -f \"$__j\" ] || [ ! -r \"$__j\" ]; then echo json=unusable; "
+    + "else echo json=present; echo ---; head -c " + SHELL_PLUGIN_JSON_BYTES + " -- \"$__j\"; fi"
+  return ["bash", "-c", cappedScript(script, MAX_STDERR_BYTES)]
+}
+
+function uninspectedShellPlugins() {
+  return { checked: false, usable: false, bindings: [], bash: "", zsh: "", fish: false, message: "" }
+}
+
+// `usable` is false where the saved bindings could not be read, so that they
+// are not written over.
+function parseShellPluginsInspection(raw) {
+  var text = String(raw === undefined || raw === null ? "" : raw)
+  var cut = text.indexOf("\n---\n")
+  var found = probeFields(cut >= 0 ? text.slice(0, cut) : text)
+  if (found["home"] !== "1") return uninspectedShellPlugins()
+  var state = { checked: true, usable: found["json"] === "absent", bindings: [], bash: String(found["bash"] || ""),
+    zsh: String(found["zsh"] || ""), fish: found["fish"] === "1", message: "" }
+  if (found["json"] === "present" && cut >= 0) {
+    try {
+      var data = JSON.parse(text.slice(cut + 5))
+      if (data && data.version === 1) {
+        state.bindings = shellPluginClean(data.bindings)
+        state.usable = true
+      }
+    } catch (e) {}
+  }
+  if (!state.usable) {
+    state.message = "~/" + SHELL_PLUGIN_DIR_REL + "/shell-plugins.json could not be read, so it is left alone. "
+      + "Move it aside to start again."
+  }
+  return state
+}
+
+// Connect appends the marker and the source line to ~/.bashrc or ~/.zshrc;
+// disconnect removes only that exact pair, found exactly once. Neither
+// writes through a symlink.
+function shellRcCommand(file, connect) {
+  if (file !== ".bashrc" && file !== ".zshrc") return []
+  var script = "test -n \"${HOME:-}\" || exit " + SHELL_PLUGIN_EXIT_NO_HOME + "; __f=\"$HOME/$1\"; "
+    + "[ ! -L \"$__f\" ] || exit " + SHELL_PLUGIN_EXIT_SYMLINK + "; "
+    + "[ -f \"$__f\" ] && [ -r \"$__f\" ] && [ -w \"$__f\" ] || exit " + SHELL_PLUGIN_EXIT_DIR + "; "
+  if (connect) {
+    script += "if grep -v '^[[:space:]]*#' -- \"$__f\" | grep -Fq 'qs-bitwarden/shell-plugins.sh'; then "
+      + "echo connected; exit 0; fi; "
+      + "__sep=''; if [ -s \"$__f\" ]; then __sep='\\n'; [ -z \"$(tail -c 1 -- \"$__f\")\" ] || __sep='\\n\\n'; fi; "
+      + "printf '%b%s\\n%s\\n' \"$__sep\" \"$2\" \"$3\" >> \"$__f\" || exit " + SHELL_PLUGIN_EXIT_WRITE + "; "
+      + "echo connected"
+  } else {
+    var awk = "{ a[NR] = $0 } END { n = 0; "
+      + "for (i = 1; i < NR; i++) if (a[i] == ENVIRON[\"QSBW_NOTE\"] && a[i + 1] == ENVIRON[\"QSBW_LINE\"]) { n++; at = i }; "
+      + "if (n != 1) exit 1; blank = (at > 1 && a[at - 1] == \"\") ? at - 1 : 0; "
+      + "for (i = 1; i <= NR; i++) if (i != at && i != at + 1 && i != blank) print a[i] }"
+    script += "__tmp=$(mktemp -- \"$HOME/.qsbw-rc.XXXXXXXX\") || exit " + SHELL_PLUGIN_EXIT_WRITE + "; "
+      + "QSBW_NOTE=\"$2\" QSBW_LINE=\"$3\" awk " + shellQuote(awk) + " \"$__f\" > \"$__tmp\" "
+      + "|| { rm -f -- \"$__tmp\"; exit " + SHELL_PLUGIN_EXIT_FOREIGN + "; }; "
+      + "chmod --reference=\"$__f\" -- \"$__tmp\" && mv -fT -- \"$__tmp\" \"$__f\" "
+      + "|| { rm -f -- \"$__tmp\"; exit " + SHELL_PLUGIN_EXIT_WRITE + "; }; "
+      + "echo disconnected"
+  }
+  return ["bash", "-c", cappedScript(script, MAX_STDERR_BYTES), "qsbw-shell", file,
+    SHELL_PLUGIN_MARKER, SHELL_PLUGIN_SOURCE_LINE]
+}
+
+function parseShellRcResult(exitCode, stdout) {
+  var failures = {}
+  failures[SHELL_PLUGIN_EXIT_NO_HOME] = { code: "NO_HOME", message: "No HOME is set." }
+  failures[SHELL_PLUGIN_EXIT_SYMLINK] = { code: "SYMLINK",
+    message: "That file is a symlink, so it was left alone. Copy the source line and add it yourself." }
+  failures[SHELL_PLUGIN_EXIT_DIR] = { code: "FILE",
+    message: "That file is not a regular file this plugin can write, so it was left alone." }
+  failures[SHELL_PLUGIN_EXIT_FOREIGN] = { code: "NOT_OURS",
+    message: "The lines this plugin added are not there exactly as written, so nothing was removed." }
+  failures[SHELL_PLUGIN_EXIT_WRITE] = { code: "WRITE", message: "Could not write that file." }
+  return parseExitCodeResult(exitCode, stdout, function(out) {
+    if (out === "connected") return { ok: true, code: "CONNECTED", message: "Connected. New shells have the commands." }
+    if (out === "disconnected") return { ok: true, code: "DISCONNECTED", message: "Disconnected. New shells will not have the commands." }
+    return null
+  }, failures, "Could not update that file.")
 }
 
 // The helper's limits (vault/src/secret_socket.rs).
@@ -7632,7 +8063,7 @@ function secretSocketStatus(enabled, socket, unlocked, helperActive) {
   }
   if (!unlocked) return { tone: "idle", text: "The socket opens while the vault is unlocked." }
   if (state.enabled === true && typeof state.path === "string" && state.path !== "") {
-    return { tone: "ok", text: "Answering approved requests on " + boundedPath(state.path, SECRET_MAX_PATH_CHARS) }
+    return { tone: "ok", text: "Socket open for approved requests" }
   }
   if (typeof state.error === "string" && state.error !== "") {
     return { tone: "error", text: "The socket could not be opened: " + boundedText(state.error, 300) }

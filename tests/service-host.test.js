@@ -256,8 +256,8 @@ for (const file of ["AutoTypeKeybind.qml", "CustomFieldsEditor.qml", "SshAgentSe
                     "SshApprovalScreen.qml", "SshUnlockScreen.qml", "UnlockForm.qml", "RepromptConfirm.qml",
                     "LiveStatusStrip.qml", "SshConfigSnippets.qml", "LargeTypeOverlay.qml",
                     "QuickAccessOverlay.qml", "QuickAccessCard.qml", "WatchtowerScreen.qml",
-                    "SecretApprovalPopup.qml", "SecretInjectionSettings.qml", "SyncStatusFooter.qml",
-                    "QuickAccessKeybind.qml", "SearchSuggestionBar.qml"]) {
+                    "SecretApprovalPopup.qml", "SecretInjectionSettings.qml", "SecretInjectionSnippets.qml",
+                    "SyncStatusFooter.qml", "QuickAccessKeybind.qml", "SearchSuggestionBar.qml"]) {
   const src = code(read(file))
   const viaPanel = [...src.matchAll(/\bpanel\.([A-Za-z_]\w*)/g)].map(m => m[1])
     .filter(n => vaultMembers.has(n) && !shared.has(n))
@@ -280,6 +280,8 @@ for (const [file, src, vaultRef] of [["Panel.qml", panel, "root.vault"], ["AutoT
     ["WatchtowerScreen.qml", read("WatchtowerScreen.qml"), null],
     ["SecretApprovalPopup.qml", read("SecretApprovalPopup.qml"), null],
     ["SecretInjectionSettings.qml", read("SecretInjectionSettings.qml"), null],
+    ["SecretInjectionSnippets.qml", read("SecretInjectionSnippets.qml"), null],
+    ["SyncStatusFooter.qml", read("SyncStatusFooter.qml"), null],
     ["QuickAccessKeybind.qml", read("QuickAccessKeybind.qml"), null], ["SearchSuggestionBar.qml", read("SearchSuggestionBar.qml"), null]]) {
   for (const m of code(src).matchAll(/Connections \{\s*target: ([\w.]+)([\s\S]*?)\n\s*\}/g)) {
     const listened = [...m[2].matchAll(/function on([A-Z]\w*)Changed\(/g)]
@@ -326,6 +328,8 @@ for (const [file, src] of [["Panel.qml", panel], ["AutoTypeKeybind.qml", read("A
     ["WatchtowerScreen.qml", read("WatchtowerScreen.qml")],
     ["SecretApprovalPopup.qml", read("SecretApprovalPopup.qml")],
     ["SecretInjectionSettings.qml", read("SecretInjectionSettings.qml")],
+    ["SecretInjectionSnippets.qml", read("SecretInjectionSnippets.qml")],
+    ["SyncStatusFooter.qml", read("SyncStatusFooter.qml")],
     ["QuickAccessKeybind.qml", read("QuickAccessKeybind.qml")], ["SearchSuggestionBar.qml", read("SearchSuggestionBar.qml")]]) {
   for (const m of code(src).matchAll(/\bvault\.([A-Za-z_]\w*)/g)) {
     if (!vaultApi.has(m[1])) unreachable.push(`${file}: vault.${m[1]}`)
