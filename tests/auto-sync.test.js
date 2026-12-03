@@ -177,7 +177,7 @@ for (const proc of ["listProc", "listOrgsProc", "listFoldersProc", "createItemPr
     "abandonAuthSecrets", "ensureItemsFresh", "loadPendingMetadata", "resetAutoLockTimer", "focusAppropriateField",
     "noteActiveAccount", "maybeMigrateLegacyFingerprint"]) s[name] = () => {}
   vm.runInContext(functionBody(source, "onStatusFinished"), s)
-  Object.assign(s, { statusCheckAuthoritative: true, accountId: "", userEmail: "", loginEmail: "",
+  Object.assign(s, { items: [], statusCheckAuthoritative: true, accountId: "", userEmail: "", loginEmail: "",
     initialSyncAttempted: true, Qt: { callLater() {} } })
   const report = lastSync => {
     s.beginEpochOperation("status")
