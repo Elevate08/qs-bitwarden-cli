@@ -188,7 +188,28 @@ for (const proc of ["listProc", "listOrgsProc", "listFoldersProc", "createItemPr
   eq("bw status seeds the last-sync time", s.lastSyncAt, Date.parse(at))
   report("2025-01-01T00:00:00.000Z"); report("nonsense")
   eq("an older or unreadable one does not replace it", s.lastSyncAt, Date.parse(at))
+
+  // The check after an unlock or a session handoff is not authoritative.
+  const follow = (lastSync, state) => {
+    s.statusCheckAuthoritative = false
+    s.beginEpochOperation("status")
+    s.onStatusFinished(JSON.stringify({ status: state || "unlocked", userEmail: "a@x", userId: "id-a", lastSync }))
+  }
+  const later = "2026-02-02T03:04:05.000Z"
+  s.lastSyncNow = 0
+  follow(later)
+  eq("a non-authoritative status seeds it too", s.lastSyncAt, Date.parse(later))
+  eq("with the label's clock set at once", s.lastSyncNow, s.now)
+  follow(at)
+  eq("keeping the newer one", s.lastSyncAt, Date.parse(later))
+  s.lastSyncAt = 0; follow(later, "locked")
+  eq("not from a locked report", s.lastSyncAt, 0)
+  s.status = "locked"; follow(later)
+  eq("nor into a vault no longer open", s.lastSyncAt, 0)
 }
+for (const [args, text] of [[[true, true, "4m ago"], "Syncing..."], [[false, true, "4m ago"], "Auto-sync failed"],
+  [[false, false, "4m ago"], "Synced 4m ago"], [[false, false, ""], ""]])
+  eq(`footer sync text ${JSON.stringify(args)}`, Model.syncStatusText(...args), text)
 for (const [age, text] of [[-5000, "just now"], [59999, "just now"], [60000, "1m ago"], [3599999, "59m ago"],
   [3600000, "1h ago"], [86399999, "23h ago"], [86400000, "1d ago"]])
   eq(`last sync ${age}ms old`, Model.formatLastSync(1e12, 1e12 + age), text)
@@ -453,5 +474,23 @@ check("and reaches isSyncing nowhere else",
   check("a background sync is not a user's", c.isSyncing && c.backgroundSync, "")
   c.syncVault()
   check("asking during it makes it one, reported like any other", c.isSyncing && !c.backgroundSync && c.syncProc.running, "")
+}
+// The footer is the last thing in the panel's column, and the scrolling areas
+// above it leave it room under the panel's 640 cap: the list is 342 side by
+// side (was 380) and 286 compact (was 320), a compact detail 346 (was 380).
+{
+  const code = panel.replace(/"(?:[^"\\\n]|\\.)*"|\/\/[^\n]*/g, "")
+  const open = code.lastIndexOf("{", code.indexOf("id: mainColumn"))
+  let depth = 0, end = open, last = ""
+  for (; end < code.length; end++) {
+    if (code[end] === "{") {
+      if (depth === 1) last = code.slice(0, end).match(/([\w.]+)\s*$/)?.[1] || last
+      depth++
+    } else if (code[end] === "}" && --depth === 0) break
+  }
+  eq("the footer is the main column's last child", last, "SyncStatusFooter")
+  check("the lists and the compact detail leave it room",
+    /height: \(?root\.splitView \? Style\.space\(342\) : Style\.space\(286\)\)?/.test(panel)
+      && /Math\.min\(Style\.space\(346\), detailContentColumn\.implicitHeight\)/.test(panel), "heights")
 }
 done()

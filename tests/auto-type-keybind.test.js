@@ -491,7 +491,7 @@ check("the row draws the model's text, not its own",
 {
   const { functionBody } = require("./harness")
   const names = ["inspectAutoTypeKeybind", "onAutoTypeKeybindInspected", "registerAutoTypeKeybind",
-    "removeAutoTypeKeybind", "onAutoTypeKeybindActionFinished", "copyAutoTypeBindLine"]
+    "removeAutoTypeKeybind", "onAutoTypeKeybindActionFinished", "copyAutoTypeBindLine", "copyBindLine"]
   const make = v => {
     v.root = v
     const fns = new Function("root", "with (root) {\n" + names.map(n => functionBody(service, n)).join("\n")
@@ -503,6 +503,8 @@ check("the row draws the model's text, not its own",
     Model, autoTypeKeybind: Model.autoTypeKeybindState(null), autoTypeChordText: "", autoTypeKeybindBusy: false,
     autoTypeKeybindResult: null, autoTypeKeybindRecheck: false, autoTypeChordCheck: null,
     autoTypeKeybindInspectProc: proc(), autoTypeKeybindActionProc: proc(), flashes: [], detached: [],
+    quickAccessKeybind: Model.quickAccessKeybindState(null), quickAccessChordText: "",
+    get keybindBusy() { return this.autoTypeKeybindBusy }, 
     flashNotification(m) { v.flashes.push(m) },
     forgetSensitiveCopy() {},
     Quickshell: { execDetached(o) { v.detached.push(o) } },

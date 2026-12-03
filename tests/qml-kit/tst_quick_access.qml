@@ -33,6 +33,11 @@ TestCase {
     id: fakeVault
     property string searchQuery: ""
     readonly property var searchParsed: Model.parseSearchQuery(searchQuery, [{ id: "f1", name: "Work" }], [])
+    readonly property var searchSuggestions: Model.searchFilterSuggestions(searchQuery, [{ id: "f1", name: "Work" }], [])
+      .filter(function(s) { return !s.starter || fakeVault.searchQuery === "" })
+    function applySearchSuggestion(suggestion) {
+      searchQuery = Model.applySearchFilterSuggestion(searchQuery, suggestion)
+    }
     property var items: [
       { id: "a", name: "Bank", typeCode: 1, type: "login", username: "me", hasPassword: true,
         password: "HUNTER2-FROM-THE-ROW", uris: ["https://bank.example"], subtitle: "me", reprompt: 0 },
@@ -193,9 +198,39 @@ TestCase {
     waitForRendering(card)
     var chip = findText(card, "Logins  ×")
     verify(chip !== null, "no chip for type:login")
+    fuzzyCompare(chip.x + chip.width / 2, chip.parent.width / 2, 1, "the chip's text is off centre")
+    fuzzyCompare(chip.y + chip.height / 2, chip.parent.height / 2, 1, "the chip's text is off centre")
     verify(findText(card, "Folder: Work  ×") !== null, "no chip for folder:Work")
     mouseClick(chip)
     compare(fakeVault.searchQuery, "folder:Work bank")
+  }
+
+  function test_starters_show_on_an_empty_focused_box_and_a_click_applies_one() {
+    waitForRendering(card)
+    var pill = findText(card, "2FA")
+    verify(pill !== null, "no starter pills")
+    mouseClick(pill)
+    compare(fakeVault.searchQuery, "has:totp ")
+    compare(findText(card, "2FA"), null, "starters stayed over a typed query")
+    keyClick(Qt.Key_X)
+    compare(fakeVault.searchQuery, "has:totp x", "the cursor is not at the end of the box")
+  }
+
+  function test_tab_completes_a_typed_filter() {
+    keyClick(Qt.Key_T)
+    for (var c of "ype:ca") keyClick(c)
+    waitForRendering(card)
+    verify(findText(card, "Cards") !== null, "no completion pill")
+    keyClick(Qt.Key_Tab)
+    compare(fakeVault.searchQuery, "type:card ")
+    keyClick(Qt.Key_Y)
+    compare(fakeVault.searchQuery, "type:card y")
+  }
+
+  function test_tab_on_plain_text_types_nothing() {
+    keyClick(Qt.Key_B)
+    keyClick(Qt.Key_Tab)
+    compare(fakeVault.searchQuery, "b")
   }
 
   function test_the_password_is_drawn_from_the_reveal_state_only() {

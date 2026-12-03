@@ -295,6 +295,9 @@ Item {
   // The search box's text split into free text and filter tokens
   // (Model.parseSearchQuery()); the panel draws the tokens as chips.
   readonly property var searchParsed: Model.parseSearchQuery(searchQuery, folders, organizations)
+  // What the search box offers below it: the starters on an empty box only.
+  readonly property var searchSuggestions: Model.searchFilterSuggestions(searchQuery, folders, organizations)
+    .filter(function(s) { return !s.starter || root.searchQuery === "" })
   property string selectedCategory: "all"
   property int selectedIndex: 0
 
@@ -1088,6 +1091,8 @@ Item {
   property double lastSyncNow: 0
   readonly property string lastSyncLabel: Model.formatLastSync(lastSyncAt, lastSyncNow)
   readonly property string autoSyncError: "Automatic sync failed. The local vault may be out of date."
+  readonly property string syncStatusText: Model.syncStatusText(isSyncing && !backgroundSync,
+    errorMessage === autoSyncError, lastSyncLabel)
   property string errorMessage: ""
   // The message a failed or blocked list read put in errorMessage, so the
   // next list that is accepted can take down that message and no other.
@@ -1263,7 +1268,10 @@ Item {
     // Only changes after this are user transitions.
     root.sshAgentSettingsReady = true
     if (root.sshAgentEnabled) root.inspectSshAgentHelper()
-    if (root.secretInjectionEnabled) root.inspectSecretRun()
+    if (root.secretInjectionEnabled) {
+      root.inspectSecretRun()
+      root.inspectShellPlugins()
+    }
     root.inspectVaultHelper()
     root.probePinentry()
     root.inspectUnlockKey()
@@ -1869,31 +1877,55 @@ Item {
   // made on the one before answers no more (vault/src/secret_socket.rs): it
   // goes from the settings screen too.
   onItemsLoadedAtChanged: if (secretGrantsAnnounced.length > 0) revokeSecretGrants()
-  // Turning it off removes our PATH link (never a user's), and turning it on
-  // again restores only what that removed. As with the SSH agent's routing
-  // file, only on a transition after startup.
+  // Turning it on links the command onto PATH and writes the tool wrappers;
+  // turning it off removes both (never a user's link or file). As with the
+  // SSH agent's routing file, only on a transition after startup.
   onSecretInjectionEnabledChanged: {
-    if (secretInjectionEnabled) inspectSecretRun()
-    else if (sshAgentSettingsReady) removeSecretRunLink()
+    if (secretInjectionEnabled) {
+      inspectSecretRun()
+      if (!sshAgentSettingsReady) return
+      secretLinkAutoPending = true
+      inspectSecretRunLink()
+      shellPluginSyncPending = true
+      inspectShellPlugins()
+    } else if (sshAgentSettingsReady) {
+      secretLinkAutoPending = false
+      shellPluginSyncPending = false
+      removeSecretRunLink()
+      writeShellPlugins(false)
+    }
   }
 
   // The ~/.local/bin link to the command (Model.secretRunLink*).
   property var secretRunLink: Model.uninspectedSecretRunLink()
   property bool secretLinkBusy: false
   property string secretLinkFlash: ""
-  property bool secretLinkRestorePending: false
+  // Set by turning the feature on; install once the link's state is known.
+  property bool secretLinkAutoPending: false
+  // An inspection asked for while one ran, whose answer is then out of date.
+  property bool secretLinkRecheck: false
 
   function inspectSecretRunLink() {
-    if (secretLinkInspectProc.running || secretRunPath === "") return
+    if (secretRunPath === "") return
+    if (secretLinkInspectProc.running) {
+      secretLinkRecheck = true
+      return
+    }
     secretLinkInspectProc.command = Model.secretRunLinkInspectCommand(sshAgentPluginDir, secretRunPath)
     secretLinkInspectProc.running = true
   }
 
   function onSecretRunLinkInspected(raw) {
+    if (secretLinkRecheck) {
+      secretLinkRecheck = false
+      Qt.callLater(inspectSecretRunLink)
+      return
+    }
     secretRunLink = Model.parseSecretRunLinkInspection(raw)
-    if (!secretLinkRestorePending || !secretInjectionEnabled) return
-    secretLinkRestorePending = false
-    if (secretRunLink.state === "missing") installSecretRunLink()
+    if (!secretLinkAutoPending || !secretInjectionEnabled || secretLinkBusy || secretRunLink.state === "unknown") return
+    secretLinkAutoPending = false
+    // Never over a conflict: installable is missing or stale only.
+    if (secretRunLink.installable) installSecretRunLink()
   }
 
   function runSecretLinkAction(command) {
@@ -1918,7 +1950,11 @@ Item {
     secretLinkBusy = false
     // Nothing to say when turning it off found no link.
     secretLinkFlash = !secretInjectionEnabled && result.code === "ABSENT" ? "" : result.message
-    if (!secretInjectionEnabled && result.code === "REMOVED") secretLinkRestorePending = true
+    // Turned off while it was being installed: removing then was refused.
+    if (!secretInjectionEnabled && result.code === "INSTALLED") {
+      removeSecretRunLink()
+      return
+    }
     inspectSecretRunLink()
   }
 
@@ -1931,6 +1967,143 @@ Item {
   function onSecretRunInspected(raw) {
     root.secretRunHelper = Model.parseSecretRunInspection(raw)
     root.inspectSecretRunLink()
+  }
+
+  // --- CLI tool integrations ------------------------------------------------
+  // shell-plugins.json and the wrapper files made from it
+  // (Model.shellPlugin*). Names and references only, never a value.
+  property var shellPlugins: Model.uninspectedShellPlugins()
+  property string shellPluginFlash: ""
+  property bool shellPluginBusy: false
+  // Rewrite the wrappers once the saved bindings are read.
+  property bool shellPluginSyncPending: false
+  // Another write is wanted after the running one.
+  property bool shellPluginRewrite: false
+  property bool shellPluginUnsaved: false
+  // The "Add CLI tool" picker in Settings.
+  property bool shellPluginAdding: false
+  property string shellPluginTool: ""
+  property string shellPluginItemId: ""
+  property string shellPluginQuery: ""
+  property string shellPluginField: ""
+  property string shellPluginCommand: ""
+  property string shellPluginVar: ""
+  // The item whose "Use in CLI" section is open, and the field chosen there.
+  property string secretSnippetsItemId: ""
+  property string secretSnippetsField: ""
+
+  function inspectShellPlugins() {
+    // A write in progress holds newer bindings than the file.
+    if (shellPluginBusy || shellPluginInspectProc.running) return
+    shellPluginInspectProc.running = true
+  }
+
+  function onShellPluginsInspected(raw) {
+    if (shellPluginBusy) return
+    shellPlugins = Model.parseShellPluginsInspection(raw)
+    if (!shellPluginSyncPending || !secretInjectionEnabled || !shellPlugins.usable) return
+    shellPluginSyncPending = false
+    writeShellPlugins(false)
+  }
+
+  // Regenerates the files from the bindings; with the feature off, removes
+  // the wrappers and keeps the saved bindings.
+  function writeShellPlugins(save) {
+    if (save) shellPluginUnsaved = true
+    if (shellPluginBusy) {
+      shellPluginRewrite = true
+      return
+    }
+    shellPluginBusy = true
+    shellPluginWriteProc.environment = Model.shellPluginsEnvironment(shellPlugins.bindings,
+      secretInjectionEnabled, shellPluginUnsaved)
+    shellPluginUnsaved = false
+    shellPluginWriteProc.command = Model.shellPluginsWriteCommand()
+    shellPluginWriteProc.running = true
+  }
+
+  function onShellPluginsWritten(exitCode, stdout) {
+    var result = Model.parseShellPluginsWrite(exitCode, stdout)
+    shellPluginBusy = false
+    if (!result.ok) shellPluginFlash = result.message
+    if (shellPluginRewrite) {
+      shellPluginRewrite = false
+      writeShellPlugins(false)
+      return
+    }
+    inspectShellPlugins()
+  }
+
+  function setShellPluginBindings(bindings) {
+    shellPlugins = Object.assign({}, shellPlugins, { bindings: bindings })
+    writeShellPlugins(true)
+  }
+
+  // True once bound; otherwise shellPluginFlash says why not.
+  function bindShellPlugin(toolId, itemId, command, varName, field) {
+    if (!secretInjectionEnabled || !shellPlugins.usable) return false
+    var item = detailItem && String(detailItem.id) === String(itemId) ? detailItem
+      : Model.findItemById(items, String(itemId))
+    var made = Model.shellPluginBinding(toolId, item, { command: command, varName: varName }, field)
+    shellPluginFlash = made.message
+    if (!made.ok) return false
+    setShellPluginBindings(Model.shellPluginAdd(shellPlugins.bindings, made.binding))
+    shellPluginFlash = made.binding.command + " is wrapped. Open a new shell to use it."
+    return true
+  }
+
+  function unbindShellPlugin(command) {
+    if (!shellPlugins.usable) return
+    shellPluginFlash = ""
+    setShellPluginBindings(Model.shellPluginRemove(shellPlugins.bindings, command))
+  }
+
+  function openShellPluginPicker(open) {
+    shellPluginAdding = open
+    shellPluginTool = ""
+    shellPluginItemId = ""
+    shellPluginQuery = ""
+    shellPluginField = ""
+    shellPluginCommand = ""
+    shellPluginVar = ""
+    shellPluginFlash = ""
+  }
+
+  function addShellPluginFromPicker() {
+    if (bindShellPlugin(shellPluginTool, shellPluginItemId, shellPluginCommand, shellPluginVar, shellPluginField)) {
+      var said = shellPluginFlash
+      openShellPluginPicker(false)
+      shellPluginFlash = said
+    }
+  }
+
+  function connectShell(file, connect) {
+    if (shellRcProc.running) return
+    var command = Model.shellRcCommand(file, connect)
+    if (command.length === 0) return
+    shellPluginFlash = ""
+    // The file the line sources, before the line.
+    if (connect && secretInjectionEnabled && shellPlugins.usable) writeShellPlugins(false)
+    shellRcProc.command = command
+    shellRcProc.running = true
+  }
+
+  // The file the line sources goes with it.
+  function copyShellSourceLine() {
+    if (secretInjectionEnabled && shellPlugins.usable) writeShellPlugins(false)
+    copySetupSnippet(Model.shellPluginSourceLine(), "Source line")
+  }
+
+  function onShellRcFinished(exitCode, stdout) {
+    shellPluginFlash = Model.parseShellRcResult(exitCode, stdout).message
+    inspectShellPlugins()
+  }
+
+  function toggleSecretSnippets(itemId) {
+    secretSnippetsItemId = secretSnippetsItemId === String(itemId) ? "" : String(itemId)
+    secretSnippetsField = ""
+    shellPluginFlash = ""
+    if (secretSnippetsItemId !== "") inspectShellPlugins()
   }
 
   // Tells the helper what the panel wants, once per change.
@@ -4288,6 +4461,8 @@ Item {
     pinentryWasOpen = false
     pinentryView = null
     if (opened) close()
+    // Opened from the panel's settings: the preview must not return to them.
+    if (currentScreen === "settings") currentScreen = "main"
     openFilterGroup = ""
     errorMessage = ""
     flashMessage = ""
@@ -4431,12 +4606,24 @@ Item {
   // (Model.itemActions()), run on its id.
   function quickAccessActions() {
     var item = quickAccessItem()
-    return item ? Model.itemActions(item, { screen: "main", revealed: false }) : []
+    if (!item) return []
+    var actions = Model.itemActions(item, { screen: "main", revealed: false })
+    return secretInjectionEnabled ? actions.concat(Model.secretReferenceActions(item, items, true)) : actions
   }
 
   function runQuickAccessAction(actionId, itemId) {
     var item = Model.findItemById(filteredItems, String(itemId)) || Model.findItemById(items, String(itemId))
     if (!item || !quickAccessOpen) return
+    // References hold no value: copied as setup text, with no re-prompt.
+    var secret = secretInjectionEnabled ? /^secret(Ref|Env):(.+)$/.exec(String(actionId)) : null
+    if (secret) {
+      var env = secret[1] === "Env"
+      var text = env ? Model.secretEnvLine(item, secret[2], items) : Model.secretReferenceUri(item, secret[2], items)
+      if (!text) return
+      copySetupSnippet(text, env ? ".env line" : "bw:// reference")
+      if (closeOnCopy) closeQuickAccess()
+      return
+    }
     switch (actionId) {
       case "copyPassword": quickAccessEnter(); return
       case "copyUsername": copyUsername(item); break
@@ -4906,6 +5093,15 @@ Item {
         userEmail = st.userEmail
         if (!loginEmail) loginEmail = st.userEmail
       }
+      // The check after an unlock is often the first to carry the sync time.
+      if (st && st.unlocked && status === "unlocked") {
+        var seenAt = Model.lastSyncMs(st.lastSync)
+        if (seenAt > lastSyncAt) {
+          // The clock first, so the label never reads a stale one.
+          lastSyncNow = Date.now()
+          lastSyncAt = seenAt
+        }
+      }
       return
     }
     if (!st) {
@@ -4944,7 +5140,10 @@ Item {
       status = "unlocked"
       currentScreen = "main"
       var syncedAt = Model.lastSyncMs(st.lastSync)
-      if (syncedAt > lastSyncAt) lastSyncAt = syncedAt
+      if (syncedAt > lastSyncAt) {
+        lastSyncNow = Date.now()
+        lastSyncAt = syncedAt
+      }
       ensureItemsFresh()
       // Held back while an early list read ran on an unconfirmed session. With
       // no rows yet, it waits for the list (deferredMetadataTimer).
@@ -7342,11 +7541,18 @@ Item {
     uwsmFlash = ""
     uwsmConfirmPending = false
     secretLinkFlash = ""
-    if (secretInjectionEnabled) inspectSecretRunLink()
+    openShellPluginPicker(false)
+    if (secretInjectionEnabled) {
+      inspectSecretRunLink()
+      inspectShellPlugins()
+    }
     checkDependencies()
     inspectUwsmFragment()
     autoTypeKeybindResult = null
+    quickAccessKeybindResult = null
+    // One inspection answers for both keys.
     if (autoTypeEnabled) inspectAutoTypeKeybind()
+    else inspectQuickAccessKeybind()
     currentScreen = "settings"
     refreshVersionInfo()
     Qt.callLater(function() { eachView(function(view) { view.updateSettingsSticky() }) })
@@ -9160,6 +9366,7 @@ Item {
     }
     if (currentScreen === "detail") resumeCreatedItem()
     restoreScreenFocus()
+    if (currentScreen !== "detail") secretSnippetsItemId = ""
   }
 
   function restoreScreenFocus() {
@@ -9347,7 +9554,8 @@ Item {
     if (vaultReadIsStale("sync")) return
     if (exitCode === 0) {
       if (errorMessage === autoSyncError) errorMessage = ""
-      lastSyncAt = Date.now()
+      lastSyncNow = Date.now()
+      lastSyncAt = lastSyncNow
       itemsLoadedAt = 0
       // A list read still going started before this sync finished.
       vaultChanges += 1
@@ -10482,6 +10690,15 @@ Item {
     scheduleFilterRebuild()
   }
 
+  function applySearchSuggestion(suggestion) {
+    var next = Model.applySearchFilterSuggestion(searchQuery, suggestion)
+    if (next === searchQuery) return
+    searchQuery = next
+    selectedIndex = 0
+    closeFilterGroup()
+    scheduleFilterRebuild()
+  }
+
   // While the helper is up it answers the text search: it has the notes the
   // list here no longer carries, and it is faster on a large vault. The list
   // keeps its previous result until the answer for the current text arrives.
@@ -10884,8 +11101,11 @@ Item {
   }
 
   function onAutoTypeKeybindInspected(raw) {
-    autoTypeKeybind = Model.autoTypeKeybindState(Model.parseAutoTypeKeybindInspection(raw))
+    var inspection = Model.parseAutoTypeKeybindInspection(raw)
+    autoTypeKeybind = Model.autoTypeKeybindState(inspection)
     if (autoTypeChordText === "") autoTypeChordText = Model.autoTypeChordSuggestion(autoTypeKeybind)
+    quickAccessKeybind = Model.quickAccessKeybindState(inspection)
+    if (quickAccessChordText === "") quickAccessChordText = Model.quickAccessChordSuggestion(quickAccessKeybind)
     if (autoTypeKeybindRecheck) {
       autoTypeKeybindRecheck = false
       inspectAutoTypeKeybind()
@@ -10893,7 +11113,7 @@ Item {
   }
 
   function registerAutoTypeKeybind() {
-    if (autoTypeKeybindBusy || !autoTypeKeybind.canRegister) return
+    if (keybindBusy || !autoTypeKeybind.canRegister) return
     var check = autoTypeChordCheck
     if (!check.ok) {
       autoTypeKeybindResult = { ok: false, message: check.message }
@@ -10908,7 +11128,7 @@ Item {
 
   // Only the pair this plugin wrote; parseBindingsLua() says when that is.
   function removeAutoTypeKeybind() {
-    if (autoTypeKeybindBusy || !autoTypeKeybind.removable) return
+    if (keybindBusy || !autoTypeKeybind.removable) return
     autoTypeKeybindBusy = true
     autoTypeKeybindResult = null
     autoTypeKeybindActionProc.chord = autoTypeKeybind.removableChord
@@ -10922,10 +11142,57 @@ Item {
     inspectAutoTypeKeybind()
   }
 
+  // The key that runs the quickAccess IPC, registered by the same engine.
+  property var quickAccessKeybind: Model.quickAccessKeybindState(null)
+  property string quickAccessChordText: ""
+  readonly property var quickAccessChordCheck: Model.quickAccessChordCheck(quickAccessChordText, quickAccessKeybind)
+  property bool quickAccessKeybindBusy: false
+  property var quickAccessKeybindResult: null
+  // Both keys live in one file, and a remove rewrites it: one writer at a time.
+  readonly property bool keybindBusy: autoTypeKeybindBusy || quickAccessKeybindBusy
+
+  function inspectQuickAccessKeybind() { inspectAutoTypeKeybind() }
+
+  function registerQuickAccessKeybind() {
+    if (keybindBusy || !quickAccessKeybind.canRegister) return
+    var check = quickAccessChordCheck
+    if (!check.ok) {
+      quickAccessKeybindResult = { ok: false, message: check.message }
+      return
+    }
+    quickAccessKeybindBusy = true
+    quickAccessKeybindResult = null
+    quickAccessKeybindActionProc.chord = check.chord
+    quickAccessKeybindActionProc.command = Model.quickAccessKeybindRegisterCommand(check.chord)
+    quickAccessKeybindActionProc.running = true
+  }
+
+  function removeQuickAccessKeybind() {
+    if (keybindBusy || !quickAccessKeybind.removable) return
+    quickAccessKeybindBusy = true
+    quickAccessKeybindResult = null
+    quickAccessKeybindActionProc.chord = quickAccessKeybind.removableChord
+    quickAccessKeybindActionProc.command = Model.quickAccessKeybindRemoveCommand(quickAccessKeybind.removableChord)
+    quickAccessKeybindActionProc.running = true
+  }
+
+  function onQuickAccessKeybindActionFinished(exitCode, stdout) {
+    quickAccessKeybindResult = Model.parseQuickAccessKeybindResult(exitCode, stdout, quickAccessKeybindActionProc.chord)
+    quickAccessKeybindBusy = false
+    inspectQuickAccessKeybind()
+  }
+
+  function copyQuickAccessBindLine() {
+    copyBindLine(quickAccessChordCheck.line || Model.quickAccessBindLine(quickAccessKeybind.chord))
+  }
+
   // For users who keep their bindings elsewhere. Not a secret, so no
   // sensitive mark and no timed clear.
   function copyAutoTypeBindLine() {
-    var line = autoTypeChordCheck.line || Model.autoTypeBindLine(autoTypeKeybind.chord)
+    copyBindLine(autoTypeChordCheck.line || Model.autoTypeBindLine(autoTypeKeybind.chord))
+  }
+
+  function copyBindLine(line) {
     if (!line) return
     var env = {}
     env[Model.clipboardEnvVar()] = line
@@ -11559,6 +11826,24 @@ Item {
     onCollected: function(text) { root.onSecretRunLinkInspected(text) }
   }
 
+  TextProcess {
+    id: shellPluginInspectProc
+    command: Model.shellPluginsInspectCommand()
+    onCollected: function(text) { root.onShellPluginsInspected(text) }
+  }
+
+  Process {
+    id: shellPluginWriteProc
+    stdout: StdioCollector { id: shellPluginWriteStdout; waitForEnd: true }
+    onExited: function(exitCode) { root.onShellPluginsWritten(exitCode, shellPluginWriteStdout.text) }
+  }
+
+  Process {
+    id: shellRcProc
+    stdout: StdioCollector { id: shellRcStdout; waitForEnd: true }
+    onExited: function(exitCode) { root.onShellRcFinished(exitCode, shellRcStdout.text) }
+  }
+
   Process {
     id: secretLinkActionProc
     stdout: StdioCollector { id: secretLinkActionStdout; waitForEnd: true }
@@ -11655,6 +11940,13 @@ Item {
     property string chord: ""
     stdout: StdioCollector { id: autoTypeKeybindActionStdout; waitForEnd: true }
     onExited: function(exitCode) { root.onAutoTypeKeybindActionFinished(exitCode, autoTypeKeybindActionStdout.text) }
+  }
+
+  Process {
+    id: quickAccessKeybindActionProc
+    property string chord: ""
+    stdout: StdioCollector { id: quickAccessKeybindActionStdout; waitForEnd: true }
+    onExited: function(exitCode) { root.onQuickAccessKeybindActionFinished(exitCode, quickAccessKeybindActionStdout.text) }
   }
 
   Process {

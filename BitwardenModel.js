@@ -1579,6 +1579,26 @@ var AUTO_TYPE_HYPRLAND_REL = ".config/hypr/hyprland.lua"
 // Free on a stock Omarchy 4, which gives SUPER + SHIFT + A to its ChatGPT web
 // app. The first goes with the README's SUPER + CTRL + SLASH for the panel.
 var AUTO_TYPE_CHORD_SUGGESTIONS = ["SUPER + CTRL + BACKSLASH", "SUPER + ALT + A", "SUPER + ALT + BACKSLASH"]
+// The `quickAccess` IPC is bound the same way, by the same engine: each
+// feature is a spec of what its line says.
+var QUICK_ACCESS_IPC_COMMAND = "omarchy-shell io.github.elevate08.qs-bitwarden-cli quickAccess"
+var QUICK_ACCESS_BIND_DESCRIPTION = "Bitwarden quick access"
+var QUICK_ACCESS_BIND_COMMENT = "-- Added by the qs-bitwarden-cli plugin (Settings > General > Quick Access)."
+// Free on a stock Omarchy 4, which scales the monitor down with
+// SUPER + ALT + SLASH and gives SUPER + SHIFT + P to Google Photos.
+var QUICK_ACCESS_CHORD_SUGGESTIONS = ["CTRL + SHIFT + SPACE", "CTRL + ALT + SPACE", "SUPER + ALT + P"]
+var AUTO_TYPE_KEYBIND = {
+  ipc: "autoType", command: AUTO_TYPE_IPC_COMMAND, description: AUTO_TYPE_BIND_DESCRIPTION,
+  comment: AUTO_TYPE_BIND_COMMENT, suggestions: AUTO_TYPE_CHORD_SUGGESTIONS, label: "auto-type",
+  registered: "Arm a login, then press it in the window to type into.",
+  unbound: "No keybinding yet: register one under Settings > General > Auto-type logins."
+}
+var QUICK_ACCESS_KEYBIND = {
+  ipc: "quickAccess", command: QUICK_ACCESS_IPC_COMMAND, description: QUICK_ACCESS_BIND_DESCRIPTION,
+  comment: QUICK_ACCESS_BIND_COMMENT, suggestions: QUICK_ACCESS_CHORD_SUGGESTIONS, label: "Quick Access",
+  registered: "Press it anywhere to open Quick Access.",
+  unbound: "No keybinding yet: register one under Settings > General."
+}
 // Hyprland's modmask bits.
 var CHORD_MODIFIER_BITS = { SUPER: 64, SHIFT: 1, CTRL: 4, ALT: 8 }
 var CHORD_MODIFIER_ORDER = ["SUPER", "SHIFT", "CTRL", "ALT"]
@@ -1597,21 +1617,24 @@ function autoTypeChordSuggestions() { return AUTO_TYPE_CHORD_SUGGESTIONS.slice()
 // joined by " + ", then one key name. Case and spacing are forgiven and
 // normalised; anything else is refused with the reason. One of SUPER, CTRL or
 // ALT is required, so plain typing (Shift included) can never set it off.
-function autoTypeChord(raw) {
+function autoTypeChord(raw) { return keybindChord(AUTO_TYPE_KEYBIND, raw) }
+
+function keybindChord(spec, raw) {
+  var example = spec.suggestions[0]
   var text = (raw === undefined || raw === null) ? "" : String(raw)
   function fail(message) { return { ok: false, chord: "", modmask: 0, key: "", message: message } }
-  if (text.trim() === "") return fail("Type a key combination, such as " + AUTO_TYPE_CHORD_SUGGESTIONS[0] + ".")
+  if (text.trim() === "") return fail("Type a key combination, such as " + example + ".")
   if (text.length > CHORD_MAX_LENGTH) return fail("That is too long for a key combination.")
   if (!/^[A-Za-z0-9_+ ]+$/.test(text)) {
-    return fail("Use only letters, digits, _ and +, as in " + AUTO_TYPE_CHORD_SUGGESTIONS[0] + ".")
+    return fail("Use only letters, digits, _ and +, as in " + example + ".")
   }
   var parts = text.split("+")
   for (var i = 0; i < parts.length; i++) {
     parts[i] = parts[i].trim()
     if (parts[i] === "") return fail("Put one key name between each +.")
-    if (/\s/.test(parts[i])) return fail("Join the modifiers and the key with +, as in " + AUTO_TYPE_CHORD_SUGGESTIONS[0] + ".")
+    if (/\s/.test(parts[i])) return fail("Join the modifiers and the key with +, as in " + example + ".")
   }
-  if (parts.length < 2) return fail("Hold SUPER, CTRL or ALT with the key, as in " + AUTO_TYPE_CHORD_SUGGESTIONS[0] + ".")
+  if (parts.length < 2) return fail("Hold SUPER, CTRL or ALT with the key, as in " + example + ".")
   var key = parts.pop()
   var mods = []
   var modmask = 0
@@ -1684,35 +1707,46 @@ function parseHyprBinds(raw) {
   return out
 }
 
-function isAutoTypeCommand(text) {
-  return /io\.github\.elevate08\.qs-bitwarden-cli\s+autoType(?![A-Za-z0-9_])/.test(String(text || ""))
+function keybindIpcPattern(spec, space) {
+  return "io\\.github\\.elevate08\\.qs-bitwarden-cli" + space + "+" + spec.ipc
 }
 
-// A hyprctl bind that runs the autoType IPC: an `exec` of the command, or
-// (o.bind() shows only "__lua") the description this plugin writes.
-function hyprBindRunsAutoType(bind) {
-  if (!bind) return false
-  if (/^exec/.test(bind.dispatcher) && isAutoTypeCommand(bind.arg)) return true
-  return bind.description === AUTO_TYPE_BIND_DESCRIPTION
+function isKeybindCommand(spec, text) {
+  return new RegExp(keybindIpcPattern(spec, "\\s") + "(?![A-Za-z0-9_])").test(String(text || ""))
 }
+
+function isAutoTypeCommand(text) { return isKeybindCommand(AUTO_TYPE_KEYBIND, text) }
+function isQuickAccessCommand(text) { return isKeybindCommand(QUICK_ACCESS_KEYBIND, text) }
+
+// A hyprctl bind that runs the spec's IPC: an `exec` of the command, or
+// (o.bind() shows only "__lua") the description this plugin writes.
+function hyprBindRunsKeybind(spec, bind) {
+  if (!bind) return false
+  if (/^exec/.test(bind.dispatcher) && isKeybindCommand(spec, bind.arg)) return true
+  return bind.description === spec.description
+}
+
+function hyprBindRunsAutoType(bind) { return hyprBindRunsKeybind(AUTO_TYPE_KEYBIND, bind) }
 
 // The line the plugin appends for `chord`, or "" if the chord is not valid.
-function autoTypeBindLine(chord) {
-  var parsed = autoTypeChord(chord)
+function keybindLine(spec, chord) {
+  var parsed = keybindChord(spec, chord)
   if (!parsed.ok) return ""
-  return "o.bind(\"" + parsed.chord + "\", \"" + AUTO_TYPE_BIND_DESCRIPTION + "\", \""
-    + AUTO_TYPE_IPC_COMMAND + "\")"
+  return "o.bind(\"" + parsed.chord + "\", \"" + spec.description + "\", \"" + spec.command + "\")"
 }
 
+function autoTypeBindLine(chord) { return keybindLine(AUTO_TYPE_KEYBIND, chord) }
+function quickAccessBindLine(chord) { return keybindLine(QUICK_ACCESS_KEYBIND, chord) }
+
 // What bindings.lua holds: every o.bind() with a plain string chord and
-// command, and the line(s) that run the autoType IPC. Comment lines are
-// skipped. `removable` is the comment-and-line pair this plugin appends,
-// found exactly once and unchanged.
-function parseBindingsLua(text) {
+// command, and the line(s) that run the spec's IPC (`hit` the first, `count`
+// how many). Comment lines are skipped. `removable` is the comment-and-line
+// pair this plugin appends, found exactly once and unchanged.
+function parseKeybindLines(spec, text) {
   var lines = String(text === undefined || text === null ? "" : text).split("\n")
   var binds = []
-  var autoType = null
-  var autoTypeCount = 0
+  var hit = null
+  var count = 0
   var pairs = 0
   var pairChord = ""
   var bindRe = /^\s*o\.bind\(\s*"([^"\\]*)"\s*,\s*(?:nil|"((?:[^"\\]|\\.)*)")\s*,\s*"((?:[^"\\]|\\.)*)"/
@@ -1722,15 +1756,15 @@ function parseBindingsLua(text) {
     if (/^\s*--/.test(line)) continue
     var m = line.match(bindRe)
     if (m) binds.push({ chord: m[1], description: m[2] === undefined ? "" : m[2], command: m[3], line: i + 1 })
-    if (!isAutoTypeCommand(line)) continue
-    autoTypeCount++
+    if (!isKeybindCommand(spec, line)) continue
+    count++
     var c = line.match(chordRe)
-    var parsed = autoTypeChord(c ? c[1] : "")
-    var ours = i > 0 && lines[i - 1].replace(/\r$/, "") === AUTO_TYPE_BIND_COMMENT
-      && parsed.ok && line === autoTypeBindLine(parsed.chord)
+    var parsed = keybindChord(spec, c ? c[1] : "")
+    var ours = i > 0 && lines[i - 1].replace(/\r$/, "") === spec.comment
+      && parsed.ok && line === keybindLine(spec, parsed.chord)
     if (ours) { pairs++; pairChord = parsed.chord }
-    if (!autoType) {
-      autoType = {
+    if (!hit) {
+      hit = {
         chord: parsed.ok ? parsed.chord : (c ? c[1] : ""),
         description: m ? (m[2] === undefined ? "" : m[2]) : "",
         line: i + 1,
@@ -1740,11 +1774,17 @@ function parseBindingsLua(text) {
   }
   return {
     binds: binds,
-    autoType: autoType,
-    autoTypeCount: autoTypeCount,
+    hit: hit,
+    count: count,
     removable: pairs === 1,
     removableChord: pairs === 1 ? pairChord : ""
   }
+}
+
+function parseBindingsLua(text) {
+  var found = parseKeybindLines(AUTO_TYPE_KEYBIND, text)
+  return { binds: found.binds, autoType: found.hit, autoTypeCount: found.count,
+    removable: found.removable, removableChord: found.removableChord }
 }
 
 // Reads the live binds (compacted to one line by jq, a required tool), whether
@@ -1784,11 +1824,15 @@ function parseAutoTypeKeybindInspection(raw) {
     binds: parseHyprBinds(found["binds"]),
     requires: found["requires"] === "1",
     file: file === "present" || file === "absent" || file === "unusable" ? file : "unusable",
-    bindings: cut >= 0 ? parseBindingsLua(text.slice(cut + 5)) : parseBindingsLua("")
+    // bindings.lua's own text, read per spec by keybindState().
+    source: cut >= 0 ? text.slice(cut + 5) : ""
   }
 }
 
-function autoTypeKeybindState(inspection) {
+function autoTypeKeybindState(inspection) { return keybindState(AUTO_TYPE_KEYBIND, inspection) }
+function quickAccessKeybindState(inspection) { return keybindState(QUICK_ACCESS_KEYBIND, inspection) }
+
+function keybindState(spec, inspection) {
   var where = autoTypeBindingsDisplayPath()
   if (!inspection) {
     return { checked: false, bound: false, chord: "", live: false, removable: false, removableChord: "",
@@ -1796,24 +1840,24 @@ function autoTypeKeybindState(inspection) {
       status: "Checking the keybinding...", detail: "", blocked: "", setupNote: "" }
   }
   var binds = inspection.binds || []
-  var parsed = inspection.bindings || parseBindingsLua("")
+  var parsed = parseKeybindLines(spec, inspection.source)
   var state = {
     checked: true, bound: false, chord: "", live: false, removable: false, removableChord: "",
     hyprctl: inspection.binds !== null && inspection.binds !== undefined,
     binds: binds, fileBinds: parsed.binds, canRegister: false,
     status: "No keybinding yet", detail: "", blocked: "",
     // The setup screen's line under wtype.
-    setupNote: "No keybinding yet: register one under Settings > General > Auto-type logins."
+    setupNote: spec.unbound
   }
 
-  var hit = parsed.autoType
+  var hit = parsed.hit
   var live = null
   for (var i = 0; i < binds.length; i++) {
-    if (hyprBindRunsAutoType(binds[i])) { live = binds[i]; break }
+    if (hyprBindRunsKeybind(spec, binds[i])) { live = binds[i]; break }
   }
 
   if (hit) {
-    var hitChord = autoTypeChord(hit.chord)
+    var hitChord = keybindChord(spec, hit.chord)
     state.bound = true
     state.chord = hit.chord
     state.removable = parsed.removable
@@ -1821,15 +1865,15 @@ function autoTypeKeybindState(inspection) {
     // An o.bind() of the command with its own description, or ours.
     for (var j = 0; j < binds.length; j++) {
       if (hyprBindHasChord(binds[j], hitChord)
-          && (hyprBindRunsAutoType(binds[j]) || binds[j].description === hit.description)) {
+          && (hyprBindRunsKeybind(spec, binds[j]) || binds[j].description === hit.description)) {
         state.live = true
         break
       }
     }
-    state.detail = (parsed.removable && parsed.autoTypeCount === 1
+    state.detail = (parsed.removable && parsed.count === 1
       ? "Added by this plugin on line " + hit.line + " of " + where + "."
       : "Set on line " + hit.line + " of " + where + "; change or remove it there.")
-      + (parsed.autoTypeCount > 1 ? " " + parsed.autoTypeCount + " lines there run auto-type." : "")
+      + (parsed.count > 1 ? " " + parsed.count + " lines there run " + spec.label + "." : "")
     if (state.hyprctl && !state.live) {
       state.detail += " Hyprland has not loaded it yet: save the file again or run hyprctl reload."
     }
@@ -1865,14 +1909,17 @@ function autoTypeKeybindState(inspection) {
 // The chord field's verdict: the normalised chord, or why it cannot be used,
 // a key already taken included (named by its description, and by its command
 // when bindings.lua has it).
-function autoTypeChordCheck(text, state) {
-  var parsed = autoTypeChord(text)
+function autoTypeChordCheck(text, state) { return keybindChordCheck(AUTO_TYPE_KEYBIND, text, state) }
+function quickAccessChordCheck(text, state) { return keybindChordCheck(QUICK_ACCESS_KEYBIND, text, state) }
+
+function keybindChordCheck(spec, text, state) {
+  var parsed = keybindChord(spec, text)
   if (!parsed.ok) return { ok: false, chord: "", line: "", message: parsed.message, note: "" }
-  var out = { ok: true, chord: parsed.chord, line: autoTypeBindLine(parsed.chord), message: "", note: "" }
+  var out = { ok: true, chord: parsed.chord, line: keybindLine(spec, parsed.chord), message: "", note: "" }
   var fileBinds = (state && state.fileBinds) || []
   var fileHolder = null
   for (var f = 0; f < fileBinds.length; f++) {
-    var fc = autoTypeChord(fileBinds[f].chord)
+    var fc = keybindChord(spec, fileBinds[f].chord)
     if (fc.ok && fc.modmask === parsed.modmask && fc.key.toUpperCase() === parsed.key.toUpperCase()) {
       fileHolder = fileBinds[f]
     }
@@ -1896,9 +1943,9 @@ function autoTypeChordCheck(text, state) {
     : (fileHolder && fileHolder.description ? fileHolder.description : "")
   var command = holder && /^exec/.test(holder.dispatcher) && holder.arg ? holder.arg
     : (fileHolder ? fileHolder.command : "")
-  if ((holder && hyprBindRunsAutoType(holder)) || isAutoTypeCommand(command)) {
+  if ((holder && hyprBindRunsKeybind(spec, holder)) || isKeybindCommand(spec, command)) {
     out.ok = false
-    out.message = parsed.chord + " already runs auto-type."
+    out.message = parsed.chord + " already runs " + spec.label + "."
     return out
   }
   out.ok = false
@@ -1910,11 +1957,15 @@ function autoTypeChordCheck(text, state) {
 }
 
 // The chord the field starts with: the first suggestion nothing holds.
-function autoTypeChordSuggestion(state) {
-  for (var i = 0; i < AUTO_TYPE_CHORD_SUGGESTIONS.length; i++) {
-    if (autoTypeChordCheck(AUTO_TYPE_CHORD_SUGGESTIONS[i], state).ok) return AUTO_TYPE_CHORD_SUGGESTIONS[i]
+function autoTypeChordSuggestion(state) { return keybindChordSuggestion(AUTO_TYPE_KEYBIND, state) }
+function quickAccessChordSuggestion(state) { return keybindChordSuggestion(QUICK_ACCESS_KEYBIND, state) }
+function quickAccessChordSuggestions() { return QUICK_ACCESS_CHORD_SUGGESTIONS.slice() }
+
+function keybindChordSuggestion(spec, state) {
+  for (var i = 0; i < spec.suggestions.length; i++) {
+    if (keybindChordCheck(spec, spec.suggestions[i], state).ok) return spec.suggestions[i]
   }
-  return AUTO_TYPE_CHORD_SUGGESTIONS[0]
+  return spec.suggestions[0]
 }
 
 // Exit codes of the register and remove scripts.
@@ -1942,15 +1993,18 @@ function keybindApplyShell() {
 // but a regular file (a symlink to one is followed, as an editor would). A
 // missing file is created only when hyprland.lua loads it. A blank line
 // separates it from what is there; a last line with no newline gets one.
-function autoTypeKeybindRegisterCommand(chord) {
-  var line = autoTypeBindLine(chord)
+function autoTypeKeybindRegisterCommand(chord) { return keybindRegisterCommand(AUTO_TYPE_KEYBIND, chord) }
+function quickAccessKeybindRegisterCommand(chord) { return keybindRegisterCommand(QUICK_ACCESS_KEYBIND, chord) }
+
+function keybindRegisterCommand(spec, chord) {
+  var line = keybindLine(spec, chord)
   if (!line) return []
   var script = "test -n \"${HOME:-}\" || exit " + KEYBIND_EXIT_NO_HOME + "; "
     + "__f=\"$HOME/" + AUTO_TYPE_BINDINGS_REL + "\"; __main=\"$HOME/" + AUTO_TYPE_HYPRLAND_REL + "\"; "
     + "if [ -e \"$__f\" ] || [ -L \"$__f\" ]; then "
     + "[ -f \"$__f\" ] && [ -r \"$__f\" ] && [ -w \"$__f\" ] || exit " + KEYBIND_EXIT_FILE + "; "
     + "if grep -v '^[[:space:]]*--' -- \"$__f\" | grep -Eq "
-    + shellQuote("io\\.github\\.elevate08\\.qs-bitwarden-cli[[:space:]]+autoType([^A-Za-z0-9_]|$)")
+    + shellQuote(keybindIpcPattern(spec, "[[:space:]]") + "([^A-Za-z0-9_]|$)")
     + "; then exit " + KEYBIND_EXIT_BOUND + "; fi; "
     + "else " + hyprlandLoadsBindingsShell() + " || exit " + KEYBIND_EXIT_NOT_LOADED + "; fi; "
     + "__sep=''; if [ -s \"$__f\" ]; then __sep='\\n'; "
@@ -1958,7 +2012,7 @@ function autoTypeKeybindRegisterCommand(chord) {
     + "printf '%b%s\\n%s\\n' \"$__sep\" \"$2\" \"$1\" >> \"$__f\" || exit " + KEYBIND_EXIT_WRITE + "; "
     + "echo appended; "
     + keybindApplyShell()
-  return ["bash", "-c", cappedScript(script, MAX_STDERR_BYTES), "qsbw-keybind", line, AUTO_TYPE_BIND_COMMENT]
+  return ["bash", "-c", cappedScript(script, MAX_STDERR_BYTES), "qsbw-keybind", line, spec.comment]
 }
 
 // Removes the comment-and-line pair autoTypeKeybindRegisterCommand() wrote
@@ -1966,8 +2020,11 @@ function autoTypeKeybindRegisterCommand(chord) {
 // pair is there exactly once; anything else is left for the user. The file
 // is rewritten through a temporary file beside it (the symlink's target, if
 // it is one) and renamed over it, keeping its mode.
-function autoTypeKeybindRemoveCommand(chord) {
-  var line = autoTypeBindLine(chord)
+function autoTypeKeybindRemoveCommand(chord) { return keybindRemoveCommand(AUTO_TYPE_KEYBIND, chord) }
+function quickAccessKeybindRemoveCommand(chord) { return keybindRemoveCommand(QUICK_ACCESS_KEYBIND, chord) }
+
+function keybindRemoveCommand(spec, chord) {
+  var line = keybindLine(spec, chord)
   if (!line) return []
   var awk = "{ a[NR] = $0 } END { n = 0; "
     + "for (i = 1; i < NR; i++) if (a[i] == ENVIRON[\"QSBW_NOTE\"] && a[i + 1] == ENVIRON[\"QSBW_LINE\"]) { n++; at = i }; "
@@ -1985,18 +2042,25 @@ function autoTypeKeybindRemoveCommand(chord) {
     + "mv -f -- \"$__tmp\" \"$__real\" || { rm -f -- \"$__tmp\"; exit " + KEYBIND_EXIT_WRITE + "; }; "
     + "echo removed; "
     + keybindApplyShell()
-  return ["bash", "-c", cappedScript(script, MAX_STDERR_BYTES), "qsbw-keybind", line, AUTO_TYPE_BIND_COMMENT]
+  return ["bash", "-c", cappedScript(script, MAX_STDERR_BYTES), "qsbw-keybind", line, spec.comment]
 }
 
 // { ok, message } for the row, from either script.
 function parseAutoTypeKeybindResult(exitCode, stdout, chord) {
+  return parseKeybindResult(AUTO_TYPE_KEYBIND, exitCode, stdout, chord)
+}
+function parseQuickAccessKeybindResult(exitCode, stdout, chord) {
+  return parseKeybindResult(QUICK_ACCESS_KEYBIND, exitCode, stdout, chord)
+}
+
+function parseKeybindResult(spec, exitCode, stdout, chord) {
   var where = autoTypeBindingsDisplayPath()
   var failures = {}
   failures[KEYBIND_EXIT_NO_HOME] = { code: "NO_HOME", message: "No HOME is set, so there is no " + where + "." }
   failures[KEYBIND_EXIT_FILE] = { code: "FILE",
     message: where + " is not a regular file this plugin can read and write, so it was left alone." }
   failures[KEYBIND_EXIT_BOUND] = { code: "BOUND",
-    message: where + " already has a line that runs auto-type, so nothing was added." }
+    message: where + " already has a line that runs " + spec.label + ", so nothing was added." }
   failures[KEYBIND_EXIT_NOT_LOADED] = { code: "NOT_LOADED",
     message: where + " does not exist and your hyprland.lua does not load it, so it was not created. "
       + "Copy the line and add it where your bindings live." }
@@ -2016,7 +2080,7 @@ function parseAutoTypeKeybindResult(exitCode, stdout, chord) {
     }
     var message = action === "appended"
       ? (applied
-        ? "Registered " + shown + ". Arm a login, then press it in the window to type into."
+        ? "Registered " + shown + ". " + spec.registered
         : "Added " + shown + " to " + where + ". Hyprland uses it once it reloads its config (hyprctl reload).")
       : (applied
         ? "Removed the keybinding this plugin added."
@@ -2333,6 +2397,13 @@ function formatLastSync(lastSyncAt, nowMs) {
   if (minutes < 60) return minutes + "m ago"
   if (minutes < 1440) return Math.floor(minutes / 60) + "h ago"
   return Math.floor(minutes / 1440) + "d ago"
+}
+
+// The panel footer's sync line, "" when there is nothing to say.
+function syncStatusText(userSyncing, autoSyncFailed, lastSyncLabel) {
+  if (userSyncing) return "Syncing..."
+  if (autoSyncFailed) return "Auto-sync failed"
+  return lastSyncLabel ? "Synced " + lastSyncLabel : ""
 }
 
 function lockCommand() {
@@ -4675,6 +4746,106 @@ function removeSearchToken(rawQuery, index, folders, organizations) {
   var before = raw.slice(0, token.start).replace(/\s+$/, "")
   var after = raw.slice(token.end).replace(/^\s+/, "")
   return before + (before !== "" && after !== "" ? " " : "") + after
+}
+
+// Filter assist: what the search box offers below it.
+
+var SEARCH_SUGGESTION_LIMIT = 6
+var SEARCH_FILTER_WORD = /^(type|is|has|folder|org):([\s\S]*)$/i
+
+var SEARCH_TYPE_COMPLETIONS = ["login", "card", "note", "identity", "ssh"]
+
+// A folder or organization name as the value of its token, quoted when it
+// holds spaces; "" when typing it would not select exactly that entry (a
+// quote in the name, a reserved word, a duplicate name).
+function searchNameValue(key, entry, folders, organizations) {
+  var name = String(entry.name || "")
+  if (!name || name.indexOf("\"") !== -1) return ""
+  var value = /\s/.test(name) ? "\"" + name + "\"" : name
+  var token = searchToken({ text: key + ":" + value, start: 0, end: 0 }, folders, organizations)
+  return token && token.value === String(entry.id) ? value : ""
+}
+
+function searchCompletionCandidates(key, folders, organizations) {
+  var out = []
+  function add(value, label, words) {
+    out.push({ insert: key + ":" + value + " ", label: label, words: words })
+  }
+  if (key === "type" || key === "is") {
+    if (key === "is") add("fav", "\u2605 Fav", ["fav", "favorite", "starred"])
+    for (var t = 0; t < SEARCH_TYPE_COMPLETIONS.length; t++) {
+      var word = SEARCH_TYPE_COMPLETIONS[t]
+      add(word, SEARCH_TYPE_LABELS[SEARCH_TYPE_ALIASES[word]], [word, SEARCH_TYPE_ALIASES[word].toLowerCase()])
+    }
+  } else if (key === "has") {
+    add("totp", "Has TOTP", ["totp", "otp", "2fa", "mfa"])
+    add("attachment", "Has attachment", ["attachment", "file"])
+  } else {
+    var folderKey = key === "folder"
+    if (folderKey) add("none", "No folder", ["none", "unfiled"])
+    else add("personal", "Personal vault", ["personal", "mine"])
+    var list = toList(folderKey ? folders : organizations)
+    for (var i = 0; i < list.length; i++) {
+      if (!list[i] || !list[i].id) continue
+      var value = searchNameValue(key, list[i], folders, organizations)
+      if (value) add(value, String(list[i].name), [String(list[i].name).toLowerCase()])
+    }
+  }
+  return out
+}
+
+// The word being typed at the end of the query, or null after a space. An
+// open quote keeps its spaces in the word.
+function searchActiveWord(raw) {
+  var pieces = tokenizeSearchQuery(raw)
+  var last = pieces[pieces.length - 1]
+  return last && last.end === raw.length ? last : null
+}
+
+// What to offer for the query: quick starters (`starter`) when no word is
+// being typed, completions of a type:, is:, has:, folder: or org: word, else
+// nothing. Each is { label, insert }; `keepTyping` leaves the word open.
+function searchFilterSuggestions(rawQuery, folders, organizations) {
+  var raw = String(rawQuery === undefined || rawQuery === null ? "" : rawQuery)
+  var word = searchActiveWord(raw)
+  if (!word) {
+    var starters = [
+      { label: "Logins", insert: "type:login " },
+      { label: "SSH", insert: "type:ssh " },
+      { label: "Cards", insert: "type:card " },
+      { label: "2FA", insert: "has:totp " },
+      { label: "\u2605 Fav", insert: "is:fav " }
+    ]
+    if (toList(folders).some(function(f) { return f && f.id })) {
+      starters.push({ label: "Folder\u2026", insert: "folder:", keepTyping: true })
+    }
+    return starters.map(function(s) { s.starter = true; return s })
+  }
+  var m = SEARCH_FILTER_WORD.exec(word.text)
+  if (!m) return []
+  var typed = unquoteSearchValue(m[2]).toLowerCase()
+  var candidates = searchCompletionCandidates(m[1].toLowerCase(), folders, organizations)
+  var starts = []
+  var holds = []
+  for (var i = 0; i < candidates.length; i++) {
+    var words = candidates[i].words
+    var entry = { label: candidates[i].label, insert: candidates[i].insert }
+    if (words.some(function(w) { return w.indexOf(typed) === 0 })) starts.push(entry)
+    else if (words.some(function(w) { return w.indexOf(typed) !== -1 })) holds.push(entry)
+  }
+  return starts.concat(holds).slice(0, SEARCH_SUGGESTION_LIMIT)
+}
+
+// The query with the suggestion in place of the filter word being typed, or
+// else added after what is there.
+function applySearchFilterSuggestion(rawQuery, suggestion) {
+  var raw = String(rawQuery === undefined || rawQuery === null ? "" : rawQuery)
+  if (!suggestion || !suggestion.insert) return raw
+  var active = searchActiveWord(raw)
+  var word = active && SEARCH_FILTER_WORD.test(active.text) ? active : null
+  var head = word ? raw.slice(0, word.start) : raw
+  if (!word && head !== "" && !/\s$/.test(head)) head += " "
+  return head + suggestion.insert
 }
 
 // -------------------------------------------------------------------------
@@ -7294,12 +7465,443 @@ function secretReferenceUri(item, field, items) {
   return name ? "bw://" + name + "/" + field : ""
 }
 
-// The palette's "Copy bw:// … ref" actions for `item`.
-function secretReferenceActions(item, items) {
-  if (!secretRefItem(item, items)) return []
-  return secretRefFields(item).map(function(entry) {
-    return { id: "secretRef:" + entry.field, label: "Copy bw:// " + entry.label + " ref", key: "" }
+// The field a reference gives when none is chosen: a login's password, a
+// card's number, a note's notes, else the first the item has. "" for none.
+function secretRefPrimaryField(item) {
+  var fields = secretRefFields(item).map(function(entry) { return entry.field })
+  var type = Number((item && item.typeCode) || 1)
+  var want = type === 3 ? "number" : (type === 2 ? "notes" : "password")
+  return fields.indexOf(want) >= 0 ? want : (fields[0] || "")
+}
+
+// The palette's one "Copy bw:// reference" action for `item`, and with
+// `envLine` (Quick Access) its "Copy .env line".
+function secretReferenceActions(item, items, envLine) {
+  var field = secretRefItem(item, items) ? secretRefPrimaryField(item) : ""
+  if (!field) return []
+  var out = [{ id: "secretRef:" + field, label: "Copy bw:// reference", key: "" }]
+  if (envLine) out.push({ id: "secretEnv:" + field, label: "Copy .env line", key: "" })
+  return out
+}
+
+// --- .env, MCP and CLI tool snippets -------------------------------------
+
+// Variables a well-known item name stands for; the first match wins.
+var SECRET_ENV_KNOWN = [
+  { match: /\bgithub\b|\bgh\b/i, password: "GITHUB_TOKEN" },
+  { match: /\banthropic\b|\bclaude\b/i, password: "ANTHROPIC_API_KEY" },
+  { match: /\bopenai\b|\bcodex\b/i, password: "OPENAI_API_KEY" },
+  { match: /\baws\b|\bamazon web services\b/i, password: "AWS_SECRET_ACCESS_KEY", username: "AWS_ACCESS_KEY_ID" },
+  { match: /\bstripe\b/i, password: "STRIPE_API_KEY" },
+  { match: /\bpostgres(ql)?\b|\bpsql\b/i, password: "PGPASSWORD" },
+  { match: /\bcloudflare\b|\bwrangler\b/i, password: "CLOUDFLARE_API_TOKEN" }
+]
+
+function secretEnvIdent(text) {
+  return String(text || "").toUpperCase().replace(/[^A-Z0-9]+/g, "_").replace(/^_+|_+$/g, "")
+}
+
+// An environment variable name for `field` of `item`.
+function secretEnvVarName(item, field) {
+  var name = String((item && item.name) || "")
+  var chosen = String(field || "")
+  var custom = chosen.indexOf("custom:") === 0 ? secretEnvIdent(chosen.slice(7)) : ""
+  for (var i = 0; !custom && i < SECRET_ENV_KNOWN.length; i++) {
+    var known = SECRET_ENV_KNOWN[i]
+    if (known.match.test(name) && known.hasOwnProperty(chosen)) return known[chosen]
+  }
+  var out = custom
+  if (!out) out = (secretEnvIdent(name) || "SECRET") + "_" + (secretEnvIdent(chosen) || "VALUE")
+  if (/^[0-9]/.test(out)) out = "_" + out
+  out = out.slice(0, 64)
+  return shellPluginValidVar(out) ? out : "SECRET_VALUE"
+}
+
+// KEY='bw://item/field' for an env file or a shell, or "". The reference
+// rules leave no quote in it (secretRefSafeName()).
+function secretEnvLine(item, field, items) {
+  var uri = secretReferenceUri(item, field, items)
+  return uri ? secretEnvVarName(item, field) + "='" + uri + "'" : ""
+}
+
+// An MCP client's server entry with the reference where the key would be.
+function secretMcpSnippet(item, field, items) {
+  var uri = secretReferenceUri(item, field, items)
+  if (!uri) return ""
+  var env = {}
+  env[secretEnvVarName(item, field)] = uri
+  return JSON.stringify({ mcpServers: { example: { command: "qs-bitwarden-run",
+    args: ["run", "--no-masking", "--", "<server>"], env: env } } }, null, 2)
+}
+
+// CLI tool bindings: a shell function per tool that runs it through
+// `qs-bitwarden-run run` with bw:// references in its environment. Only
+// names are stored or written, never a value. shell-plugins.json is read back
+// as untrusted: everything in it is checked again before it becomes shell.
+var SHELL_PLUGIN_PRESETS = [
+  { id: "gh", command: "gh", label: "GitHub CLI", match: /\bgithub\b|\bgh\b/i,
+    envs: [{ varName: "GH_TOKEN", field: "password" }] },
+  { id: "claude", command: "claude", label: "Claude Code", match: /\banthropic\b|\bclaude\b/i,
+    envs: [{ varName: "ANTHROPIC_API_KEY", field: "password" }] },
+  { id: "codex", command: "codex", label: "OpenAI Codex", match: /\bopenai\b|\bcodex\b/i,
+    envs: [{ varName: "OPENAI_API_KEY", field: "password" }] },
+  { id: "aws", command: "aws", label: "AWS CLI", match: /\baws\b|\bamazon web services\b/i,
+    envs: [{ varName: "AWS_ACCESS_KEY_ID", field: "username" },
+           { varName: "AWS_SECRET_ACCESS_KEY", field: "password" }] },
+  { id: "stripe", command: "stripe", label: "Stripe CLI", match: /\bstripe\b/i,
+    envs: [{ varName: "STRIPE_API_KEY", field: "password" }] },
+  { id: "psql", command: "psql", label: "PostgreSQL", match: /\bpostgres(ql)?\b|\bpsql\b/i,
+    envs: [{ varName: "PGPASSWORD", field: "password" }] },
+  { id: "wrangler", command: "wrangler", label: "Cloudflare Wrangler", match: /\bcloudflare\b|\bwrangler\b/i,
+    envs: [{ varName: "CLOUDFLARE_API_TOKEN", field: "password" }] }
+]
+var SHELL_PLUGIN_CUSTOM = "custom"
+var SHELL_PLUGIN_MAX = 64
+// Shells, builtins and keywords (bash, zsh, fish), privilege tools, and what
+// the generated file itself runs.
+var SHELL_PLUGIN_REFUSED = ("alias and argparse autoload begin bg bind bindkey block break builtin bw-run "
+  + "caller case cd command commandline compgen complete compopt contains continue coproc count declare "
+  + "dirs disown do doas done echo elif else emit emulate enable end esac eval exec exit export false fc fg "
+  + "fi fish float for funced funcsave function functions getopts hash help history if in integer jobs "
+  + "kill let local logout mapfile math nocorrect noglob not or popd printf pushd pwd qs-bitwarden-run "
+  + "random read readarray readonly repeat return run0 select set set_color setopt sh bash zsh dash ksh "
+  + "shift shopt source status string su sudo suspend switch test then time times trap true type "
+  + "typeset ulimit umask unalias unfunction unset unsetopt until wait whence where which while zle "
+  + "zmodload zstyle abbr env pkexec").split(" ")
+// Variables that change what a shell or the loader does.
+var SHELL_PLUGIN_REFUSED_VARS = ("PATH HOME IFS ENV BASH_ENV SHELL SHELLOPTS BASHOPTS PWD USER PS4 "
+  + "PROMPT_COMMAND ZDOTDIR CDPATH").split(" ")
+
+function shellPluginValidCommand(command) {
+  return typeof command === "string" && /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,31}$/.test(command)
+    && SHELL_PLUGIN_REFUSED.indexOf(command) === -1
+}
+
+function shellPluginValidVar(name) {
+  return typeof name === "string" && /^[A-Z_][A-Z0-9_]{0,63}$/.test(name)
+    && SHELL_PLUGIN_REFUSED_VARS.indexOf(name) === -1 && !/^(LD_|DYLD_|BASH_FUNC)/.test(name) && name !== "_"
+}
+
+function shellPluginValidField(field) {
+  if (typeof field !== "string") return false
+  if (/^(password|username|totp|notes|number|code)$/.test(field)) return true
+  var name = field.indexOf("custom:") === 0 ? field.slice(7) : ""
+  return name.indexOf("/") === -1 && secretRefSafeName(name, SECRET_REF_MAX_CUSTOM)
+}
+
+// Item ids only: stable across renames, and nothing in one needs quoting.
+function shellPluginValidItemId(id) {
+  return typeof id === "string" && /^[A-Za-z0-9][A-Za-z0-9-]{0,63}$/.test(id)
+}
+
+function shellPluginPreset(id) {
+  return findBy(SHELL_PLUGIN_PRESETS, "id", id)
+}
+
+// The preset an item's name or website suggests, or "".
+function shellPluginSuggest(item) {
+  if (!item) return ""
+  var text = String(item.name || "")
+  var uris = toList(item.uris)
+  for (var u = 0; u < uris.length; u++) text += " " + String((uris[u] && uris[u].uri) || uris[u] || "")
+  for (var i = 0; i < SHELL_PLUGIN_PRESETS.length; i++) {
+    if (SHELL_PLUGIN_PRESETS[i].match.test(text)) return SHELL_PLUGIN_PRESETS[i].id
+  }
+  return ""
+}
+
+// A binding of `toolId` to `item`, or why not. `custom` is { command,
+// varName }; `field` overrides the field of a tool with one variable.
+function shellPluginBinding(toolId, item, custom, field) {
+  var refuse = function(message) { return { ok: false, message: message, binding: null } }
+  var preset = shellPluginPreset(toolId)
+  if (!preset && toolId !== SHELL_PLUGIN_CUSTOM) return refuse("Pick a tool.")
+  var id = String((item && item.id) || "")
+  if (!shellPluginValidItemId(id)) return refuse("Pick an item.")
+  var command = preset ? preset.command : String((custom && custom.command) || "")
+  var envs = preset ? preset.envs : [{ varName: String((custom && custom.varName) || ""), field: "password" }]
+  if (!shellPluginValidCommand(command)) {
+    return refuse("Use a command name of letters, digits, . _ - that is not a shell word.")
+  }
+  var have = secretRefFields(item).map(function(entry) { return entry.field })
+  var out = []
+  for (var i = 0; i < envs.length; i++) {
+    if (!shellPluginValidVar(envs[i].varName)) {
+      return refuse("Use a variable name in capitals, digits and _ that the shell does not depend on.")
+    }
+    var use = envs.length === 1 && field ? String(field) : envs[i].field
+    // A token kept as a custom field or a note, where there is no password.
+    if (envs.length === 1 && !field && have.indexOf(use) === -1) {
+      use = have.filter(function(f) { return f.indexOf("custom:") === 0 || f === "notes" })[0] || use
+    }
+    if (have.indexOf(use) === -1 || !shellPluginValidField(use)) return refuse("This item has no " + use + " to give.")
+    out.push({ varName: envs[i].varName, itemId: id, itemName: shellPluginItemName(item.name), field: use })
+  }
+  return { ok: true, message: "", binding: { tool: preset ? preset.id : SHELL_PLUGIN_CUSTOM, command: command, env: out } }
+}
+
+// For display only; never written into a script.
+function shellPluginItemName(name) {
+  return String(name || "").replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2066-\u2069\ufeff]/g, " ")
+    .slice(0, SECRET_REF_MAX_ITEM)
+}
+
+// The valid entries of `list`, one per command, a later one winning.
+function shellPluginClean(list) {
+  var byCommand = []
+  var entries = toList(list)
+  for (var i = 0; i < entries.length; i++) {
+    var b = entries[i]
+    if (!b || !shellPluginValidCommand(b.command)) continue
+    var envs = toList(b.env)
+    var env = []
+    for (var j = 0; j < envs.length && j < 8; j++) {
+      var e = envs[j]
+      if (!e || !shellPluginValidVar(e.varName) || !shellPluginValidItemId(e.itemId)
+          || !shellPluginValidField(e.field)) break
+      env.push({ varName: e.varName, itemId: e.itemId, itemName: shellPluginItemName(e.itemName), field: e.field })
+    }
+    if (env.length === 0 || env.length !== envs.length) continue
+    byCommand = byCommand.filter(function(other) { return other.command !== b.command })
+    byCommand.push({ tool: shellPluginPreset(b.tool) ? b.tool : SHELL_PLUGIN_CUSTOM, command: b.command, env: env })
+  }
+  return byCommand.slice(0, SHELL_PLUGIN_MAX)
+}
+
+function shellPluginAdd(bindings, binding) {
+  return shellPluginClean(toList(bindings).concat([binding]))
+}
+
+function shellPluginRemove(bindings, command) {
+  return toList(bindings).filter(function(b) { return b.command !== command })
+}
+
+function shellPluginJson(bindings) {
+  return JSON.stringify({ version: 1, bindings: shellPluginClean(bindings) }, null, 2)
+}
+
+// "gh  ←  GitHub (password)". `items` gives the item's current name.
+function shellPluginSummary(binding, items) {
+  var parts = toList(binding && binding.env).map(function(e) {
+    var item = findItemById(items || [], e.itemId)
+    return ((item && item.name) || e.itemName || e.itemId) + " (" + e.field.replace(/^custom:/, "") + ")"
   })
+  var unique = parts.filter(function(p, i) { return parts.indexOf(p) === i })
+  return binding.command + "  ←  " + unique.join(", ")
+}
+
+// The commands bound to this item.
+function shellPluginCommandsFor(bindings, itemId) {
+  return toList(bindings).filter(function(b) {
+    return toList(b.env).some(function(e) { return e.itemId === String(itemId) })
+  }).map(function(b) { return b.command })
+}
+
+var SHELL_PLUGIN_HEADER = "# Managed by qs-bitwarden-cli"
+var SHELL_PLUGIN_DIR_REL = ".config/qs-bitwarden"
+var SHELL_PLUGIN_FISH_REL = ".config/fish/conf.d/qs-bitwarden-plugins.fish"
+var SHELL_PLUGIN_MARKER = "# qs-bitwarden-cli shell plugins"
+var SHELL_PLUGIN_SOURCE_LINE = "[ -f \"$HOME/.config/qs-bitwarden/shell-plugins.sh\" ] "
+  + "&& source \"$HOME/.config/qs-bitwarden/shell-plugins.sh\""
+
+function shellPluginSourceLine() { return SHELL_PLUGIN_SOURCE_LINE }
+
+function shellPluginAssignments(binding) {
+  return binding.env.map(function(e) {
+    return e.varName + "=" + shellQuote("bw://" + e.itemId + "/" + e.field)
+  }).join(" ")
+}
+
+// For bash and zsh. `function name` is not alias-expanded, so an alias of the
+// same name is no syntax error. qs-bitwarden-run executes the tool from PATH,
+// where a shell function does not exist, so a wrapper never calls itself.
+function shellPluginsShText(bindings) {
+  var lines = [SHELL_PLUGIN_HEADER,
+    "# Rewritten on every change in Settings -> Secret Injection; edits are lost.",
+    "# References only: no secret is stored here.", ""]
+  shellPluginClean(bindings).forEach(function(b) {
+    lines.push("function " + b.command + " { " + shellPluginAssignments(b)
+      + " command qs-bitwarden-run run --no-masking -- " + b.command + " \"$@\"; }")
+  })
+  lines.push("",
+    "# bw-run <command>: with ./.env.secrets if the directory has one.",
+    "function bw-run {",
+    "  if [ -f .env.secrets ]; then command qs-bitwarden-run run --env-file .env.secrets -- \"$@\"",
+    "  else command qs-bitwarden-run run -- \"$@\"; fi",
+    "}")
+  return lines.join("\n") + "\n"
+}
+
+// fish's autoloaded file, "" with nothing bound (the file is then removed).
+function shellPluginsFishText(bindings) {
+  var clean = shellPluginClean(bindings)
+  if (clean.length === 0) return ""
+  var lines = [SHELL_PLUGIN_HEADER, "# References only: no secret is stored here.", ""]
+  clean.forEach(function(b) {
+    lines.push("function " + b.command + " --wraps=" + b.command,
+      "    " + shellPluginAssignments(b) + " command qs-bitwarden-run run --no-masking -- " + b.command + " $argv",
+      "end")
+  })
+  lines.push("function bw-run",
+    "    if test -f .env.secrets",
+    "        command qs-bitwarden-run run --env-file .env.secrets -- $argv",
+    "    else",
+    "        command qs-bitwarden-run run -- $argv",
+    "    end",
+    "end")
+  return lines.join("\n") + "\n"
+}
+
+var SHELL_PLUGIN_EXIT_NO_HOME = 3
+var SHELL_PLUGIN_EXIT_DIR = 4
+var SHELL_PLUGIN_EXIT_FOREIGN = 6
+var SHELL_PLUGIN_EXIT_WRITE = 7
+var SHELL_PLUGIN_EXIT_SYMLINK = 8
+var SHELL_PLUGIN_JSON_BYTES = 262144
+
+// The contents travel in the environment, not the argument list. An empty
+// QSBW_PLUGINS_SH or _FISH removes that file; an empty _JSON leaves the
+// bindings as they are. A file without our header is never touched.
+function shellPluginsEnvironment(bindings, enabled, saveBindings) {
+  return {
+    QSBW_PLUGINS_JSON: saveBindings ? shellPluginJson(bindings) : "",
+    QSBW_PLUGINS_SH: enabled ? shellPluginsShText(bindings) : "",
+    QSBW_PLUGINS_FISH: enabled ? shellPluginsFishText(bindings) : ""
+  }
+}
+
+function shellPluginsWriteCommand() {
+  var script = "test -n \"${HOME:-}\" || exit " + SHELL_PLUGIN_EXIT_NO_HOME + "; umask 077; __rc=0; "
+    + "__d=\"$HOME/" + SHELL_PLUGIN_DIR_REL + "\"; __fish=\"$HOME/" + SHELL_PLUGIN_FISH_REL + "\"; "
+    + "__ours() { [ ! -L \"$1\" ] && [ -f \"$1\" ] && [ \"$(head -n 1 -- \"$1\")\" = "
+    + shellQuote(SHELL_PLUGIN_HEADER) + " ]; }; "
+    + "__put() { local t; t=$(mktemp -- \"$(dirname -- \"$1\")/.qsbw.XXXXXXXX\") || return 1; "
+    + "{ printf '%s' \"$2\" > \"$t\" && mv -fT -- \"$t\" \"$1\"; } || { rm -f -- \"$t\"; return 1; }; }; "
+    // $1 path, $2 content ("" removes), for a file that carries our header.
+    + "__managed() { if [ -e \"$1\" ] || [ -L \"$1\" ]; then __ours \"$1\" || return " + SHELL_PLUGIN_EXIT_FOREIGN + "; fi; "
+    + "if [ -z \"$2\" ]; then rm -f -- \"$1\" || return " + SHELL_PLUGIN_EXIT_WRITE + "; "
+    + "else __put \"$1\" \"$2\" || return " + SHELL_PLUGIN_EXIT_WRITE + "; fi; }; "
+    + "if [ -n \"${QSBW_PLUGINS_JSON:-}${QSBW_PLUGINS_SH:-}\" ]; then "
+    + "mkdir -p -m 700 -- \"$__d\" && [ -O \"$__d\" ] || exit " + SHELL_PLUGIN_EXIT_DIR + "; "
+    + "[ -L \"$__d\" ] || chmod 700 -- \"$__d\" || exit " + SHELL_PLUGIN_EXIT_DIR + "; fi; "
+    + "if [ -n \"${QSBW_PLUGINS_JSON:-}\" ]; then __j=\"$__d/shell-plugins.json\"; "
+    + "[ ! -L \"$__j\" ] && { [ ! -e \"$__j\" ] || [ -f \"$__j\" ]; } || exit " + SHELL_PLUGIN_EXIT_FOREIGN + "; "
+    + "__put \"$__j\" \"$QSBW_PLUGINS_JSON\" || exit " + SHELL_PLUGIN_EXIT_WRITE + "; fi; "
+    + "__managed \"$__d/shell-plugins.sh\" \"${QSBW_PLUGINS_SH:-}\" || __rc=$?; "
+    + "if [ -z \"${QSBW_PLUGINS_FISH:-}\" ]; then if __ours \"$__fish\"; then rm -f -- \"$__fish\" || __rc="
+    + SHELL_PLUGIN_EXIT_WRITE + "; fi; "
+    + "elif [ -d \"$HOME/.config/fish\" ]; then "
+    + "{ mkdir -p -- \"$(dirname -- \"$__fish\")\" && __managed \"$__fish\" \"$QSBW_PLUGINS_FISH\"; } || __rc=$?; fi; "
+    + "[ \"$__rc\" -eq 0 ] || exit \"$__rc\"; echo written"
+  return ["bash", "-c", cappedScript(script, MAX_STDERR_BYTES)]
+}
+
+function parseShellPluginsWrite(exitCode, stdout) {
+  var failures = {}
+  failures[SHELL_PLUGIN_EXIT_NO_HOME] = { code: "NO_HOME", message: "No HOME is set." }
+  failures[SHELL_PLUGIN_EXIT_DIR] = { code: "DIR", message: "Could not create ~/.config/qs-bitwarden." }
+  failures[SHELL_PLUGIN_EXIT_FOREIGN] = { code: "FOREIGN",
+    message: "A shell plugin file there is not this plugin's, so it was left alone." }
+  failures[SHELL_PLUGIN_EXIT_WRITE] = { code: "WRITE", message: "Could not write the shell plugin files." }
+  return parseExitCodeResult(exitCode, stdout, function(out) {
+    return out === "written" ? { ok: true, code: "WRITTEN", message: "" } : null
+  }, failures, "Could not write the shell plugin files.")
+}
+
+// Read-only: each rc file's state, then shell-plugins.json after a `---` line.
+// A symlinked rc file (GNU Stow and the like) is reported, never written.
+function shellPluginsInspectCommand() {
+  var script = "test -n \"${HOME:-}\" || { echo home=0; exit 0; }; echo home=1; "
+    + "__rc() { local f=\"$HOME/$1\" n; "
+    + "if grep -v '^[[:space:]]*#' -- \"$f\" 2>/dev/null | grep -Fq 'qs-bitwarden/shell-plugins.sh'; then "
+    + "n=$(grep -Fxc -- " + shellQuote(SHELL_PLUGIN_SOURCE_LINE) + " \"$f\"); "
+    + "if [ ! -L \"$f\" ] && [ -w \"$f\" ] && [ \"$n\" = 1 ] && grep -Fxq -- " + shellQuote(SHELL_PLUGIN_MARKER)
+    + " \"$f\"; then echo ours; else echo connected; fi; "
+    + "elif [ -L \"$f\" ]; then echo symlink; elif [ ! -e \"$f\" ]; then echo absent; "
+    + "elif [ -f \"$f\" ] && [ -r \"$f\" ] && [ -w \"$f\" ]; then echo available; else echo unusable; fi; }; "
+    + "echo \"bash=$(__rc .bashrc)\"; echo \"zsh=$(__rc .zshrc)\"; "
+    + "[ -d \"$HOME/.config/fish\" ] && echo fish=1 || echo fish=0; "
+    + "__j=\"$HOME/" + SHELL_PLUGIN_DIR_REL + "/shell-plugins.json\"; "
+    + "if [ ! -e \"$__j\" ] && [ ! -L \"$__j\" ]; then echo json=absent; "
+    + "elif [ -L \"$__j\" ] || [ ! -f \"$__j\" ] || [ ! -r \"$__j\" ]; then echo json=unusable; "
+    + "else echo json=present; echo ---; head -c " + SHELL_PLUGIN_JSON_BYTES + " -- \"$__j\"; fi"
+  return ["bash", "-c", cappedScript(script, MAX_STDERR_BYTES)]
+}
+
+function uninspectedShellPlugins() {
+  return { checked: false, usable: false, bindings: [], bash: "", zsh: "", fish: false, message: "" }
+}
+
+// `usable` is false where the saved bindings could not be read, so that they
+// are not written over.
+function parseShellPluginsInspection(raw) {
+  var text = String(raw === undefined || raw === null ? "" : raw)
+  var cut = text.indexOf("\n---\n")
+  var found = probeFields(cut >= 0 ? text.slice(0, cut) : text)
+  if (found["home"] !== "1") return uninspectedShellPlugins()
+  var state = { checked: true, usable: found["json"] === "absent", bindings: [], bash: String(found["bash"] || ""),
+    zsh: String(found["zsh"] || ""), fish: found["fish"] === "1", message: "" }
+  if (found["json"] === "present" && cut >= 0) {
+    try {
+      var data = JSON.parse(text.slice(cut + 5))
+      if (data && data.version === 1) {
+        state.bindings = shellPluginClean(data.bindings)
+        state.usable = true
+      }
+    } catch (e) {}
+  }
+  if (!state.usable) {
+    state.message = "~/" + SHELL_PLUGIN_DIR_REL + "/shell-plugins.json could not be read, so it is left alone. "
+      + "Move it aside to start again."
+  }
+  return state
+}
+
+// Connect appends the marker and the source line to ~/.bashrc or ~/.zshrc;
+// disconnect removes only that exact pair, found exactly once. Neither
+// writes through a symlink.
+function shellRcCommand(file, connect) {
+  if (file !== ".bashrc" && file !== ".zshrc") return []
+  var script = "test -n \"${HOME:-}\" || exit " + SHELL_PLUGIN_EXIT_NO_HOME + "; __f=\"$HOME/$1\"; "
+    + "[ ! -L \"$__f\" ] || exit " + SHELL_PLUGIN_EXIT_SYMLINK + "; "
+    + "[ -f \"$__f\" ] && [ -r \"$__f\" ] && [ -w \"$__f\" ] || exit " + SHELL_PLUGIN_EXIT_DIR + "; "
+  if (connect) {
+    script += "if grep -v '^[[:space:]]*#' -- \"$__f\" | grep -Fq 'qs-bitwarden/shell-plugins.sh'; then "
+      + "echo connected; exit 0; fi; "
+      + "__sep=''; if [ -s \"$__f\" ]; then __sep='\\n'; [ -z \"$(tail -c 1 -- \"$__f\")\" ] || __sep='\\n\\n'; fi; "
+      + "printf '%b%s\\n%s\\n' \"$__sep\" \"$2\" \"$3\" >> \"$__f\" || exit " + SHELL_PLUGIN_EXIT_WRITE + "; "
+      + "echo connected"
+  } else {
+    var awk = "{ a[NR] = $0 } END { n = 0; "
+      + "for (i = 1; i < NR; i++) if (a[i] == ENVIRON[\"QSBW_NOTE\"] && a[i + 1] == ENVIRON[\"QSBW_LINE\"]) { n++; at = i }; "
+      + "if (n != 1) exit 1; blank = (at > 1 && a[at - 1] == \"\") ? at - 1 : 0; "
+      + "for (i = 1; i <= NR; i++) if (i != at && i != at + 1 && i != blank) print a[i] }"
+    script += "__tmp=$(mktemp -- \"$HOME/.qsbw-rc.XXXXXXXX\") || exit " + SHELL_PLUGIN_EXIT_WRITE + "; "
+      + "QSBW_NOTE=\"$2\" QSBW_LINE=\"$3\" awk " + shellQuote(awk) + " \"$__f\" > \"$__tmp\" "
+      + "|| { rm -f -- \"$__tmp\"; exit " + SHELL_PLUGIN_EXIT_FOREIGN + "; }; "
+      + "chmod --reference=\"$__f\" -- \"$__tmp\" && mv -fT -- \"$__tmp\" \"$__f\" "
+      + "|| { rm -f -- \"$__tmp\"; exit " + SHELL_PLUGIN_EXIT_WRITE + "; }; "
+      + "echo disconnected"
+  }
+  return ["bash", "-c", cappedScript(script, MAX_STDERR_BYTES), "qsbw-shell", file,
+    SHELL_PLUGIN_MARKER, SHELL_PLUGIN_SOURCE_LINE]
+}
+
+function parseShellRcResult(exitCode, stdout) {
+  var failures = {}
+  failures[SHELL_PLUGIN_EXIT_NO_HOME] = { code: "NO_HOME", message: "No HOME is set." }
+  failures[SHELL_PLUGIN_EXIT_SYMLINK] = { code: "SYMLINK",
+    message: "That file is a symlink, so it was left alone. Copy the source line and add it yourself." }
+  failures[SHELL_PLUGIN_EXIT_DIR] = { code: "FILE",
+    message: "That file is not a regular file this plugin can write, so it was left alone." }
+  failures[SHELL_PLUGIN_EXIT_FOREIGN] = { code: "NOT_OURS",
+    message: "The lines this plugin added are not there exactly as written, so nothing was removed." }
+  failures[SHELL_PLUGIN_EXIT_WRITE] = { code: "WRITE", message: "Could not write that file." }
+  return parseExitCodeResult(exitCode, stdout, function(out) {
+    if (out === "connected") return { ok: true, code: "CONNECTED", message: "Connected. New shells have the commands." }
+    if (out === "disconnected") return { ok: true, code: "DISCONNECTED", message: "Disconnected. New shells will not have the commands." }
+    return null
+  }, failures, "Could not update that file.")
 }
 
 // The helper's limits (vault/src/secret_socket.rs).
@@ -7461,7 +8063,7 @@ function secretSocketStatus(enabled, socket, unlocked, helperActive) {
   }
   if (!unlocked) return { tone: "idle", text: "The socket opens while the vault is unlocked." }
   if (state.enabled === true && typeof state.path === "string" && state.path !== "") {
-    return { tone: "ok", text: "Answering approved requests on " + boundedPath(state.path, SECRET_MAX_PATH_CHARS) }
+    return { tone: "ok", text: "Socket open for approved requests" }
   }
   if (typeof state.error === "string" && state.error !== "") {
     return { tone: "error", text: "The socket could not be opened: " + boundedText(state.error, 300) }

@@ -201,12 +201,15 @@ TestCase {
     { file: "Panel.qml", budget: panelBudget },
     { file: "SshAgentSettings.qml", budget: panelBudget },
     { file: "AutoTypeKeybind.qml", budget: panelBudget },
+    { file: "QuickAccessKeybind.qml", budget: panelBudget },
     { file: "FidoSetupScreen.qml", budget: panelBudget },
     { file: "SshApprovalScreen.qml", budget: popupBudget },
     { file: "SshUnlockScreen.qml", budget: popupBudget },
     { file: "UnlockForm.qml", budget: panelBudget },
     { file: "LiveStatusStrip.qml", budget: panelBudget },
-    { file: "SshConfigSnippets.qml", budget: panelBudget }
+    { file: "SshConfigSnippets.qml", budget: panelBudget },
+    { file: "SecretInjectionSettings.qml", budget: panelBudget },
+    { file: "SecretInjectionSnippets.qml", budget: panelBudget }
   ]
 
   // The budgets assume a monospace font; say so if `monospace` resolves to a

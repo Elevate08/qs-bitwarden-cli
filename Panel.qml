@@ -1191,7 +1191,10 @@ Panel {
               if (root.userSyncing) return "Syncing..."
               if (root.vault.isLoading && root.vault.items.length === 0) return "Loading items..."
               // `bw status` can lag the list; show the count meanwhile.
-              return root.vault.userEmail || (root.vault.filteredItems.length + " items")
+              // The wide header has room for the sync time too; the compact
+              // one leaves it to the footer.
+              return (root.vault.userEmail || (root.vault.filteredItems.length + " items"))
+                + (root.splitView && root.vault.lastSyncLabel !== "" ? " · Synced " + root.vault.lastSyncLabel : "")
             }
             if (root.vault.status === "locked") return "Vault Locked"
             if (root.vault.status === "checking") return "Checking status..."
@@ -2793,6 +2796,16 @@ Panel {
 
                 PanelSeparator { width: parent.width }
 
+                // The Quick Access key and launcher, at the end of General
+                // (QuickAccessKeybind.qml).
+                Loader {
+                  width: parent.width
+                  active: !isGroup && modelData.group === "general"
+                    && modelData.lastInGroup === true
+                  visible: active
+                  sourceComponent: QuickAccessKeybind { panel: root; vault: root.vault }
+                }
+
                 // The SSH agent's status and routing block, loaded at the end
                 // of its group so folding the section hides it. A Loader, since
                 // only one delegate wants it.
@@ -3541,8 +3554,9 @@ Panel {
 
             LineField {
               id: searchField
-              width: parent.width - (root.vault.searchQuery ? clearSearchBtn.width + Style.space(6) : 0)
-              placeholderText: "Search items, usernames, URLs, public keys, fingerprints..."
+              width: parent.width - quickAccessBtn.width - parent.spacing
+                - (root.vault.searchQuery ? clearSearchBtn.width + parent.spacing : 0)
+              placeholderText: "Search or filter (type: has: is:fav folder:)"
               // Bound, never assigned here: an assignment breaks the binding,
               // and a later clear (panel closed, lock) leaves old text behind.
               text: root.vault.searchQuery
@@ -3587,6 +3601,7 @@ Panel {
                 keyCatcher.forceActiveFocus()
                 root.vault.moveCursor(1)
               }
+              tabHandler: function() { return searchSuggestionBar.complete() }
               Keys.onReturnPressed: function(event) {
                 if (event.modifiers & Qt.ShiftModifier) root.openAndArmOrEnter(root.vault.getSelectedItem())
                 else root.smartEnter(root.vault.getSelectedItem())
@@ -3615,6 +3630,23 @@ Panel {
               fontFamily: root.fontFamily
               onClicked: root.vault.clearSearch()
             }
+
+            PanelActionButton {
+              id: quickAccessBtn
+              anchors.verticalCenter: parent.verticalCenter
+              iconText: "\u{F140B}"
+              tooltipText: "Open Quick Access spotlight"
+              fontFamily: root.fontFamily
+              onClicked: root.vault.toggleQuickAccess()
+            }
+          }
+
+          SearchSuggestionBar {
+            id: searchSuggestionBar
+            width: parent.width
+            panel: root
+            vault: root.vault
+            field: searchField
           }
 
           // The search's filter tokens (type:, folder:, org:, has:, is:fav),
@@ -3741,7 +3773,10 @@ Panel {
             // Item List View (Fast Virtualized ListView with Delegate Recycling)
             Item {
               width: parent.width
-              height: root.splitView ? Style.space(380) : Style.space(320)
+              // Both leave the footer and suggestion pills their room, so the
+              // panel stays inside its height.
+              height: (root.splitView ? Style.space(342) : Style.space(286))
+                - (searchSuggestionBar.visible ? searchSuggestionBar.height + vaultSearchBar.spacing : 0)
 
               ListView {
                 id: itemsListView
@@ -4261,7 +4296,7 @@ Panel {
               // jump with the item's length.
               height: root.splitView
                 ? Math.max(Style.space(120), vaultDetailColumn.height - y)
-                : Math.min(Style.space(380), detailContentColumn.implicitHeight)
+                : Math.min(Style.space(346), detailContentColumn.implicitHeight)
               contentHeight: detailContentColumn.implicitHeight
 
               // Another item previewed starts at its top.
@@ -5051,7 +5086,11 @@ Panel {
                   }
                 }
 
-
+                // Collapsed to one button until asked for.
+                SecretInjectionSnippets {
+                  panel: root
+                  vault: root.vault
+                }
               }
             }
 
@@ -5956,6 +5995,12 @@ Panel {
             }
           }
         }
+
+        SyncStatusFooter {
+          id: syncFooter
+          panel: root
+          vault: root.vault
+        }
       }
 
       // Asks for the master password of a flagged item (see protect()).
@@ -6197,6 +6242,8 @@ Panel {
       // shift the active screen.
       StatusNotice {
         id: statusNotice
+        // Above the footer, which an error that stays up would otherwise hide.
+        anchors.bottomMargin: Style.space(10) + (syncFooter.shown ? syncFooter.height : 0)
         statusMessage: root.vault.flashMessage
         errorMessage: root.vault.errorMessage
         statusSuppressed: root.vault.totpFollowupActive

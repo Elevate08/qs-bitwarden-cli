@@ -128,6 +128,59 @@ function toggleWith(state) {
   return { result, calls: calls.join(), pending: v.quickAccessUnlockPending }
 }
 
+{
+  // The search row's button and Settings' launch button, with the panel up.
+  const calls = []
+  const v = { quickAccessOpen: false, quickAccessUnlockPending: false, opened: true, status: "unlocked",
+    currentScreen: "settings", pinentryWasOpen: false, pinentryView: null, recentIds: [] }
+  for (const n of ["closeLargeType", "clearShareState", "resetAutoLockTimer", "detectActiveWindowContext",
+    "ensureItemsFresh", "rebuildFilter", "closeQuickAccess", "open"]) v[n] = () => calls.push(n)
+  v.close = () => { calls.push("close"); v.opened = false }
+  v.quickAccessPreviewTimer = { restart() {} }
+  const result = new Function("scope", "with (scope) {\n" + body("openQuickAccess") + "\n" + body("toggleQuickAccess")
+    + "\nreturn toggleQuickAccess() }")(v)
+  check("from an open panel the toggle closes it and opens Quick Access off its settings",
+    result === "opened" && v.quickAccessOpen && !v.opened && v.currentScreen === "main"
+      && calls.includes("close") && !calls.includes("open"),
+    JSON.stringify({ result, calls, screen: v.currentScreen }))
+}
+
+// --- the filter assist ----------------------------------------------------------
+
+{
+  const folders = [{ id: null, name: "No Folder" }, { id: "f1", name: "Work" }, { id: "f2", name: "Client Work" },
+    { id: "f3", name: "None" }, { id: "f4", name: "say \"hi\"" }]
+  const orgs = [{ id: "o1", name: "Acme Corp" }]
+  const suggest = q => Model.searchFilterSuggestions(q, folders, orgs)
+  const apply = (q, s) => Model.applySearchFilterSuggestion(q, s)
+
+  eq("an empty box offers the starters", suggest("").map(s => s.insert).join("|"),
+    "type:login |type:ssh |type:card |has:totp |is:fav |folder:")
+  check("without a folder there is no Folder starter",
+    !Model.searchFilterSuggestions("", [folders[0]], []).some(s => s.insert === "folder:"))
+  eq("a starter is added after what is typed", apply("bank ", suggest("bank ")[0]), "bank type:login ")
+  for (const q of ["bank", "SHA256:", "SHA256:abc", "https://x.example", "type:zzz"]) {
+    eq(`${q} offers nothing`, suggest(q).length, 0)
+  }
+  for (const [q, want] of [
+    ["type:", "type:login "], ["type:l", "type:login "], ["bank TYPE:ss", "bank type:ssh "], ["is:", "is:fav "],
+    ["has:", "has:totp "], ["has:att", "has:attachment "], ["folder:wo", "folder:Work "],
+    ["folder:cli", "folder:\"Client Work\" "], ["x folder:\"Client W", "x folder:\"Client Work\" "],
+    ["org:ac", "org:\"Acme Corp\" "],
+  ]) {
+    const first = suggest(q)[0]
+    eq(`${q} completes`, first && apply(q, first), want)
+  }
+  // Whatever is offered has to be read back as a filter.
+  for (const q of ["", "type:", "is:", "has:", "folder:", "org:"]) {
+    for (const s of suggest(q).filter(s => !s.keepTyping)) {
+      eq(`${s.insert.trim()} is a filter`, Model.parseSearchQuery(apply("", s), folders, orgs).tokens.length, 1)
+    }
+  }
+  check("names that cannot be typed as a token are left out, and six is the most",
+    !suggest("folder:").some(s => /None|hi/.test(s.insert.slice(7))) && suggest("is:").length === 6)
+}
+
 eq("unlocked, it opens", JSON.stringify(toggleWith({})), JSON.stringify({ result: "opened", calls: "openQuickAccess", pending: false }))
 eq("open, it closes", toggleWith({ quickAccessOpen: true }).calls, "closeQuickAccess")
 eq("locked, the panel opens on its unlock and Quick Access waits for it",
