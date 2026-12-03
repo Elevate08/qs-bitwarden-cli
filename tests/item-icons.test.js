@@ -132,7 +132,7 @@ for (const key of ["showWebsiteIcons", "sideBySide"]) {
     Model.boolSetting(key, on ? "false" : "true") === on && Model.boolSetting(key, !on) === !on)
 }
 check("the website icon setting says what it discloses",
-  /icon service.*named in the system journal/.test(Model.SETTINGS_SCHEMA.find(e => e.key === "showWebsiteIcons").description))
+  /icon service.*named in the system journal.*reach Google/.test(Model.SETTINGS_SCHEMA.find(e => e.key === "showWebsiteIcons").description))
 
 const service = read("Service.qml")
 check("the service reads both settings through boolSetting",
@@ -156,6 +156,13 @@ check("the glyph stays until the image has loaded",
 check("icons are decoded at device pixels, not logical ones",
   /pixelSize: Math\.ceil\(size \* Math\.max\(1, Screen\.devicePixelRatio/.test(icon)
     && /sourceSize\.width: icon\.pixelSize/.test(icon) && /sourceSize\.height: icon\.pixelSize/.test(icon))
+check("icon sizes, and the widths that make room for them",
+  /size: Style\.space\(24\)\s*glyphSize: Style\.font\.title/.test(panel)
+    && /width: parent\.width - Style\.space\(24\)\s*- \(root\.splitView/.test(panel)
+    && /size: Style\.space\(36\)\s*glyphSize: Style\.space\(31\)/.test(panel)
+    && /width: parent\.width - Style\.space\(46\)/.test(panel)
+    && /size: Style\.space\(24\)/.test(read("QuickAccessCard.qml")) && /size: Style\.space\(36\)/.test(read("QuickAccessCard.qml"))
+    && /ItemIcon \{[^}]*size: Style\.space\(24\)/.test(read("WatchtowerScreen.qml")))
 check("search spans both panes", /id: vaultSearchBar[\s\S]{0,600}id: searchField/.test(panel)
     && panel.indexOf("id: vaultSearchBar") < panel.indexOf("id: vaultSplit"))
 check("x reaches the detail and Sends list through the kit's deleteRequested",

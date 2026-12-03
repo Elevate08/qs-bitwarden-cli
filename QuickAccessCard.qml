@@ -378,7 +378,7 @@ BorderSurface {
             serverUrl: qa.vault.accountServer
             color: row.modelData.favorite ? qa.accent : qa.fg
             fontFamily: qa.fontFamily
-            size: Style.space(22)
+            size: Style.space(24)
           }
 
           Column {
@@ -496,7 +496,7 @@ BorderSurface {
               serverUrl: qa.vault.accountServer
               color: qa.accent
               fontFamily: qa.fontFamily
-              size: Style.space(32)
+              size: Style.space(36)
             }
 
             Column {
