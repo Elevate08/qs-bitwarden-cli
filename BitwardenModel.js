@@ -2335,6 +2335,13 @@ function formatLastSync(lastSyncAt, nowMs) {
   return Math.floor(minutes / 1440) + "d ago"
 }
 
+// The panel footer's sync line, "" when there is nothing to say.
+function syncStatusText(userSyncing, autoSyncFailed, lastSyncLabel) {
+  if (userSyncing) return "Syncing..."
+  if (autoSyncFailed) return "Auto-sync failed"
+  return lastSyncLabel ? "Synced " + lastSyncLabel : ""
+}
+
 function lockCommand() {
   return buildCappedCommand(["lock"], MAX_MISC_BYTES)
 }

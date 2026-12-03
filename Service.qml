@@ -1088,6 +1088,8 @@ Item {
   property double lastSyncNow: 0
   readonly property string lastSyncLabel: Model.formatLastSync(lastSyncAt, lastSyncNow)
   readonly property string autoSyncError: "Automatic sync failed. The local vault may be out of date."
+  readonly property string syncStatusText: Model.syncStatusText(isSyncing && !backgroundSync,
+    errorMessage === autoSyncError, lastSyncLabel)
   property string errorMessage: ""
   // The message a failed or blocked list read put in errorMessage, so the
   // next list that is accepted can take down that message and no other.
@@ -4906,6 +4908,15 @@ Item {
         userEmail = st.userEmail
         if (!loginEmail) loginEmail = st.userEmail
       }
+      // The check after an unlock is often the first to carry the sync time.
+      if (st && st.unlocked && status === "unlocked") {
+        var seenAt = Model.lastSyncMs(st.lastSync)
+        if (seenAt > lastSyncAt) {
+          // The clock first, so the label never reads a stale one.
+          lastSyncNow = Date.now()
+          lastSyncAt = seenAt
+        }
+      }
       return
     }
     if (!st) {
@@ -4944,7 +4955,10 @@ Item {
       status = "unlocked"
       currentScreen = "main"
       var syncedAt = Model.lastSyncMs(st.lastSync)
-      if (syncedAt > lastSyncAt) lastSyncAt = syncedAt
+      if (syncedAt > lastSyncAt) {
+        lastSyncNow = Date.now()
+        lastSyncAt = syncedAt
+      }
       ensureItemsFresh()
       // Held back while an early list read ran on an unconfirmed session. With
       // no rows yet, it waits for the list (deferredMetadataTimer).
@@ -9347,7 +9361,8 @@ Item {
     if (vaultReadIsStale("sync")) return
     if (exitCode === 0) {
       if (errorMessage === autoSyncError) errorMessage = ""
-      lastSyncAt = Date.now()
+      lastSyncNow = Date.now()
+      lastSyncAt = lastSyncNow
       itemsLoadedAt = 0
       // A list read still going started before this sync finished.
       vaultChanges += 1

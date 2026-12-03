@@ -256,7 +256,7 @@ for (const file of ["AutoTypeKeybind.qml", "CustomFieldsEditor.qml", "SshAgentSe
                     "SshApprovalScreen.qml", "SshUnlockScreen.qml", "UnlockForm.qml", "RepromptConfirm.qml",
                     "LiveStatusStrip.qml", "SshConfigSnippets.qml", "LargeTypeOverlay.qml",
                     "QuickAccessOverlay.qml", "QuickAccessCard.qml", "WatchtowerScreen.qml",
-                    "SecretApprovalPopup.qml", "SecretInjectionSettings.qml"]) {
+                    "SecretApprovalPopup.qml", "SecretInjectionSettings.qml", "SyncStatusFooter.qml"]) {
   const src = code(read(file))
   const viaPanel = [...src.matchAll(/\bpanel\.([A-Za-z_]\w*)/g)].map(m => m[1])
     .filter(n => vaultMembers.has(n) && !shared.has(n))
