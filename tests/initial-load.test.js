@@ -14,9 +14,9 @@ const { check, done } = createSuite("initial-load")
 const bodyOf = name => functionBody(panelSrc, name)
 
 const initial = bodyOf("beginInitialVaultLoad")
-check("initial loading starts the item list, then the metadata",
-  /loadItems\(/.test(initial) && /loadPendingMetadata\(\)/.test(initial)
-    && initial.indexOf("loadItems(") < initial.indexOf("loadPendingMetadata()"),
+check("initial loading starts the item list only, deferring metadata until items render",
+  /loadItems\(/.test(initial) && !/loadPendingMetadata\(\)/.test(initial)
+    && !/loadOrganizations\(/.test(initial) && !/loadFolders\(/.test(initial),
   initial)
 const pendingMeta = bodyOf("loadPendingMetadata")
 check("metadata starts only for a confirmed session",
@@ -35,8 +35,8 @@ check("an early read never feeds the SSH agent",
     && /useAgent\s*=\s*!retrying\s*&&\s*!listReadEarly/.test(startRead),
   startRead)
 const statusDone = bodyOf("onStatusFinished")
-check("a confirmed unlock starts the metadata the early read held back",
-  /ensureItemsFresh\(\)\s*\n\s*\/\/[^\n]*\n\s*loadPendingMetadata\(\)/.test(statusDone),
+check("a confirmed unlock starts metadata immediately only when items are already shown",
+  /ensureItemsFresh\(\)\s*\n(?:\s*\/\/[^\n]*\n)+\s*if\s*\(items\.length\s*>\s*0\)\s*loadPendingMetadata\(\)/.test(statusDone),
   statusDone)
 
 for (const source of ["onUnlockSuccess", "onSessionHandoff"]) {
@@ -46,11 +46,11 @@ for (const source of ["onUnlockSuccess", "onSessionHandoff"]) {
 }
 
 const listFinished = bodyOf("onListFinished")
-check("metadata deferral begins only after the item result is accepted",
+check("metadata and background envelope deferral begin only after the item result is accepted",
   /Model\.readSanitizedVault\(rawJson\)/.test(listFinished)
     && /items\s*=\s*vault\.items/.test(listFinished)
     && !/items\s*=\s*Model\.parseItems/.test(listFinished)
-    && /if\s*\(metadataLoadPending\s*\|\|\s*statusRefreshAfterItems\)\s*deferredMetadataTimer\.restart\(\)/.test(listFinished)
+    && /if\s*\(metadataLoadPending\s*\|\|\s*statusRefreshAfterItems\s*\|\|\s*root\.envelopeDeferred\)\s*deferredMetadataTimer\.restart\(\)/.test(listFinished)
     && listFinished.indexOf("items = vault.items") < listFinished.indexOf("deferredMetadataTimer.restart()"),
   listFinished)
 // The list is parsed once: a second parser on the same text (the SSH
@@ -82,7 +82,13 @@ check("an early read's failure shows no error; after confirmation it is read aga
 
 const timerStart = panelSrc.indexOf("id: deferredMetadataTimer")
 const timer = timerStart === -1 ? "" : panelSrc.slice(timerStart, timerStart + 700)
-check("deferred metadata goes through the confirmed-session gate", /root\.loadPendingMetadata\(\)/.test(timer), timer)
+check("deferred metadata goes through the confirmed-session gate and resumes deferred envelope work",
+  /root\.loadPendingMetadata\(\)/.test(timer) && /root\.pumpEnvelopeJobs\(\)/.test(timer), timer)
+check("background envelope work defers while an initial empty-list load is in flight",
+  /envelopeDeferred\s*=\s*true/.test(bodyOf("pumpEnvelopeJobs"))
+    && /vaultProcBusy\(listProc\)/.test(bodyOf("pumpEnvelopeJobs"))
+    && bodyOf("onUnlockSuccess").indexOf("beginInitialVaultLoad(") < bodyOf("onUnlockSuccess").indexOf("storeAcceptedMasterPassword("),
+  bodyOf("pumpEnvelopeJobs"))
 check("metadata waits long enough for an item-list frame",
   /interval:\s*(?:[2-9][0-9]|[1-9][0-9]{2,})/.test(timer), timer)
 check("post-load status refresh is metadata-only",

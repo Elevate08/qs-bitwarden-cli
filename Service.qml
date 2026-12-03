@@ -1992,6 +1992,10 @@ Item {
 
   property var envelopeJobs: []
   property var envelopeJob: null
+  // A background envelope job (e.g. post-unlock Argon2id check) held back
+  // until an initial empty-list load finishes, so it does not compete with
+  // `bw list items`.
+  property bool envelopeDeferred: false
   // The keyring repair runs once per start; see repairKeyring().
   property bool keyringRepairQueued: false
 
@@ -2212,11 +2216,32 @@ Item {
   }
 
   function pumpEnvelopeJobs() {
-    if (envelopeProc.running || envelopeJob !== null || envelopeJobs.length === 0) return
+    if (envelopeProc.running || envelopeJob !== null || envelopeJobs.length === 0) {
+      if (envelopeJobs.length === 0) envelopeDeferred = false
+      return
+    }
+    // Let an initial empty-list load paint before starting heavy background
+    // envelope work (Argon2id 256 MiB / `bw status`). Unlock and verify jobs
+    // are user-facing and never wait.
+    if (status === "unlocked" && typeof items !== "undefined" && items.length === 0
+        && typeof listProc !== "undefined" && typeof vaultProcBusy === "function"
+        && vaultProcBusy(listProc) && !vaultReadIsStale("items")) {
+      var urgent = false
+      for (var di = 0; di < envelopeJobs.length; di++) {
+        if (envelopeJobs[di].unlock || envelopeJobs[di].verify) { urgent = true; break }
+      }
+      if (!urgent) {
+        envelopeDeferred = true
+        return
+      }
+    }
+    envelopeDeferred = false
     var jobs = envelopeJobs.slice()
     var job = jobs.shift()
     envelopeJobs = jobs
     if (job.isCurrent && !job.isCurrent()) {
+      for (var ck in job.env) forgetHeldPassword(job.env[ck])
+      job.env = null
       if (job.onCancelled) job.onCancelled()
       pumpEnvelopeJobs()
       return
@@ -2416,16 +2441,16 @@ Item {
   // else `otherwise()`.
   function withEnvelopeAccount(then, otherwise) {
     if (accountId) { then(); return }
+    var ep = vaultEpoch, ul = status === "unlocked"
     queueEnvelopeJob({
-      command: Model.statusCommand(),
-      env: bwEnv(), session: true,
+      command: Model.statusCommand(), env: bwEnv(), session: true,
+      isCurrent: function() { return !ul || (root.vaultEpoch === ep && root.status === "unlocked") },
+      onCancelled: otherwise,
       onDone: function(code, out) {
         var st = code === 0 ? Model.parseStatus(out) : null
         if (st && st.userId) {
-          root.accountId = st.userId
-          root.accountServer = st.serverUrl
-          root.noteActiveAccount(st)
-          then()
+          root.accountId = st.userId; root.accountServer = st.serverUrl
+          root.noteActiveAccount(st); then()
         } else if (otherwise) {
           otherwise()
         }
@@ -2446,6 +2471,8 @@ Item {
       if (done) done(ok)
     }
     if (!pw || !quickUnlockAvailable) { finish(false); return }
+    var epoch = vaultEpoch
+    var stillThisVault = function() { return root.vaultEpoch === epoch && root.status === "unlocked" }
     oldPassword = rotationOldPassword
     rotationOldPassword = ""
     withEnvelopeAccount(function() {
@@ -2457,6 +2484,8 @@ Item {
       root.queueEnvelopeJob({
         command: Model.unlockEnvelopeOpenCommand(tool, account, { kind: "master" }),
         env: env, secretOutput: true, holdOutput: true,
+        isCurrent: stillThisVault,
+        onCancelled: function() { finish(false) },
         onDone: function(code, out) {
           // Only whether it opens matters; the copy it printed is not kept.
           if (Model.heldSecretName(out)) root.forgetVaultSecret(Model.heldSecretName(out))
@@ -3955,7 +3984,10 @@ Item {
     if (status === "unlocked") probeBwCompileCache()
     promoteUnlockToApproval()
     maybeStartupLoad()
-    if (status !== "unlocked") closeLargeType()
+    if (status !== "unlocked") {
+      closeLargeType()
+      if (envelopeDeferred) Qt.callLater(pumpEnvelopeJobs)
+    }
     syncQuickAccess()
   }
   onPinentryActiveChanged: syncQuickAccess()
@@ -4887,8 +4919,9 @@ Item {
       status = "unlocked"
       currentScreen = "main"
       ensureItemsFresh()
-      // Held back while an early list read ran on an unconfirmed session.
-      loadPendingMetadata()
+      // Held back while an early list read ran on an unconfirmed session: start
+      // now if the list is already shown, else deferredMetadataTimer starts it.
+      if (items.length > 0) loadPendingMetadata()
       resetAutoLockTimer()
       focusAppropriateField()
       // No lastSync means an empty local vault: `bw login` swallows a failed
@@ -8126,9 +8159,12 @@ Item {
     if (!accountId || !Model.registryHasAccount(accountRegistry, activeSlot)) statusRefreshAfterItems = true
 
     storeCurrentSession()
+    beginInitialVaultLoad(true, false)
 
     // A typed password `bw` accepted is the only source of the stored one;
-    // this also re-seals after a change made elsewhere.
+    // this also re-seals after a change made elsewhere. Started after
+    // beginInitialVaultLoad() so pumpEnvelopeJobs() defers the 256 MiB
+    // Argon2id check until the initial list has painted.
     if (pendingUnlockPassword && pendingUnlockFrom === "") {
       // A password typed into pinentry is held by the helper: forgotten
       // once the stored copy has been dealt with.
@@ -8159,7 +8195,6 @@ Item {
     fingerprintMessage = ""
     fingerprintError = ""
 
-    beginInitialVaultLoad(true, false)
     resetAutoLockTimer()
     focusAppropriateField()
   }
@@ -8584,14 +8619,13 @@ Item {
     return true
   }
 
-  // Items, organizations and folders together: each is its own bw start, and
-  // bw spends most of one waiting, so queueing them only added ~3 s. On a
-  // session `bw status` has not confirmed yet, the metadata waits for it.
+  // Items first; organizations and folders (two extra `bw`/Node starts) wait
+  // for deferredMetadataTimer after the list has painted, so they do not
+  // compete with `bw list items` for CPU, memory and `data.json` writes.
   function beginInitialVaultLoad(showSpinner, forceMetadata) {
     metadataLoadPending = true
     metadataForceRefresh = forceMetadata === true
     loadItems(showSpinner)
-    loadPendingMetadata()
   }
 
   function loadPendingMetadata() {
@@ -8632,9 +8666,12 @@ Item {
     listReadMode = Model.vaultListMode(dependencies)
     if (listReadMode === "blocked") {
       isLoading = false
+      metadataLoadPending = false
+      metadataForceRefresh = false
       abandonSyncReload()
       errorMessage = Model.vaultListBlockedMessage(dependencies)
       listReadError = errorMessage
+      if (root.envelopeDeferred && typeof root.pumpEnvelopeJobs === "function") root.pumpEnvelopeJobs()
       return
     }
     // Behind a run still going (an account just left, a lock's scrub, a
@@ -8710,7 +8747,7 @@ Item {
       if (!backgroundSync) flashNotification("Vault synced with Bitwarden")
       backgroundSync = false
     }
-    if (metadataLoadPending || statusRefreshAfterItems) deferredMetadataTimer.restart()
+    if (metadataLoadPending || statusRefreshAfterItems || root.envelopeDeferred) deferredMetadataTimer.restart()
     // The first read usually beat the handshake; see whether a load is owed.
     maybeStartupLoad()
   }
@@ -8817,6 +8854,7 @@ Item {
       // wanted it is read again (ensureItemsFresh()).
       itemsLoadedAt = 0
     }
+    if (root.envelopeDeferred && typeof root.pumpEnvelopeJobs === "function") root.pumpEnvelopeJobs()
   }
 
   // Whether the list read that just ended started before a save or delete
@@ -11285,6 +11323,7 @@ Item {
         root.statusRefreshAfterItems = false
         root.runStatusCheck(false)
       }
+      root.pumpEnvelopeJobs()
     }
   }
 
