@@ -174,10 +174,12 @@
 
 - **The keyring repair keeps a write it did not see.** gnome-keyring takes no
   lock, so a secret it stored while `repair-keyring.sh` ran was overwritten
-  by the repaired copy. The repair now checks the file again just before it
-  renames the copy over it, and stops, changing nothing, if the file is no
-  longer what it scanned. Without a lock it cannot be atomic: a write in the
-  moment between that check and the rename is still lost. The pinentry's test prompt also needs an
+  by the repaired copy. The repair now works from one snapshot of the file
+  and replaces it only if it still holds those bytes; where `mv` can swap two
+  files atomically (coreutils 9.5 or later), a write that lands after that
+  check is found in the swapped-out file and put back. With an older `mv`, a
+  write in the moment between the check and the rename is still lost. A
+  repair that stops leaves no copy of the keyring behind. The pinentry's test prompt also needs an
   explicit `QSBW_PINENTRY_ALLOW_TEST_HOOKS=1`, so an inherited
   `QSBW_PINENTRY_TEST_UI` cannot replace the prompt. Reported by @Henriklmao
   in #185.
