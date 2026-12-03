@@ -2796,6 +2796,16 @@ Panel {
 
                 PanelSeparator { width: parent.width }
 
+                // The Quick Access key and launcher, at the end of General
+                // (QuickAccessKeybind.qml).
+                Loader {
+                  width: parent.width
+                  active: !isGroup && modelData.group === "general"
+                    && modelData.lastInGroup === true
+                  visible: active
+                  sourceComponent: QuickAccessKeybind { panel: root; vault: root.vault }
+                }
+
                 // The SSH agent's status and routing block, loaded at the end
                 // of its group so folding the section hides it. A Loader, since
                 // only one delegate wants it.
@@ -3544,8 +3554,9 @@ Panel {
 
             LineField {
               id: searchField
-              width: parent.width - (root.vault.searchQuery ? clearSearchBtn.width + Style.space(6) : 0)
-              placeholderText: "Search items, usernames, URLs, public keys, fingerprints..."
+              width: parent.width - quickAccessBtn.width - parent.spacing
+                - (root.vault.searchQuery ? clearSearchBtn.width + parent.spacing : 0)
+              placeholderText: "Search or filter  (type:login  has:totp  is:fav  folder:\u2026)"
               // Bound, never assigned here: an assignment breaks the binding,
               // and a later clear (panel closed, lock) leaves old text behind.
               text: root.vault.searchQuery
@@ -3590,6 +3601,7 @@ Panel {
                 keyCatcher.forceActiveFocus()
                 root.vault.moveCursor(1)
               }
+              tabHandler: function() { return searchSuggestionBar.complete() }
               Keys.onReturnPressed: function(event) {
                 if (event.modifiers & Qt.ShiftModifier) root.openAndArmOrEnter(root.vault.getSelectedItem())
                 else root.smartEnter(root.vault.getSelectedItem())
@@ -3618,6 +3630,23 @@ Panel {
               fontFamily: root.fontFamily
               onClicked: root.vault.clearSearch()
             }
+
+            PanelActionButton {
+              id: quickAccessBtn
+              anchors.verticalCenter: parent.verticalCenter
+              iconText: "\u{F140B}"
+              tooltipText: "Open Quick Access spotlight"
+              fontFamily: root.fontFamily
+              onClicked: root.vault.toggleQuickAccess()
+            }
+          }
+
+          SearchSuggestionBar {
+            id: searchSuggestionBar
+            width: parent.width
+            panel: root
+            vault: root.vault
+            field: searchField
           }
 
           // The search's filter tokens (type:, folder:, org:, has:, is:fav),
@@ -3744,9 +3773,10 @@ Panel {
             // Item List View (Fast Virtualized ListView with Delegate Recycling)
             Item {
               width: parent.width
-              // Both leave the footer its room: at 380 and 320, banners and the
-              // suggestion row passed the panel's cap.
-              height: root.splitView ? Style.space(342) : Style.space(286)
+              // Both leave the footer and suggestion pills their room, so the
+              // panel stays inside its height.
+              height: (root.splitView ? Style.space(342) : Style.space(286))
+                - (searchSuggestionBar.visible ? searchSuggestionBar.height + vaultSearchBar.spacing : 0)
 
               ListView {
                 id: itemsListView

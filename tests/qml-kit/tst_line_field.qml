@@ -66,6 +66,18 @@ TestCase {
     }
   }
 
+  // Both ways: a handler that takes Tab keeps focus, else it moves one field.
+  function test_a_tab_handler_can_keep_focus() {
+    plain.forceActiveFocus()
+    plain.tabHandler = function() { return true }
+    keyClick(Qt.Key_Tab)
+    verify(plain.activeFocus, "a handled Tab moved focus")
+    plain.tabHandler = function() { return false }
+    keyClick(Qt.Key_Tab)
+    plain.tabHandler = null
+    verify(next.activeFocus, "an unhandled Tab did not move to the next field")
+  }
+
   function init() {
     store.value = ""
     plain.text = ""

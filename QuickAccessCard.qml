@@ -216,7 +216,7 @@ BorderSurface {
           id: searchBox
           width: parent.width - searchGlyph.width - parent.spacing
           fontFamily: qa.fontFamily
-          placeholderText: "Search the vault  (type:login  folder:Work  has:totp  is:fav)"
+          placeholderText: "Search or filter  (type:login  has:totp  is:fav  folder:\u2026)"
           submitsForm: false
           // Bound, never assigned here: the vault clears it.
           text: qa.vault.searchQuery
@@ -227,6 +227,7 @@ BorderSurface {
             qa.vault.scheduleFilterRebuild()
           }
           onAccepted: qa.vault.quickAccessEnter()
+          tabHandler: function() { return suggestionBar.complete() }
           Keys.onPressed: function(event) {
             var mods = event.modifiers & ~Qt.KeypadModifier
             // Ctrl+C arms auto-type for the selected login; a selection's
@@ -264,6 +265,14 @@ BorderSurface {
         }
       }
 
+      SearchSuggestionBar {
+        id: suggestionBar
+        width: parent.width
+        panel: qa
+        vault: qa.vault
+        field: searchBox
+      }
+
       // The query's filter tokens; a click takes one out.
       Flow {
         width: parent.width
@@ -284,6 +293,7 @@ BorderSurface {
 
             QaText {
               id: chipText
+              anchors.centerIn: parent
               text: modelData.label + "  ×"
               color: qa.accent
               font.pixelSize: Style.font.caption
