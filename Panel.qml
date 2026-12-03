@@ -298,6 +298,13 @@ Panel {
       case "largeCard": root.vault.openLargeType(item, "cardNumber", "Card number"); return
       case "largeTotp": root.vault.openLargeType(item, "totp", "Verification code"); return
     }
+    // A reference names a value without holding it: a plain copy, with no
+    // re-prompt and no timed clear.
+    if (String(action.id).indexOf("secretRef:") === 0) {
+      var uri = Model.secretReferenceUri(item, String(action.id).slice("secretRef:".length), root.vault.items)
+      if (uri) root.vault.copySetupSnippet(uri, "bw:// reference")
+      return
+    }
     if (screen !== "detail") {
       // The list's letters (p u m w e), on this item rather than the cursor's.
       switch (action.id) {
@@ -5973,6 +5980,9 @@ Panel {
             autoType: v.autoTypeEnabled,
             revealed: v.primaryRevealKey !== "" && v.isFieldRevealed(v.primaryRevealKey)
           })
+          if (v.secretInjectionEnabled) {
+            actionPalette.all = actionPalette.all.concat(Model.secretReferenceActions(item, v.items))
+          }
           actionPalette.query = ""
           actionPalette.cursor = 0
           actionPalette.shown = true

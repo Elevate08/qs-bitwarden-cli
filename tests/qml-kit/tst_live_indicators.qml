@@ -35,6 +35,7 @@ TestCase {
     property int sensitiveClipboardRemainingSec: 0
     property bool liveGrantsActive: false
     property var sshGrants: []
+    property var secretGrants: []
     property bool sshAgentEnabled: true
     property string sshExportError: ""
     property var sshProjectedKeys: ({})
@@ -46,6 +47,7 @@ TestCase {
     function clearSensitiveClipboardNow() {}
     function revokeAllSshGrants() {}
     function revokeSshGrant(id) {}
+    function revokeSecretGrants() {}
     function copySetupSnippet(text, label) {}
   }
 

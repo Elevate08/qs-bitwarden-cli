@@ -1869,7 +1869,58 @@ Item {
   // made on the one before answers no more (vault/src/secret_socket.rs): it
   // goes from the settings screen too.
   onItemsLoadedAtChanged: if (secretGrantsAnnounced.length > 0) revokeSecretGrants()
-  onSecretInjectionEnabledChanged: if (secretInjectionEnabled) inspectSecretRun()
+  // Turning it off removes our PATH link (never a user's), and turning it on
+  // again restores only what that removed. As with the SSH agent's routing
+  // file, only on a transition after startup.
+  onSecretInjectionEnabledChanged: {
+    if (secretInjectionEnabled) inspectSecretRun()
+    else if (sshAgentSettingsReady) removeSecretRunLink()
+  }
+
+  // The ~/.local/bin link to the command (Model.secretRunLink*).
+  property var secretRunLink: Model.uninspectedSecretRunLink()
+  property bool secretLinkBusy: false
+  property string secretLinkFlash: ""
+  property bool secretLinkRestorePending: false
+
+  function inspectSecretRunLink() {
+    if (secretLinkInspectProc.running || secretRunPath === "") return
+    secretLinkInspectProc.command = Model.secretRunLinkInspectCommand(sshAgentPluginDir, secretRunPath)
+    secretLinkInspectProc.running = true
+  }
+
+  function onSecretRunLinkInspected(raw) {
+    secretRunLink = Model.parseSecretRunLinkInspection(raw)
+    if (!secretLinkRestorePending || !secretInjectionEnabled) return
+    secretLinkRestorePending = false
+    if (secretRunLink.state === "missing") installSecretRunLink()
+  }
+
+  function runSecretLinkAction(command) {
+    secretLinkBusy = true
+    secretLinkFlash = ""
+    secretLinkActionProc.command = command
+    secretLinkActionProc.running = true
+  }
+
+  function installSecretRunLink() {
+    if (secretLinkBusy || !secretInjectionEnabled || secretRunPath === "") return
+    runSecretLinkAction(Model.secretRunLinkInstallCommand(sshAgentPluginDir, secretRunPath))
+  }
+
+  function removeSecretRunLink() {
+    if (secretLinkBusy || sshAgentPluginDir === "") return
+    runSecretLinkAction(Model.secretRunLinkRemoveCommand(sshAgentPluginDir))
+  }
+
+  function onSecretLinkActionFinished(exitCode, stdout) {
+    var result = Model.parseSecretRunLinkResult(exitCode, stdout)
+    secretLinkBusy = false
+    // Nothing to say when turning it off found no link.
+    secretLinkFlash = !secretInjectionEnabled && result.code === "ABSENT" ? "" : result.message
+    if (!secretInjectionEnabled && result.code === "REMOVED") secretLinkRestorePending = true
+    inspectSecretRunLink()
+  }
 
   function inspectSecretRun() {
     if (secretRunProc.running || sshAgentPluginDir === "") return
@@ -1879,6 +1930,7 @@ Item {
 
   function onSecretRunInspected(raw) {
     root.secretRunHelper = Model.parseSecretRunInspection(raw)
+    root.inspectSecretRunLink()
   }
 
   // Tells the helper what the panel wants, once per change.
@@ -7288,6 +7340,8 @@ Item {
     settingsIndex = firstSettingIndex()
     uwsmFlash = ""
     uwsmConfirmPending = false
+    secretLinkFlash = ""
+    if (secretInjectionEnabled) inspectSecretRunLink()
     checkDependencies()
     inspectUwsmFragment()
     autoTypeKeybindResult = null
@@ -10679,7 +10733,7 @@ Item {
   // -------------------------------------------------------------------------
   //
   // What is still running unseen: an armed auto-type, a secret waiting for its
-  // timed clear, SSH approvals. The clipboard clear itself is wl-copy's own
+  // timed clear, SSH and secret approvals. The clipboard clear itself is wl-copy's own
   // `timeout`; only what it was and when it ends are held here, never the
   // value. One 1 s ticker, while the panel is open and something is live.
   // With it shut, liveExpiryTimer wakes once per lapse, so the bar tooltip
@@ -10695,9 +10749,9 @@ Item {
   readonly property int sensitiveClipboardRemainingSec: Model.secondsUntil(sensitiveClipboardDeadlineMs, liveNowMs)
   readonly property bool liveGrantsActive: sshAgentEnabled && sshGrants.length > 0
   readonly property bool liveIndicatorsActive: autoTypeItemId !== "" || sensitiveClipboardDeadlineMs > 0
-    || liveGrantsActive
+    || liveGrantsActive || secretGrants.length > 0
   readonly property string liveStatusSummary: Model.liveStatusSummary(autoTypeItemId !== "",
-    sensitiveClipboardDeadlineMs > 0, liveGrantsActive ? sshGrants.length : 0)
+    sensitiveClipboardDeadlineMs > 0, liveGrantsActive ? sshGrants.length : 0, secretGrants.length)
 
   // A secret copy just made. With no timed clear there is nothing to count.
   function noteSensitiveCopy(label) {
@@ -11491,6 +11545,17 @@ Item {
   TextProcess {
     id: secretRunProc
     onCollected: function(text) { root.onSecretRunInspected(text) }
+  }
+
+  TextProcess {
+    id: secretLinkInspectProc
+    onCollected: function(text) { root.onSecretRunLinkInspected(text) }
+  }
+
+  Process {
+    id: secretLinkActionProc
+    stdout: StdioCollector { id: secretLinkActionStdout; waitForEnd: true }
+    onExited: function(exitCode) { root.onSecretLinkActionFinished(exitCode, secretLinkActionStdout.text) }
   }
 
   TextProcess {
