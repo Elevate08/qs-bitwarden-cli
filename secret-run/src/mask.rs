@@ -5,6 +5,12 @@
 //! prompt with no newline reaches the terminal at once unless it ends the
 //! way a value begins; `idle_flush` covers that case.
 //!
+//! Held bytes released by a pause or by the end of the stream are still
+//! searched for whole values. A value written in pieces with a pause between
+//! is not recognised: the pieces pass through, so all of it can show, except
+//! for any other value found whole within one side of the pause. Of two values
+//! that overlap, only the first is masked and the rest of the second shows.
+//!
 //! Values shorter than `MIN_MASKED` bytes are not masked: masking every `1`
 //! or `yes` in the output would make it unreadable and hide nothing.
 
@@ -47,6 +53,13 @@ impl Masker {
     /// Masks `chunk` into `out`, holding back what could be a value's start.
     pub fn push(&mut self, chunk: &[u8], out: &mut Vec<u8>) {
         grow(&mut self.held, chunk);
+        self.scan(true, out);
+    }
+
+    /// Masks what is held into `out`. With `wait_for_longer`, stops where the
+    /// end of the buffer cuts off a value and keeps the rest held; without,
+    /// goes through to the end and leaves nothing held.
+    fn scan(&mut self, wait_for_longer: bool, out: &mut Vec<u8>) {
         let buffer = std::mem::replace(&mut self.held, Zeroizing::new(Vec::new()));
         let mut emitted = 0;
         let mut at = 0;
@@ -54,10 +67,11 @@ impl Masker {
             let rest = &buffer[at..];
             // A longer value that the end of this read cuts off: wait for
             // more before deciding anything here.
-            if self
-                .values
-                .iter()
-                .any(|value| value.len() > rest.len() && value.starts_with(rest))
+            if wait_for_longer
+                && self
+                    .values
+                    .iter()
+                    .any(|value| value.len() > rest.len() && value.starts_with(rest))
             {
                 break;
             }
@@ -74,17 +88,21 @@ impl Masker {
         grow(&mut self.held, &buffer[at..]);
     }
 
-    /// The output went quiet with bytes held back: they are let through as
-    /// they are, rather than leaving a prompt unseen. Only a value written
-    /// in two pieces with a pause between could show its start this way.
+    /// The output went quiet with bytes held back: they are let through,
+    /// rather than leaving a prompt unseen. Whole values among them are
+    /// masked (leftmost first, the longest at a position); the rest passes as
+    /// it is, including the start of a value the command has not finished
+    /// writing. What it writes next is not joined to that start, so a value
+    /// written in two pieces with a pause between can show in both.
     pub fn idle_flush(&mut self, out: &mut Vec<u8>) {
-        out.extend_from_slice(&self.held);
-        self.held = Zeroizing::new(Vec::new());
+        self.scan(false, out);
     }
 
-    /// The stream ended: what is held cannot become a whole value.
+    /// The stream ended: no longer value can follow, so what is held is
+    /// masked the same way. Only bytes that are no part of a match show,
+    /// which may include a value cut off by the end.
     pub fn finish(&mut self, out: &mut Vec<u8>) {
-        self.idle_flush(out);
+        self.scan(false, out);
     }
 }
 
@@ -121,6 +139,24 @@ mod tests {
         );
         // Too short to mask.
         assert_eq!(masked(&[b"yes"], &[b"yes yes"]), b"yes yes");
+    }
+
+    #[test]
+    fn a_whole_value_in_the_held_bytes_is_masked_when_released() {
+        let tail = [b"x".as_slice(), MASK].concat();
+        assert_eq!(masked(&[b"abcd", b"abcdefgh"], &[b"xabcd"]), tail);
+        assert_eq!(
+            masked(&[b"cdef", b"abcdefgh"], &[b"abcdef"]),
+            [b"ab".as_slice(), MASK].concat()
+        );
+
+        let mut masker = Masker::new([b"abcd".as_slice(), b"abcdefgh"]);
+        let mut out = Vec::new();
+        masker.push(b"xabcd", &mut out);
+        assert!(masker.holding());
+        masker.idle_flush(&mut out);
+        assert_eq!(out, tail);
+        assert!(!masker.holding());
     }
 
     #[test]
