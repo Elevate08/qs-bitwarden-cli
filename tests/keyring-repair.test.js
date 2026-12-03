@@ -132,16 +132,26 @@ printf 'opened'`, { mode: 0o755 })
     r = auto()
     check(tag + "--auto on a clean file says clean, and nothing else on stdout",
       r.code === 0 && r.last === "file=clean" && !/repair-keyring:/.test(r.all), r.all)
-    // A keyring write during the repair (here, as the backup is named) is kept.
+    // A keyring write during the repair is kept, and an aborted repair leaves
+    // no copy behind. Where mv can swap atomically the write lands after the
+    // last check, as gnome-keyring writes (a file renamed into place); else
+    // it lands before it.
     fs.writeFileSync(file, broken, { mode: 0o600 })
-    fs.writeFileSync(path.join(bin, "date"),
-      `#!/bin/bash\nprintf 'written meanwhile\\n' >> ${JSON.stringify(file)}\nexec /usr/bin/date "$@"\n`, { mode: 0o755 })
-    r = run(file)
-    fs.rmSync(path.join(bin, "date"))
-    check(tag + "a write during the repair is not overwritten",
-      r.code !== 0 && fs.readFileSync(file, "utf8") === broken + "written meanwhile\n", r.out)
-    fs.writeFileSync(file, fixed, { mode: 0o600 })
     for (const f of backups().slice(1)) fs.rmSync(path.join(dir, f))
+    const exchange = spawnSync("mv", ["--exchange", "--help"]).status === 0
+    const written = path.join(dir, "written")
+    fs.writeFileSync(written, broken + "written meanwhile\n", { mode: 0o600 })
+    const hook = exchange ? "mv" : "chmod"
+    fs.writeFileSync(path.join(bin, hook), `#!/bin/bash
+[ ! -e ${JSON.stringify(written)} ] || /usr/bin/mv -f ${JSON.stringify(written)} ${JSON.stringify(file)}
+exec /usr/bin/${hook} "$@"
+`, { mode: 0o755 })
+    r = run(file)
+    fs.rmSync(path.join(bin, hook))
+    check(tag + "a write during the repair is not overwritten, and no copy is left",
+      r.code !== 0 && fs.readFileSync(file, "utf8") === broken + "written meanwhile\n" && backups().length === 1
+        && !fs.readdirSync(dir).some(f => f.startsWith(".repair-keyring")), r.out)
+    fs.writeFileSync(file, fixed, { mode: 0o600 })
 
     r = run(file)
     eq(tag + "a second run has nothing to do", r.code, 0)
