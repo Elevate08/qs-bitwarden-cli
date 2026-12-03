@@ -1219,6 +1219,7 @@ Panel {
               visible: root.vault.status === "unlocked"
               iconText: "󰑐"
               tooltipText: root.userSyncing ? "Syncing..." : "Sync vault (r)"
+                + (root.vault.lastSyncLabel !== "" ? " · Last synced " + root.vault.lastSyncLabel : "")
               fontFamily: root.fontFamily
               enabled: !root.userSyncing
               onClicked: root.vault.syncVault()

@@ -25,6 +25,8 @@ function fixture() {
     autoSyncError: "Automatic sync failed. The local vault may be out of date.",
     errorMessage: "", listReadError: "", watchtowerReport: null, itemChangeError: "", vaultEpoch: 1, readEpochs: {}, queuedReads: {}, vaultChanges: 0, listReadChanges: 0, itemsLoadedAt: 100,
    
+    quickAccessOpen: false, secretPendingCount: 0, watchtowerBusy: false, breachBusy: false,
+    rotationSaving: false, lastSyncAt: 0,
     statusRefreshAfterItems: false, loadCalls: [], flashes: [], closedFilters: 0,
     dependencies: deps, listReadEarly: false, listReadMode: "", listReads: 0,
     Model, authAttemptInFlight: () => false,
@@ -64,7 +66,8 @@ for (const [key, value] of [["live", false], ["session", ""], ["status", "locked
   ["currentScreen", "edit"], ["currentScreen", "detail"], ["currentScreen", "settings"],
   ["isLoading", true], ["isUnlocking", true], ["logoutPending", true],
   ["metadataLoadPending", true], ["creatingFolder", true], ["repromptBusy", true],
-  ["sendBusy", true], ["isSyncing", true]]) {
+  ["sendBusy", true], ["isSyncing", true], ["quickAccessOpen", true], ["secretPendingCount", 1],
+  ["watchtowerBusy", true], ["breachBusy", true], ["rotationSaving", true]]) {
   const c = fixture(); c[key] = value; c.maybeAutoSync()
   eq(`defer while ${key}=${value}`, c.syncProc.running, false)
 }
@@ -119,6 +122,79 @@ for (const proc of ["listProc", "listOrgsProc", "listFoldersProc", "createItemPr
   c.sshTotalPendingCount = 0; c.maybeAutoSync()
   eq("the reload runs once the request is answered", c.loadCalls.length, 1)
 }
+{
+  // The reload of an automatic sync, with a secret request arriving while
+  // the list is read: the helper would refuse its approval after a commit.
+  const make = () => {
+    const c = fixture(), seen = { committed: 0, discarded: 0, reread: 0 }
+    vm.runInContext(functionBody(source, "onListProcessExited"), c)
+    Object.assign(c, { listAgentBranchActive: false, listRetriedWithoutAgent: false, finishScrubRun: () => false, endSshAgentLoad() {}, listSnapshotOutdated: () => false,
+      commitStagedList: () => seen.committed++, discardStagedList: () => seen.discarded++ })
+    c.maybeAutoSync(); c.finish(0); c.maybeAutoSync()
+    // What maybeAutoSync()'s reload asks of the (stubbed) loader.
+    c.beginVaultRead("items"); c.listProc.staged = 7
+    return { c, seen }
+  }
+  const { c, seen } = make()
+  c.secretPendingCount = 1
+  c.onListProcessExited(0, "[]", "")
+  check("a pending secret request holds the automatic reload's commit",
+    seen.committed === 0 && seen.discarded === 1 && c.autoSyncReloadPending && !c.isSyncing && !c.syncReloadPending,
+    JSON.stringify(seen))
+  const calls = c.loadCalls.length; c.maybeAutoSync()
+  eq("which stays held while it waits", c.loadCalls.length, calls)
+  c.secretPendingCount = 0; c.maybeAutoSync()
+  eq("and runs once it is answered", c.loadCalls.length, calls + 1)
+  const user = make()
+  user.c.syncVault(); user.c.secretPendingCount = 1; user.c.onListProcessExited(0, "[]", "")
+  eq("a sync the user took over is shown", user.seen.committed, 1)
+  // An outdated snapshot with a reload already owed is not read again under a request.
+  const old = make()
+  old.c.autoSyncReloadPending = true; old.c.secretPendingCount = 1
+  old.c.listSnapshotOutdated = () => true; old.c.itemChangeRunning = () => false
+  old.c.startVaultRead = () => old.seen.reread++
+  old.c.onListProcessExited(0, "[]", "")
+  eq("nor is an outdated snapshot read again under one", old.seen.reread, 0)
+}
+{
+  // A manual sync that fails must not lose the reload an earlier one owes.
+  const c = fixture(); c.maybeAutoSync(); c.currentScreen = "edit"; c.finish(0)
+  c.syncVault(); c.finish(1)
+  eq("a failed manual sync keeps the owed reload", c.autoSyncReloadPending, true)
+  c.syncVault(); c.finish(0)
+  eq("a successful manual sync's reload covers it", c.autoSyncReloadPending, false)
+}
+{
+  const c = fixture(); c.maybeAutoSync(); c.finish(1)
+  eq("a failed sync records no last-sync time", c.lastSyncAt, 0)
+  c.syncVault(); c.finish(0)
+  eq("a successful sync records its time", c.lastSyncAt, c.now)
+  c.dropVaultState()
+  eq("dropping the vault forgets it", c.lastSyncAt, 0)
+
+  const s = fixture()
+  for (const name of ["restartStaleStatusProbe", "cancelAuthPrewarm", "cancelFingerprintUnlock", "cancelFidoUnlock",
+    "abandonAuthSecrets", "ensureItemsFresh", "loadPendingMetadata", "resetAutoLockTimer", "focusAppropriateField",
+    "noteActiveAccount", "maybeMigrateLegacyFingerprint"]) s[name] = () => {}
+  vm.runInContext(functionBody(source, "onStatusFinished"), s)
+  Object.assign(s, { statusCheckAuthoritative: true, accountId: "", userEmail: "", loginEmail: "",
+    initialSyncAttempted: true, Qt: { callLater() {} } })
+  const report = lastSync => {
+    s.beginEpochOperation("status")
+    s.onStatusFinished(JSON.stringify({ status: "unlocked", userEmail: "a@x", userId: "id-a", lastSync }))
+  }
+  const at = "2026-01-02T03:04:05.000Z"
+  report(at)
+  eq("bw status seeds the last-sync time", s.lastSyncAt, Date.parse(at))
+  report("2025-01-01T00:00:00.000Z"); report("nonsense")
+  eq("an older or unreadable one does not replace it", s.lastSyncAt, Date.parse(at))
+}
+for (const [age, text] of [[-5000, "just now"], [59999, "just now"], [60000, "1m ago"], [3599999, "59m ago"],
+  [3600000, "1h ago"], [86399999, "23h ago"], [86400000, "1d ago"]])
+  eq(`last sync ${age}ms old`, Model.formatLastSync(1e12, 1e12 + age), text)
+eq("an unknown last sync has no label", Model.formatLastSync(0, 1e12), "")
+check("the label ticks only with the panel open",
+  /id: lastSyncLabelTimer[\s\S]{0,120}running: root\.opened && root\.status === "unlocked"/.test(source), "timer guard")
 {
   const c = fixture(); c.maybeAutoSync()
   eq("first unlocked idle tick starts sync", c.syncProc.running, true)

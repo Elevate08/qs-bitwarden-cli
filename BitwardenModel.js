@@ -2317,6 +2317,24 @@ function syncCommand() {
   return buildCappedCommand(["sync"], MAX_MISC_BYTES)
 }
 
+// `bw status`'s lastSync (an ISO date) as ms epoch, 0 if there is none.
+function lastSyncMs(value) {
+  var at = Date.parse(String(value || ""))
+  return isNaN(at) || at < 0 ? 0 : at
+}
+
+// How long ago the vault last synced, "" if not known. A time ahead of
+// `nowMs` (a server's clock, a tick from before the sync) is "just now".
+function formatLastSync(lastSyncAt, nowMs) {
+  var at = Number(lastSyncAt)
+  if (!(at > 0)) return ""
+  var minutes = Math.floor((Number(nowMs) - at) / 60000)
+  if (!(minutes >= 1)) return "just now"
+  if (minutes < 60) return minutes + "m ago"
+  if (minutes < 1440) return Math.floor(minutes / 60) + "h ago"
+  return Math.floor(minutes / 1440) + "d ago"
+}
+
 function lockCommand() {
   return buildCappedCommand(["lock"], MAX_MISC_BYTES)
 }

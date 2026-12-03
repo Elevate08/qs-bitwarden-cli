@@ -628,9 +628,13 @@ A failed sync keeps the vault you already have and shows "Automatic sync
 failed" in the panel, with no desktop notification; the next sync that
 succeeds clears that notice and no other. One that succeeds says nothing.
 
-It waits while you edit an item, while another vault operation runs, while an
-SSH request is waiting for your approval (loading the keys again would refuse
-it), and when the vault has reached its auto-lock deadline. A sync that lands
+The Sync button's tooltip, and the setting's row, say how long ago the vault
+last synced.
+
+It waits while you edit an item, while Quick Access is open, while another
+vault operation, a health or breach check or a rotation save runs, while an
+SSH or `qs-bitwarden-run` request is waiting for your approval (loading the
+list again would refuse it), and when the vault has reached its auto-lock deadline. A sync that lands
 while you are editing reloads the list once you are back on it or the panel
 is closed. It never unlocks the vault and never moves the auto-lock deadline,
 and locking, logging out or switching accounts drops anything still pending.

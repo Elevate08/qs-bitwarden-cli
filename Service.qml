@@ -1082,6 +1082,11 @@ Item {
   property double lastSyncAttemptAt: 0
   property bool backgroundSync: false
   property bool autoSyncReloadPending: false
+  // When the open vault last synced with the server (ms epoch), 0 if not
+  // known. The label ticks only while the panel is there to show it.
+  property double lastSyncAt: 0
+  property double lastSyncNow: 0
+  readonly property string lastSyncLabel: Model.formatLastSync(lastSyncAt, lastSyncNow)
   readonly property string autoSyncError: "Automatic sync failed. The local vault may be out of date."
   property string errorMessage: ""
   // The message a failed or blocked list read put in errorMessage, so the
@@ -4886,6 +4891,8 @@ Item {
       abandonAuthSecrets()
       status = "unlocked"
       currentScreen = "main"
+      var syncedAt = Model.lastSyncMs(st.lastSync)
+      if (syncedAt > lastSyncAt) lastSyncAt = syncedAt
       ensureItemsFresh()
       // Held back while an early list read ran on an unconfirmed session.
       loadPendingMetadata()
@@ -7185,6 +7192,9 @@ Item {
   // rows say so.
   function settingNote(entry) {
     if (entry && entry.confirm && settingConfirmKey === entry.key) return entry.confirm
+    if (entry && entry.key === "autoSyncMinutes") {
+      return lastSyncLabel !== "" ? "Last synced " + lastSyncLabel : ""
+    }
     if (entry && entry.key === "bwCompileCache") {
       return Model.bwCompileCacheNote(bwCompileCache, bwCompileCacheHome, bwCompileCacheState)
     }
@@ -8301,6 +8311,7 @@ Item {
     // So can a notice (a link being opened, a file saved).
     flashMessage = ""
     lastSyncAttemptAt = 0
+    lastSyncAt = 0
     backgroundSync = false
     autoSyncReloadPending = false
     initialSyncAttempted = false
@@ -8757,8 +8768,21 @@ Item {
         // While an SSH approval waits, a key load would fail it. An
         // automatic sync's reload is already owed and holds off for that
         // (maybeAutoSync(), on its timer): this read is left to it.
-        else if (autoSyncReloadPending && !isLoading && sshTotalPendingCount > 0) return
+        else if (autoSyncReloadPending && !isLoading
+            && (sshTotalPendingCount > 0 || secretPendingCount > 0)) return
         else startVaultRead("items", listProc, function() { root.startVaultListRead(false) })
+        return
+      }
+      // A secret request arrived while an automatic sync's reload was being
+      // read: taking the list now would get its approval refused. The reload
+      // is owed again (maybeAutoSync()).
+      if (staged && backgroundSync && syncReloadPending && !isLoading && secretPendingCount > 0
+          && !vaultReadIsStale("items")) {
+        discardStagedList(staged)
+        isSyncing = false
+        syncReloadPending = false
+        backgroundSync = false
+        autoSyncReloadPending = true
         return
       }
       // What the helper set aside of this read becomes its items first, and
@@ -9201,6 +9225,14 @@ Item {
       && !listProc.running && !listOrgsProc.running && !listFoldersProc.running
       && !createItemProc.running && !editItemProc.running && !deleteItemProc.running
       && !createFolderProc.running
+      // Quick Access is in use over a closed panel: a reload would move its
+      // rows under the user.
+      && !quickAccessOpen
+      // A health check, breach check or rotation save is working from the
+      // list as it is.
+      && !watchtowerBusy && !breachBusy && !rotationSaving
+      // The helper refuses a secret request approved after it took a new list.
+      && secretPendingCount === 0
       // The reload a sync ends with needs a list read that can run.
       && Model.vaultListMode(dependencies) !== "blocked"
       // A list read hands the SSH agent its keys again, and the agent fails
@@ -9243,7 +9275,6 @@ Item {
     }
     if (isSyncing || syncProc.running) return
     backgroundSync = background === true
-    autoSyncReloadPending = false
     lastSyncAttemptAt = Date.now()
     if (!backgroundSync) closeFilterGroup()
     isSyncing = true
@@ -9256,6 +9287,7 @@ Item {
     if (vaultReadIsStale("sync")) return
     if (exitCode === 0) {
       if (errorMessage === autoSyncError) errorMessage = ""
+      lastSyncAt = Date.now()
       itemsLoadedAt = 0
       // A list read still going started before this sync finished.
       vaultChanges += 1
@@ -9264,6 +9296,9 @@ Item {
         autoSyncReloadPending = true
         maybeAutoSync()
       } else {
+        // This reload covers one an earlier sync still owed; a sync that
+        // fails leaves that one owed.
+        autoSyncReloadPending = false
         syncReloadPending = true
         beginInitialVaultLoad(true, true)
       }
@@ -11266,6 +11301,15 @@ Item {
   }
 
   Timer {
+    id: lastSyncLabelTimer
+    interval: 30000
+    repeat: true
+    triggeredOnStart: true
+    running: root.opened && root.status === "unlocked" && root.lastSyncAt > 0
+    onTriggered: root.lastSyncNow = Date.now()
+  }
+
+  Timer {
     id: searchDebounceTimer
     interval: 50
     repeat: false
@@ -12633,6 +12677,13 @@ Item {
         fidoReady: root.fidoReady,
         fingerprintScanning: root.fingerprintScanning,
         fidoScanning: root.fidoScanning,
+        // Automatic sync's health: times (ms epoch) and flags only.
+        autoSyncMinutes: root.autoSyncMinutes,
+        lastSyncAt: root.lastSyncAt,
+        lastSyncAttemptAt: root.lastSyncAttemptAt,
+        isSyncing: root.isSyncing,
+        autoSyncReloadPending: root.autoSyncReloadPending,
+        autoSyncIdle: root.autoSyncIdle(),
         views: views
       })
     }
