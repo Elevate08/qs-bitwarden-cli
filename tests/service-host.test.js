@@ -256,7 +256,7 @@ for (const file of ["AutoTypeKeybind.qml", "CustomFieldsEditor.qml", "SshAgentSe
                     "SshApprovalScreen.qml", "SshUnlockScreen.qml", "UnlockForm.qml", "RepromptConfirm.qml",
                     "LiveStatusStrip.qml", "SshConfigSnippets.qml", "LargeTypeOverlay.qml",
                     "QuickAccessOverlay.qml", "QuickAccessCard.qml", "WatchtowerScreen.qml",
-                    "SecretApprovalPopup.qml", "SecretInjectionSettings.qml"]) {
+                    "SecretApprovalPopup.qml", "SecretInjectionSettings.qml", "SecretInjectionSnippets.qml"]) {
   const src = code(read(file))
   const viaPanel = [...src.matchAll(/\bpanel\.([A-Za-z_]\w*)/g)].map(m => m[1])
     .filter(n => vaultMembers.has(n) && !shared.has(n))
@@ -278,7 +278,8 @@ for (const [file, src, vaultRef] of [["Panel.qml", panel, "root.vault"], ["AutoT
     ["QuickAccessCard.qml", read("QuickAccessCard.qml"), null],
     ["WatchtowerScreen.qml", read("WatchtowerScreen.qml"), null],
     ["SecretApprovalPopup.qml", read("SecretApprovalPopup.qml"), null],
-    ["SecretInjectionSettings.qml", read("SecretInjectionSettings.qml"), null]]) {
+    ["SecretInjectionSettings.qml", read("SecretInjectionSettings.qml"), null],
+    ["SecretInjectionSnippets.qml", read("SecretInjectionSnippets.qml"), null]]) {
   for (const m of code(src).matchAll(/Connections \{\s*target: ([\w.]+)([\s\S]*?)\n\s*\}/g)) {
     const listened = [...m[2].matchAll(/function on([A-Z]\w*)Changed\(/g)]
       .map(h => h[1][0].toLowerCase() + h[1].slice(1)).filter(n => vaultMembers.has(n))
@@ -323,7 +324,8 @@ for (const [file, src] of [["Panel.qml", panel], ["AutoTypeKeybind.qml", read("A
     ["QuickAccessOverlay.qml", read("QuickAccessOverlay.qml")], ["QuickAccessCard.qml", read("QuickAccessCard.qml")],
     ["WatchtowerScreen.qml", read("WatchtowerScreen.qml")],
     ["SecretApprovalPopup.qml", read("SecretApprovalPopup.qml")],
-    ["SecretInjectionSettings.qml", read("SecretInjectionSettings.qml")]]) {
+    ["SecretInjectionSettings.qml", read("SecretInjectionSettings.qml")],
+    ["SecretInjectionSnippets.qml", read("SecretInjectionSnippets.qml")]]) {
   for (const m of code(src).matchAll(/\bvault\.([A-Za-z_]\w*)/g)) {
     if (!vaultApi.has(m[1])) unreachable.push(`${file}: vault.${m[1]}`)
   }

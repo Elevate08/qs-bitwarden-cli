@@ -1,10 +1,12 @@
 # Uninstall
 
 **Turn the SSH agent and secret injection off first, if you had them on**, and press **Remove Plugin
-Data** on the settings screen. Between them those clear everything this plugin
-put outside its own folder: the helper stops cleanly and takes its socket,
+Data** on the settings screen. Between them those clear what this plugin
+put outside its own folder, except the CLI tool bindings and any rc file line
+(see the manual commands below): the helper stops cleanly and takes its socket,
 FIFO and routing file with it, turning secret injection off removes its
-`~/.local/bin/qs-bitwarden-run` link, and the button clears the keyring entries, the
+`~/.local/bin/qs-bitwarden-run` link and its shell wrapper files (disconnect
+bash or zsh there first, if you connected them), and the button clears the keyring entries, the
 learned suggestions, the exported public keys and the sign-ins of any accounts
 added beside the first. (If you turned on **Start bw faster with Node's
 compile cache**, its directory of compiled code, which holds no account or
@@ -43,6 +45,14 @@ rm -f ~/.config/uwsm/env.d/50-qs-bitwarden-ssh-agent
 # Secret injection, if you installed the command on PATH: the link. Look first,
 # and remove it only if it points into this plugin's folder.
 ls -l ~/.local/bin/qs-bitwarden-run
+
+# CLI tool integrations: the bindings (names and references, no values), the
+# shell functions, bw-run, and fish's autoloaded copy. Also delete the
+# "# qs-bitwarden-cli shell plugins" line and the source line after it from
+# ~/.bashrc or ~/.zshrc.
+rm -f ~/.config/qs-bitwarden/shell-plugins.json ~/.config/qs-bitwarden/shell-plugins.sh
+rmdir ~/.config/qs-bitwarden 2>/dev/null
+rm -f ~/.config/fish/conf.d/qs-bitwarden-plugins.fish
 
 # Node's compiled-code cache for bw, if you had that setting on (no account
 # or vault data): the directory qs-bitwarden-cli in your cache home. The
