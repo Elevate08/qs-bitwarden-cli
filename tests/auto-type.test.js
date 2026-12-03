@@ -734,7 +734,8 @@ check("Enter in the search box acts on the same row",
 const row = view.slice(view.indexOf("id: actionButtonsRow"), view.indexOf("id: rowMouseArea"))
 const armButton = row.slice(row.indexOf("arm auto-type") - 300, row.indexOf("arm auto-type") + 200)
 check("the row's button is shown only with auto-type on, says what it does, and arms after any prompt",
-  /visible: root\.vault\.autoTypeEnabled && Model\.isLoginItem\(itemRow\.itemData\) && itemRow\.itemData\.hasPassword/.test(armButton)
+  /canArm: root\.vault\.autoTypeEnabled && Model\.isLoginItem\(itemData\) && itemData\.hasPassword/.test(view)
+    && /visible: itemRow\.canArm/.test(armButton)
     && /tooltipText: "Copy password and arm auto-type \(Ctrl\+C\)"/.test(armButton)
     && /onClicked: root\.vault\.copyPasswordAndArm\(itemRow\.itemData\)/.test(armButton), armButton)
 

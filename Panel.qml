@@ -3756,6 +3756,10 @@ Panel {
 
                 BitwardenWheelScroll { view: itemsListView }
 
+                // One quick-action button's width, for the rows that have
+                // not built theirs.
+                PanelActionButton { id: rowButtonProbe; visible: false }
+
                 delegate: BorderSurface {
                   id: itemRow
                   required property var modelData
@@ -3764,6 +3768,20 @@ Panel {
                   readonly property var itemData: modelData
                   readonly property bool isSelected: root.vault.cursorActive && root.vault.selectedIndex === index
                   readonly property bool isHovered: rowMouseArea.containsMouse
+
+                  // Which quick-action buttons the row has. Only the selected
+                  // or hovered row builds them, so the name is given the room
+                  // they take from this count and does not move when they
+                  // appear. View / Edit is on every row.
+                  readonly property bool canCopyPassword: itemData.typeCode !== 5 && itemData.hasPassword
+                  readonly property bool canArm: root.vault.autoTypeEnabled && Model.isLoginItem(itemData) && itemData.hasPassword
+                  readonly property bool canCopyUsername: itemData.typeCode !== 5 && itemData.username !== ""
+                  readonly property bool canCopyTotp: itemData.typeCode !== 5 && itemData.hasTotp
+                  readonly property bool canOpenUrl: itemData.typeCode !== 5 && Boolean(itemData.uris) && itemData.uris.length > 0
+                  readonly property int actionButtonCount: 1 + (canCopyPassword ? 1 : 0) + (canArm ? 1 : 0)
+                    + (canCopyUsername ? 1 : 0) + (canCopyTotp ? 1 : 0) + (canOpenUrl ? 1 : 0)
+                  readonly property real actionButtonsWidth: actionButtonCount * rowButtonProbe.implicitWidth
+                    + (actionButtonCount - 1) * Style.space(4)
 
                   width: ListView.view.width - root.scrollGutter
                   implicitHeight: Style.space(46)
@@ -3802,7 +3820,7 @@ Panel {
                       // Beside the detail the buttons are not drawn, so
                       // they take no room from the name.
                       width: parent.width - Style.space(20)
-                        - (root.splitView ? 0 : actionButtonsRow.implicitWidth) - Style.space(28)
+                        - (root.splitView ? 0 : itemRow.actionButtonsWidth) - Style.space(28)
                       spacing: Style.space(1)
 
                       Row {
@@ -3897,61 +3915,66 @@ Panel {
                       }
                     }
 
-                    // Quick Action Buttons
-                    Row {
+                    // Quick Action Buttons: built for the selected or hovered
+                    // row only. Hidden on every row they cost about 1 ms a row.
+                    Loader {
                       id: actionButtonsRow
                       anchors.verticalCenter: parent.verticalCenter
-                      spacing: Style.space(4)
                       // Not beside the detail: the pane is too narrow for
                       // them, and the detail has every copy button.
-                      visible: (isSelected || isHovered) && !root.splitView
+                      active: (isSelected || isHovered) && !root.splitView
+                      visible: active
 
-                      PanelActionButton {
-                        visible: itemData.typeCode !== 5 && itemData.hasPassword
-                        iconText: "󰌆"
-                        tooltipText: "Copy password (Enter / y)"
-                        fontFamily: root.fontFamily
-                        onClicked: root.smartEnter(itemData)
-                      }
+                      sourceComponent: Row {
+                        spacing: Style.space(4)
 
-                      // Re-prompt first, inside copyPasswordAndArm().
-                      PanelActionButton {
-                        visible: root.vault.autoTypeEnabled && Model.isLoginItem(itemRow.itemData) && itemRow.itemData.hasPassword
-                        iconText: ""
-                        tooltipText: "Copy password and arm auto-type (Ctrl+C)"
-                        fontFamily: root.fontFamily
-                        onClicked: root.vault.copyPasswordAndArm(itemRow.itemData)
-                      }
+                        PanelActionButton {
+                          visible: itemRow.canCopyPassword
+                          iconText: "󰌆"
+                          tooltipText: "Copy password (Enter / y)"
+                          fontFamily: root.fontFamily
+                          onClicked: root.smartEnter(itemData)
+                        }
 
-                      PanelActionButton {
-                        visible: itemData.typeCode !== 5 && itemData.username !== ""
-                        iconText: ""
-                        tooltipText: "Copy username (u)"
-                        fontFamily: root.fontFamily
-                        onClicked: root.vault.copyUsername(itemData)
-                      }
+                        // Re-prompt first, inside copyPasswordAndArm().
+                        PanelActionButton {
+                          visible: itemRow.canArm
+                          iconText: ""
+                          tooltipText: "Copy password and arm auto-type (Ctrl+C)"
+                          fontFamily: root.fontFamily
+                          onClicked: root.vault.copyPasswordAndArm(itemRow.itemData)
+                        }
 
-                      PanelActionButton {
-                        visible: itemData.typeCode !== 5 && itemData.hasTotp
-                        iconText: "󰥔"
-                        tooltipText: "Copy TOTP code (m)"
-                        fontFamily: root.fontFamily
-                        onClicked: root.protect(itemData, function() { root.vault.copyTotpCode(itemData) })
-                      }
+                        PanelActionButton {
+                          visible: itemRow.canCopyUsername
+                          iconText: ""
+                          tooltipText: "Copy username (u)"
+                          fontFamily: root.fontFamily
+                          onClicked: root.vault.copyUsername(itemData)
+                        }
 
-                      PanelActionButton {
-                        iconText: "󰏫"
-                        tooltipText: itemData.typeCode === 5 ? "View public key" : "View / Edit item (e)"
-                        fontFamily: root.fontFamily
-                        onClicked: root.vault.openDetail(itemData)
-                      }
+                        PanelActionButton {
+                          visible: itemRow.canCopyTotp
+                          iconText: "󰥔"
+                          tooltipText: "Copy TOTP code (m)"
+                          fontFamily: root.fontFamily
+                          onClicked: root.protect(itemData, function() { root.vault.copyTotpCode(itemData) })
+                        }
 
-                      PanelActionButton {
-                        visible: itemData.typeCode !== 5 && itemData.uris && itemData.uris.length > 0
-                        iconText: "󰖟"
-                        tooltipText: "Open URL (w)"
-                        fontFamily: root.fontFamily
-                        onClicked: root.vault.openUrl(itemData.uris[0])
+                        PanelActionButton {
+                          iconText: "󰏫"
+                          tooltipText: itemData.typeCode === 5 ? "View public key" : "View / Edit item (e)"
+                          fontFamily: root.fontFamily
+                          onClicked: root.vault.openDetail(itemData)
+                        }
+
+                        PanelActionButton {
+                          visible: itemRow.canOpenUrl
+                          iconText: "󰖟"
+                          tooltipText: "Open URL (w)"
+                          fontFamily: root.fontFamily
+                          onClicked: root.vault.openUrl(itemData.uris[0])
+                        }
                       }
                     }
                   }
@@ -3967,11 +3990,13 @@ Panel {
                       // click on a button is passed down (propagateComposedEvents)
                       // instead of opening the item. One in the gaps between
                       // them opens it, like the rest of the row.
-                      var at = rowMouseArea.mapToItem(actionButtonsRow, mouse.x, mouse.y)
-                      var hit = actionButtonsRow.childAt(at.x, at.y)
-                      if (hit && hit.visible) {
-                        mouse.accepted = false
-                        return
+                      if (actionButtonsRow.item) {
+                        var at = rowMouseArea.mapToItem(actionButtonsRow.item, mouse.x, mouse.y)
+                        var hit = actionButtonsRow.item.childAt(at.x, at.y)
+                        if (hit && hit.visible) {
+                          mouse.accepted = false
+                          return
+                        }
                       }
                       root.vault.cursorActive = true
                       root.vault.openFilterGroup = ""
