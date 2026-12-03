@@ -35,8 +35,11 @@ Item {
   property real decodeRatio: 0
   property bool ratioKnown: false
   readonly property real ratio: decodeRatio || Screen.devicePixelRatio || 1
-  // The image's size in the window's device pixels.
-  readonly property int pixelSize: Math.round(size * ratio)
+  // In the window's device pixels: the plate behind a website icon, its
+  // margin on each side, and the image inside it.
+  readonly property int platePx: Math.round(size * ratio)
+  readonly property int insetPx: Math.round(platePx * 0.12)
+  readonly property int pixelSize: platePx - 2 * insetPx
   // The decoded image's long side: the source's own where that is smaller than
   // asked for, as Qt only scales down on the default fill mode.
   readonly property int decodedPx: Math.max(favicon.implicitWidth, favicon.implicitHeight)
@@ -94,12 +97,26 @@ Item {
     }
   }
 
-  Image {
-    id: favicon
+  // Light behind every website icon, so a dark or transparent one shows on a
+  // dark panel: which of them need it cannot be told cheaply from here.
+  Rectangle {
+    id: plate
     // Whole logical pixels, which at 1.33 can still start part-way into a
-    // device pixel; see `smooth`.
+    // device pixel; see the image's `smooth`.
     x: Math.round((parent.width - width) / 2)
     y: Math.round((parent.height - height) / 2)
+    width: icon.platePx / icon.ratio
+    height: width
+    radius: Math.round(icon.platePx * 0.22) / icon.ratio
+    color: "#f2f2f2"
+    visible: icon.imageShown
+  }
+
+  Image {
+    id: favicon
+    // Centred on the plate in device pixels.
+    x: plate.x + Math.round((icon.platePx - width * icon.ratio) / 2) / icon.ratio
+    y: plate.y + Math.round((icon.platePx - height * icon.ratio) / 2) / icon.ratio
     // The box's long side, keeping the source's shape: a PreserveAspect fill
     // mode would have Qt enlarge a small source on load and hide its size.
     width: Math.round(icon.pixelSize * implicitWidth / Math.max(1, icon.decodedPx)) / icon.ratio

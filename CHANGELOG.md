@@ -384,6 +384,8 @@
   exact size of the pixels it covers on a scaled display, and the icons in
   the lists and item headings have grown. A site whose icon is too small to
   be sharp keeps the type glyph.
+- **Website icons sit on a light plate**, so a dark or see-through one can be
+  seen on a dark panel.
 - **Entries show sooner after an unlock.** The folder and organization lists
   are read once the items are on screen, no longer beside them. Every `bw`
   locks its `data.json` for each read of its state and waits 100 ms or more

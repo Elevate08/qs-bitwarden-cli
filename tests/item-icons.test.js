@@ -162,7 +162,7 @@ check("the glyph stays until the image has loaded",
     && /visible: !icon\.imageShown/.test(icon))
 check("icons are decoded at the window's device pixels, once its ratio is known",
   /Window\.window\.devicePixelRatio/.test(icon)
-    && /pixelSize: Math\.round\(size \* ratio\)/.test(icon)
+    && /platePx: Math\.round\(size \* ratio\)/.test(icon)
     && /sourceSize: Qt\.size\(icon\.pixelSize, icon\.pixelSize\)/.test(icon)
     && /width: Math\.round\(icon\.pixelSize \* implicitWidth [^\n]*\/ icon\.ratio/.test(icon)
     && /smooth: icon\.decodedPx < icon\.pixelSize/.test(icon)
@@ -174,6 +174,9 @@ check("icon sizes, and the widths that make room for them",
     && /width: parent\.width - Style\.space\(46\)/.test(panel)
     && /size: Style\.space\(24\)/.test(read("QuickAccessCard.qml")) && /size: Style\.space\(36\)/.test(read("QuickAccessCard.qml"))
     && /ItemIcon \{[^}]*size: Style\.space\(24\)/.test(read("WatchtowerScreen.qml")))
+check("a light plate sits behind a shown website icon only",
+  /Rectangle \{\s*id: plate[\s\S]{0,400}visible: icon\.imageShown/.test(icon)
+    && /pixelSize: platePx - 2 \* insetPx/.test(icon))
 check("search spans both panes", /id: vaultSearchBar[\s\S]{0,600}id: searchField/.test(panel)
     && panel.indexOf("id: vaultSearchBar") < panel.indexOf("id: vaultSplit"))
 check("x reaches the detail and Sends list through the kit's deleteRequested",
