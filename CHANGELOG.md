@@ -380,6 +380,9 @@
 
 ### Changed
 
+- **Item icons are a little larger.** The icons in the vault list, Quick
+  Access and Watchtower rows, and beside an item's name in its detail, have
+  grown.
 - **Entries show sooner after an unlock.** The folder and organization lists
   are read once the items are on screen, no longer beside them. Every `bw`
   locks its `data.json` for each read of its state and waits 100 ms or more

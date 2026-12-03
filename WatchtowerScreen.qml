@@ -223,6 +223,7 @@ Column {
             color: panel.fg
             pendingColor: panel.dim
             fontFamily: panel.fontFamily
+            size: Style.space(24)
           }
 
           Column {
