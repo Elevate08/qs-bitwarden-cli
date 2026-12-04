@@ -98,6 +98,16 @@ TestCase {
     property bool fingerprintUnlock: false
     property bool fingerprintAvailable: false
     property bool fingerprintStored: false
+    property bool faceReady: false
+    property bool faceAvailable: false
+    property bool faceUnlock: false
+    property bool faceScanning: false
+    property bool faceAuthorized: false
+    property bool facePreflightPending: false
+    property bool faceAutoArmSuppressed: false
+    property string presenceMethodShown: ""
+    property string faceMessage: ""
+    property string faceError: ""
     property string pinUnlockError: ""
     // Typed into the panel's field (pinentry off): the field this test arms.
     property string typedSecretEntry: "field"
@@ -105,8 +115,10 @@ TestCase {
     function armPresenceUnlock() {}
     function releaseFidoUnlock() {}
     function cancelFingerprintUnlock() {}
+    function cancelFaceUnlock() {}
     function startFidoUnlock() {}
     function startFingerprintUnlock() {}
+    function startFaceUnlock() { tc.calls.push("face") }
     function unlockVault() { tc.calls.push("unlock(" + masterPassword + ")") }
     function submitPinUnlock() { tc.calls.push("pin") }
     function denySshRequest() { tc.calls.push("deny") }
@@ -126,6 +138,15 @@ TestCase {
     approvalVault.sshPrompt = tc.prompt("work")
     approvalVault.status = "unlocked"
     unlockVault.masterPassword = ""
+    unlockVault.faceReady = false
+    unlockVault.faceAvailable = false
+    unlockVault.faceUnlock = false
+    unlockVault.faceScanning = false
+    unlockVault.faceAuthorized = false
+    unlockVault.facePreflightPending = false
+    unlockVault.faceAutoArmSuppressed = false
+    unlockVault.faceMessage = ""
+    unlockVault.faceError = ""
   }
 
   function cleanup() {
@@ -251,5 +272,26 @@ TestCase {
     }, 1000, "the password field did not get focus once armed")
     keyClick(Qt.Key_X)
     compare(unlockVault.masterPassword, "x", "typing after arming must reach the field")
+  }
+
+  function test_10_ssh_unlock_does_not_auto_arm_face() {
+    unlockVault.faceReady = true
+    unlockVault.faceAvailable = true
+    unlockVault.faceUnlock = true
+    tc.screen = unlockComp.createObject(host)
+    verify(tc.screen !== null, "the unlock screen did not build")
+    wait(0)
+    compare(tc.screen.unlockForm.autoArmPassive, false,
+      "SshUnlockScreen must set autoArmPassive: false on UnlockForm")
+    compare(tc.screen.unlockForm.method, "face")
+    compare(tc.calls.join(","), "",
+      "showing SshUnlockScreen with faceReady must not auto-call startFaceUnlock()")
+    // Re-showing fires UnlockForm.onVisibleChanged -> armOfferedMethod().
+    tc.screen.active = false
+    wait(0)
+    tc.screen.active = true
+    wait(0)
+    compare(tc.calls.join(","), "",
+      "re-showing SshUnlockScreen with faceReady must not auto-call startFaceUnlock()")
   }
 }

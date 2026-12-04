@@ -20,6 +20,7 @@ TestCase {
   visible: true
 
   property var calls: []
+  property var faceCalls: []
 
   QtObject {
     id: fakePanel
@@ -53,6 +54,16 @@ TestCase {
     property bool fingerprintAuthorized: false
     property string fingerprintError: ""
     property string fingerprintMessage: ""
+    property bool faceReady: false
+    property bool faceAvailable: false
+    property bool faceUnlock: false
+    property bool faceScanning: false
+    property bool faceAuthorized: false
+    property bool facePreflightPending: false
+    property bool faceAutoArmSuppressed: false
+    property string presenceMethodShown: ""
+    property string faceError: ""
+    property string faceMessage: ""
     property bool pinentryAvailable: true
     // "pinentry", "wait" (for the vault helper) or "field" (Service.qml).
     property string typedSecretEntry: "pinentry"
@@ -61,6 +72,15 @@ TestCase {
     property string pinentryNotice: ""
     function startFingerprintUnlock() { tc.calls.push("fingerprint") }
     function cancelFingerprintUnlock() {}
+    function startFaceUnlock() {
+      tc.faceCalls.push("start")
+      if (!faceScanning && !faceAuthorized && !facePreflightPending) facePreflightPending = true
+    }
+    function cancelFaceUnlock() {
+      tc.faceCalls.push("cancel")
+      facePreflightPending = false
+      faceScanning = false
+    }
     function startFidoUnlock() {}
     function releaseFidoUnlock() {}
     function prepareUnlock() {}
@@ -111,13 +131,25 @@ TestCase {
 
   function init() {
     tc.calls = []
+    tc.faceCalls = []
     fakeVault.masterPassword = ""
     fakeVault.pinEntry = ""
+    fakeVault.fingerprintReady = true
+    fakeVault.faceReady = false
+    fakeVault.faceAvailable = false
+    fakeVault.faceUnlock = false
+    fakeVault.faceScanning = false
+    fakeVault.faceAuthorized = false
+    fakeVault.facePreflightPending = false
+    fakeVault.faceAutoArmSuppressed = false
+    fakeVault.faceError = ""
+    fakeVault.faceMessage = ""
     fakeVault.typedSecretEntry = "pinentry"
     fakeVault.pinentryAvailable = true
     fakeVault.pinentryActive = false
     fakeVault.pinentryAutoAsked = false
     fakeVault.pinentryNotice = ""
+    form.autoArmPassive = true
     host.visible = true
     form.chosen = ""
     wait(0)
@@ -212,5 +244,74 @@ TestCase {
     host.visible = true
     wait(0)
     compare(form.method, "fingerprint")
+  }
+
+  function test_face_method_selection_and_passive_auto_arm() {
+    fakeVault.fingerprintReady = true
+    fakeVault.faceReady = true
+    wait(0)
+    compare(form.method, "fingerprint")
+
+    // Switching from fingerprint to face starts face once and never cancels it.
+    tc.faceCalls = []
+    form.useMethod("face")
+    wait(0)
+    compare(form.method, "face")
+    compare(tc.faceCalls.join(","), "start",
+      "switching to face must call startFaceUnlock() once without cancelFaceUnlock()")
+
+    // Re-selecting face while preflight or scanning is active must not cancel it.
+    verify(fakeVault.facePreflightPending, "expected facePreflightPending after startFaceUnlock()")
+    tc.faceCalls = []
+    form.useMethod("face")
+    wait(0)
+    compare(tc.faceCalls.indexOf("cancel"), -1,
+      "clicking face again during preflight must not cancelFaceUnlock()")
+
+    fakeVault.facePreflightPending = false
+    fakeVault.faceScanning = true
+    tc.faceCalls = []
+    form.useMethod("face")
+    wait(0)
+    compare(tc.faceCalls.indexOf("cancel"), -1,
+      "clicking face again while scanning must not cancelFaceUnlock()")
+
+    // With autoArmPassive: false, showing UnlockForm with only faceReady does
+    // not auto-arm, while explicit useMethod("face") does.
+    host.visible = false
+    wait(0)
+    fakeVault.fingerprintReady = false
+    fakeVault.facePreflightPending = false
+    fakeVault.faceScanning = false
+    form.autoArmPassive = false
+    fakeVault.faceAutoArmSuppressed = false
+    tc.faceCalls = []
+    host.visible = true
+    wait(0)
+    compare(form.method, "face")
+    compare(tc.faceCalls.filter(function(c) { return c === "start" }).length, 0,
+      "autoArmPassive: false must not auto-arm face unlock on show")
+    form.useMethod("face")
+    wait(0)
+    compare(tc.faceCalls.join(","), "start",
+      "explicit useMethod('face') must start face unlock when autoArmPassive is false")
+
+    // Same when faceAutoArmSuppressed is true.
+    host.visible = false
+    wait(0)
+    fakeVault.facePreflightPending = false
+    fakeVault.faceScanning = false
+    form.autoArmPassive = true
+    fakeVault.faceAutoArmSuppressed = true
+    tc.faceCalls = []
+    host.visible = true
+    wait(0)
+    compare(form.method, "face")
+    compare(tc.faceCalls.filter(function(c) { return c === "start" }).length, 0,
+      "faceAutoArmSuppressed: true must not auto-arm face unlock on show")
+    form.useMethod("face")
+    wait(0)
+    compare(tc.faceCalls.join(","), "start",
+      "explicit useMethod('face') must start face unlock when faceAutoArmSuppressed is true")
   }
 }

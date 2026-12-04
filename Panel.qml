@@ -1819,7 +1819,7 @@ Panel {
             panel: root
             width: parent.width
             title: "Accounts"
-            body: "Each account keeps its own sign-in and its own PIN, fingerprint and FIDO2 unlock. "
+            body: "Each account keeps its own sign-in and its own PIN and FIDO2 unlock. Fingerprint and face unlock are shared: turning one on for an account that has the shared way in lets it open every account that has it. "
               + "Only one is unlocked at a time: switching locks the current one."
           }
 
@@ -1868,7 +1868,7 @@ Panel {
         }
 
         // -------------------------------------------------------------------
-        // SCREEN 0e: FINGERPRINT SETUP
+        // SCREEN 0e: FINGERPRINT OR FACE SETUP
         // -------------------------------------------------------------------
         PanelFlick {
           id: fpFlick
@@ -1887,11 +1887,31 @@ Panel {
             ScreenIntro {
               panel: root
               width: parent.width
-              title: "Enable fingerprint unlock"
-              body: "A fingerprint proves you are present but releases no secret, so it cannot decrypt anything by itself. Your master password is already stored encrypted and sealed to this machine; enabling this adds a way for a verified fingerprint to open it."
+              title: root.vault.presenceSetupKind === "face" ? "Enable face unlock" : "Enable fingerprint unlock"
+              body: root.vault.presenceSetupKind === "face"
+                ? "A recognised face proves you are present but releases no secret, so it cannot decrypt anything by itself. Your master password is already stored encrypted and sealed to this machine; enabling this lets a face your PAM module accepts open it, through the same way in as fingerprint unlock."
+                : "A fingerprint proves you are present but releases no secret, so it cannot decrypt anything by itself. Your master password is already stored encrypted and sealed to this machine; enabling this adds a way for a verified fingerprint to open it."
 
               PanelNote {
-                text: "Honest limit: with fingerprint unlock on, a program running as you while you are logged in can open the stored password without your finger. A PIN or a FIDO2 key cannot be bypassed that way."
+                text: root.vault.presenceSetupKind === "face"
+                  ? "Honest limit: with face unlock on, a program running as you while you are logged in can open the stored password without your face. Face recognition is only as strict as the module behind it, and cameras without infrared can be fooled by a photo. A PIN or a FIDO2 key cannot be bypassed that way."
+                  : "Honest limit: with fingerprint unlock on, a program running as you while you are logged in can open the stored password without your finger. A PIN or a FIDO2 key cannot be bypassed that way."
+                color: root.urgent
+                font.pixelSize: Style.font.caption
+              }
+
+              PanelNote {
+                visible: root.vault.presenceSetupKind === "face" && root.vault.otherAccountsExist()
+                text: "Face unlock is one setting for every account: turning it on also lets face open every account that already has fingerprint unlock, without asking for their master passwords."
+                color: root.urgent
+                font.pixelSize: Style.font.caption
+              }
+
+              PanelNote {
+                visible: root.vault.presenceSetupAlsoEnablesOther
+                text: root.vault.presenceSetupKind === "face"
+                  ? "Note: Unlock with fingerprint is already on globally, so enabling this will also enable fingerprint unlock for this account."
+                  : "Note: Unlock with face is already on globally, so enabling this will also enable face unlock for this account."
                 color: root.urgent
                 font.pixelSize: Style.font.caption
               }
@@ -1928,7 +1948,7 @@ Panel {
 
                 PanelButton {
                   text: root.vault.fpBusy ? "Checking..." : "Enable"
-                  iconText: root.vault.fpBusy ? "󰑐" : "󰈷"
+                  iconText: root.vault.fpBusy ? "󰑐" : (root.vault.presenceSetupKind === "face" ? "󰱻" : "󰈷")
                   iconSpinning: root.vault.fpBusy
                   selected: true
                   accent: Color.accent
@@ -2396,7 +2416,8 @@ Panel {
           }
 
           Repeater {
-            // Only rows this machine can act on (no reader, no fingerprint row).
+            // Only rows this machine can act on (no reader, no fingerprint row;
+            // no camera or PAM face module, no face row).
             model: Model.applicableDependencies(root.vault.dependencies)
 
             delegate: BorderSurface {
@@ -2466,8 +2487,9 @@ Panel {
 
                   // A setup row needs more than the package (an enrolled
                   // finger, the PAM stack); only the setup command does that.
+                  // Face shows its own reason in modelData.note above.
                   PanelNote {
-                    visible: modelData.setup && modelData.installed && !modelData.ready
+                    visible: modelData.key === "fprintd" && modelData.installed && !modelData.ready
                     text: "Reader stack is installed, but no finger is enrolled yet."
                     color: root.urgent
                     font.pixelSize: Style.font.caption
@@ -2479,9 +2501,9 @@ Panel {
                   anchors.verticalCenter: parent.verticalCenter
                   visible: modelData.setup ? !modelData.ready : !modelData.installed
                   text: modelData.setup ? "Set up" : "Install"
-                  iconText: modelData.setup ? "󰈷" : "󰐕"
+                  iconText: modelData.setup ? (modelData.key === "faceAuth" ? "󰱻" : "󰈷") : "󰐕"
                   tooltipText: modelData.setup
-                    ? "omarchy setup security fingerprint"
+                    ? modelData.setupHint
                     : root.vault.installHint([modelData.pkg])
                   fontSize: Style.font.caption
                   onClicked: root.vault.installOne(modelData)
@@ -2743,6 +2765,11 @@ Panel {
                         if (modelData.action === "fingerprint") {
                           if (checked) root.vault.forgetFingerprintUnlock()
                           else root.vault.beginFingerprintSetup()
+                          return
+                        }
+                        if (modelData.action === "face") {
+                          if (checked) root.vault.forgetFaceUnlock()
+                          else root.vault.beginFaceSetup()
                           return
                         }
                         if (modelData.action === "fido") {
@@ -3511,6 +3538,9 @@ Panel {
             id: unlockForm
             panel: root
             vault: root.vault
+            // An SSH unlock request shown here (approval popup off) was not
+            // the user's doing: face waits for a click, as in the popup.
+            autoArmPassive: root.vault.sshUnlockRequest === null
           }
 
           Row {

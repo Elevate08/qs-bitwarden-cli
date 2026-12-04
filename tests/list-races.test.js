@@ -103,7 +103,8 @@ function fixture() {
   for (const id of ["listStdout", "listStderr", "listOrgsStdout", "listFoldersStdout", "orgCollectionsStdout",
     "listSendsStdout", "getItemStdout", "getItemStderr", "attachmentStdout", "attachmentStderr"]) c[id] = { text: "" }
   for (const name of ["cancelEnvelopeUnlockJobs", "cancelPinentry", "resetPinentryChoice", "cancelFingerprintUnlock",
-    "cancelFidoUnlock", "forgetVault", "resetItemForm", "dropVaultSecrets"]) c[name] = () => {}
+    "cancelFaceUnlock", "cancelFidoUnlock", "stopLegacyMasterLookup", "forgetVault", "resetItemForm",
+    "dropVaultSecrets"]) c[name] = () => {}
   // The vault helper's items, as far as list reads go (vault/src/store.rs).
   // One that stages sets a read aside under an id and answers from what it
   // held until that id is committed; one from before staging takes each read

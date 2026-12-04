@@ -269,6 +269,7 @@ would otherwise reach for.
 | Password / passphrase generator | ✅ | ✅ | ✅ |
 | **Unlock with PIN** [^pin] | ✅ | ❌ | ✅ |
 | **Unlock with fingerprint** [^fp] [^bio] [^bio-linux] | ✅ | ❌ | ✅ |
+| **Unlock with face** [^face] [^bio] | ✅ | ❌ | ❌ |
 | **Unlock with FIDO2 key** [^fido] | ✅ | ❌ | ❌ |
 | Auto-lock on idle, screen lock, suspend [^cli-lock] [^desk-lock] | ✅ | ❌ | ✅ |
 | **Suggests by focused window / browser tab** | ✅ | ❌ | ❌ |
@@ -297,6 +298,9 @@ would otherwise reach for.
 [^fp]: **This plugin** verifies through the same PAM stack as the Omarchy lock
     screen, so it works wherever `omarchy setup security fingerprint` has been
     run.
+[^face]: **This plugin** checks the face through its own PAM service
+    (`/etc/pam.d/qs-bitwarden-face`) with glance or howdy v3, so it works
+    wherever one of them is installed and enrolled.
 [^bio]: Biometric unlock is documented for the desktop app, browser extensions
     and mobile apps -- not the CLI.
 [^bio-linux]: On Linux the desktop app's biometric unlock goes through a polkit
@@ -424,7 +428,7 @@ The cursor starts on the option already in effect, so <kbd>Enter</kbd> never cha
 | :--- | :--- |
 | <kbd>↑</kbd> / <kbd>↓</kbd> | Move between settings |
 | <kbd>←</kbd> / <kbd>→</kbd> | Decrease / increase a number by its step, or switch a toggle off / on |
-| <kbd>Enter</kbd> | Flip the highlighted toggle, or open the PIN / fingerprint form |
+| <kbd>Enter</kbd> | Flip the highlighted toggle, or open the PIN / fingerprint / face form |
 | <kbd>Esc</kbd> | Back |
 
 ### Send Screen
@@ -465,10 +469,10 @@ It ships and is verified like the other helpers. If it is missing or fails its c
 
 ### How quick unlock stores your password
 
-PIN, fingerprint and FIDO2 unlock all need your master password, because `bw unlock` accepts nothing else. The plugin keeps it **once** per account, in a single keyring item (`service=qs-bitwarden-cli, account=unlock_envelope`, or `unlock_envelope@<slot>` for an account added beside the first):
+PIN, fingerprint, face and FIDO2 unlock all need your master password, because `bw unlock` accepts nothing else. The plugin keeps it **once** per account, in a single keyring item (`service=qs-bitwarden-cli, account=unlock_envelope`, or `unlock_envelope@<slot>` for an account added beside the first):
 
 - The first time `bw` accepts a password you typed -- a login, or unlocking with your master password -- it is encrypted under a random key with XChaCha20-Poly1305, and the whole item is sealed to this machine and your user with `systemd-creds --user`. A copy taken off this machine is useless.
-- Each unlock method you turn on adds its own way to that one key, and none of them stores the password again. Turning a method off in settings removes its way in -- from every account, since the switch is shared -- and one turned off in `shell.json` while the shell was not running is removed at the next start. Turning fingerprint unlock off deletes the stored password itself, for every account that had a fingerprint way in (see below).
+- Each unlock method you turn on adds its own way to that one key, and none of them stores the password again. Turning a method off in settings removes its way in -- from every account, since the switch is shared -- and one turned off in `shell.json` while the shell was not running is removed at the next start. Turning fingerprint unlock off deletes the stored password itself, for every account that had a fingerprint way in (see below); face unlock shares that same way in, so it goes only once both fingerprint and face unlock are off.
 - The master password you are asked for when turning a method on is a **check** against the stored one, not a new copy: a wrong one is refused, and nothing you type there is stored.
 - If you change your master password elsewhere, the next unlock with the new one re-seals the stored copy and keeps every method.
 - Logging out of an account deletes its copy; other accounts keep theirs.
@@ -479,9 +483,9 @@ An earlier build could store this item across several lines, which makes gnome-k
 
 Upgrading from 1.10.0 or earlier needs nothing from you. The old entries -- a plaintext copy for fingerprint and for FIDO2, an encrypted one for the PIN -- are moved in as each method is next used, and deleted once the new copy opens.
 
-**The honest limit.** The stored password is only as protected as the weakest method you have turned on, and the settings screen says so. The seal ties the stored item to this machine and this user, so a copy taken elsewhere is useless -- but a program running as you can unseal it here (`systemd-creds --user decrypt`). With fingerprint unlock on, that is all it needs: a fingerprint releases no secret to encrypt with. With a PIN, it can then guess the PIN offline, at its own pace and on every core (see [PIN unlock](#pin-unlock)). A FIDO2 key cannot be bypassed that way, because the key itself produces the secret; root, as always, can read anything.
+**The honest limit.** The stored password is only as protected as the weakest method you have turned on, and the settings screen says so. The seal ties the stored item to this machine and this user, so a copy taken elsewhere is useless -- but a program running as you can unseal it here (`systemd-creds --user decrypt`). With fingerprint or face unlock on, that is all it needs: neither a fingerprint nor a face releases a secret to encrypt with. With a PIN, it can then guess the PIN offline, at its own pace and on every core (see [PIN unlock](#pin-unlock)). A FIDO2 key cannot be bypassed that way, because the key itself produces the secret; root, as always, can read anything.
 
-The item keeps one encryption key for as long as it exists: turning the PIN or a key off removes only that method's way to it, and a master password changed elsewhere is re-sealed under the same key. Turning fingerprint unlock off is different: it deletes the item for every account whose item had a fingerprint way in, so a key that a program read while fingerprint unlock was on dies with it; the next unlock with your master password stores it again under a new key, and PIN and FIDO2 unlock for those accounts must be set up again. A key recovered another way, by guessing the PIN from a copy of the item, lasts until the item is deleted, a password change included. To get a fresh key then, log out of the account and sign in again (logging out deletes its stored password) and set the methods up again.
+The item keeps one encryption key for as long as it exists: turning the PIN or a key off removes only that method's way to it, and a master password changed elsewhere is re-sealed under the same key. Turning fingerprint or face unlock off is different: they share one way in, and once both are off the plugin deletes the item for every account that had it, so a key that a program read while either was on dies with it; the next unlock with your master password stores it again under a new key, and PIN and FIDO2 unlock for those accounts must be set up again. A key recovered another way, by guessing the PIN from a copy of the item, lasts until the item is deleted, a password change included. To get a fresh key then, log out of the account and sign in again (logging out deletes its stored password) and set the methods up again.
 
 ### PIN unlock
 
@@ -507,11 +511,21 @@ Set `fingerprintUnlock` to `true` to unlock the vault with a finger instead of y
 
 **Security trade-off -- read before enabling**
 
-PAM can prove that you are present, but a fingerprint releases no secret, so it cannot encrypt anything by itself. Fingerprint unlock is the one method whose way in is protected only by the machine seal, which means **a program running as you while you are logged in can open the stored password without your finger**. This is the same trade the official Bitwarden desktop client makes for its own biometric unlock. It is off by default and worth leaving off on a shared or unattended machine -- and with it on, a PIN or a key does not make the stored password any safer.
+PAM can prove that you are present, but a fingerprint releases no secret, so it cannot encrypt anything by itself. Fingerprint unlock (shared with [face unlock](#face-unlock)) uses a way in protected only by the machine seal, which means **a program running as you while you are logged in can open the stored password without your finger**. This is the same trade the official Bitwarden desktop client makes for its own biometric unlock. It is off by default and worth leaving off on a shared or unattended machine -- and with it on, a PIN or a key does not make the stored password any safer.
 
-Turning the setting off deletes the stored password itself, for every account whose stored password had a fingerprint way in, since the fingerprint's way in exposes the item's encryption key; the next unlock with your master password stores it again under a new key, and PIN and FIDO2 unlock for those accounts must be set up again. Logging out deletes the account on screen's copy only.
+Turning the setting off deletes the stored password itself (once [face unlock](#face-unlock), which shares this way in, is also off), for every account whose stored password had that way in, since it exposes the item's encryption key; the next unlock with your master password stores it again under a new key, and PIN and FIDO2 unlock for those accounts must be set up again. Logging out deletes the account on screen's copy only.
 
 **A closed lid takes the option off the screen.** The reader is on the laptop body, so with the lid shut -- clamshell mode, or simply closed on a docked machine -- there is nothing to touch. While it is down, the locked screen hides **Unlock with Fingerprint**, the SSH prompt does the same, and the reader is not armed on open. Omarchy's own detector (`omarchy-hw-laptop-closed`) decides, and a machine with no lid never reports one. Nothing is forgotten: the settings toggle is unchanged, and the option is back the moment the lid opens. A FIDO2 key on a cable is unaffected.
+
+### Face unlock
+
+Set `faceUnlock` to `true` to unlock the vault by looking at the camera, through glance or [howdy](https://github.com/boltgolt/howdy) v3.
+
+**Requirements.** A face PAM module (`pam_glance.so` or `pam_howdy.so`) installed and enrolled for your user, and a running, unlocked OS keyring, as for fingerprint unlock. The plugin does not install either module. The face row in the Dependencies screen has a **Set up** button that runs `scripts/setup-face-pam.sh` in a terminal. It shows the exact PAM file it will write, asks you to confirm, and then writes `/etc/pam.d/qs-bitwarden-face` as root. The file listing, the checks the panel makes on it and when face unlock auto-arms are in [Face Unlock in Features in detail](docs/features.md).
+
+**The honest limit.** Face, like fingerprint, releases no secret: **a program running as you while you are logged in can open the stored password without your face**, and a PIN or a key does not make it safer while face unlock is on. Face recognition is also only as strict as the module and camera behind it: **any 2D RGB camera without infrared/liveness can be fooled by a photo**. It shares fingerprint unlock's way into the stored password, and the setting is global, not per account: turning it on also lets face open every account that already has fingerprint unlock, and so does setting `faceUnlock` by hand. Turning off the last of fingerprint and face deletes that password for every account that had it, and PIN and FIDO2 unlock must be set up again.
+
+**A closed lid takes the option off the screen**, as for fingerprint: the camera is in the lid, so face unlock is hidden and not armed while the lid is shut.
 
 ### FIDO2 key unlock
 
@@ -525,7 +539,7 @@ Set `fidoUnlock` to `true` to unlock the vault with a FIDO2 authenticator (a Yub
 **How it works**
 
 1. Switch **Unlock with FIDO2 key** on in the settings screen. If no key is registered, it first hands off to `omarchy setup security fido2`; otherwise confirm your master password and touch the key once.
-2. On every later lock, opening the panel arms the key if one is plugged in (falling back to the fingerprint reader otherwise). One touch asks the key for a secret only it can produce -- its `hmac-secret` for the registered credential -- and that secret opens the stored password. The password field remains available as a fallback at all times.
+2. On every later lock, opening the panel arms the key if one is plugged in (falling back to the fingerprint reader, then face unlock, otherwise). One touch asks the key for a secret only it can produce -- its `hmac-secret` for the registered credential -- and that secret opens the stored password. The password field remains available as a fallback at all times.
 
 The key will not produce that secret without a touch, so unlocking needs the key itself, not just a program able to read your keyring. Each registered key that is plugged in when you turn the option on gets its own way in, so a backup key works too.
 
@@ -770,7 +784,8 @@ The following settings are read from the plugin's own entry in the
 | `checkForUpdates` | `boolean` | `true` | Once a day, ask GitHub for the latest release and show "Update available" in Settings when a newer one exists. The request is one `curl` to `api.github.com`, which sees your IP address; nothing else about you or your vault is sent. Off makes no request at all. |
 | `bwCompileCache` | `boolean` | `false` | Start most `bw` commands about a sixth faster (not unlock or login, which never use it) by letting Node keep the compiled form of `bw`'s code in `~/.cache/qs-bitwarden-cli/node-compile-cache` (under `XDG_CACHE_HOME` if that is set; about 11 MB). Off by default. The cache holds compiled code, nothing of your vault, but Node runs that code inside `bw`, which holds your vault's session key: a program running as you that can write there can run code in `bw`, as it already can by editing the plugin's own files. A `bw` that is given your master password (unlock, login, the password check) never uses the cache. The directory is used only after a check that it, everything in it and every directory above it are yours (or root's, above it) and writable by no one else, and that its path is printable ASCII; the check is repeated every time the vault is unlocked, and a note on the setting's row says when it failed. A shell whose umask leaves new directories group-writable (002) loses the cache at the second check. The plugin's directory there must hold only the cache, so an `XDG_CACHE_HOME` that is also your data or state home is refused once the plugin has stored anything there. Off, nothing is created or checked, and the plugin removes a `NODE_COMPILE_CACHE` the shell inherited from the environment it gives `bw` (a shell startup file named by `BASH_ENV` that exports it again is outside the plugin's hands). Turning it off leaves the directory; [docs/uninstall.md](docs/uninstall.md) says where it is. Needs Node 22.1 or later. |
 | `suggestOnOpen` | `boolean` | `true` | Automatically suggest matching vault items for the active window or browser tab on open. |
-| `fingerprintUnlock` | `boolean` | `false` | Unlock the vault with an enrolled fingerprint. Adds a way into the one encrypted stored password -- see [Fingerprint unlock](#fingerprint-unlock) for its limit. Turning it off deletes the stored password, so PIN and FIDO2 unlock must be set up again. |
+| `fingerprintUnlock` | `boolean` | `false` | Unlock the vault with an enrolled fingerprint. Adds a way into the one encrypted stored password (shared with [face unlock](#face-unlock)) -- see [Fingerprint unlock](#fingerprint-unlock) for its limit. Turning it off deletes the stored password when face unlock is also off, so PIN and FIDO2 unlock must be set up again. |
+| `faceUnlock` | `boolean` | `false` | Unlock the vault with face recognition (glance or howdy v3) through the root-owned PAM service `/etc/pam.d/qs-bitwarden-face`. Shares fingerprint unlock's way into the stored password -- see [Face unlock](#face-unlock). Turning off the last of fingerprint and face unlock deletes the stored password, so PIN and FIDO2 unlock must be set up again. |
 | `fidoUnlock` | `boolean` | `false` | Unlock the vault with a FIDO2 authenticator, on the registration `omarchy setup security fido2` writes. The key's `hmac-secret` opens the stored password -- see [FIDO2 key unlock](#fido2-key-unlock). |
 | `pinUnlock` | `boolean` | `false` | Unlock with a numeric PIN of at least 6 digits, through Argon2id -- see [PIN unlock](#pin-unlock). |
 | `usePinentry` | `boolean` | `true` | Type the master password and PIN into the plugin's own unlock prompt instead of the panel, so they never enter the shell. The prompt, `pinentry/omarchy-pinentry`, is a card over the focused monitor drawn like Omarchy's polkit prompt (the theme's `[polkit]` scrim, colours, font, border and rounding; the padlock shows or hides what is typed), in a separate, short-lived process the vault helper starts for each prompt. It is the only pinentry the plugin runs: `pinentry-qt` is neither used nor needed, and a `pinentryProgram` or `omarchyPinentry` left in `shell.json` is ignored. Needs `quickshell`, `node` and a Wayland session, and the vault helper: while the helper is not running the panel waits for it, and its own field is used only where the prompt cannot run, with this off, or with `allowVaultWithoutHelper` -- see [docs/vault-helper.md](docs/vault-helper.md#typing-into-pinentry). |
