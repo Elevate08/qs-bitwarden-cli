@@ -124,7 +124,9 @@ Item {
     }
     legacyStored = String(raw || "").trim() === "yes"
     // An SSH request can raise the auth surface before the panel opens.
-    if (ready && vault && vault.status === "locked" && vault.sshAuthSurfaceActive) startUnlock()
+    if (ready && vault && vault.status === "locked" && vault.sshAuthSurfaceActive
+        && !vault.fingerprintScanning && !vault.fingerprintAuthorized
+        && !vault.faceScanning && !vault.faceAuthorized && !vault.facePreflightPending) startUnlock()
   }
 
   // A credential with an envelope wrap on a plugged-in key; failing that,

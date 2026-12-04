@@ -288,11 +288,13 @@ check("leaving either authentication setup form cancels its in-flight write",
 check("PIN completion requires a still-active submitted unlock",
   /pinUnlockSubmitted\s*&&\s*sshAuthSurfaceActive\s*&&\s*status\s*===\s*"locked"/.test(bodyOf("onPinUnlockResult")),
   bodyOf("onPinUnlockResult"))
-check("fingerprint password retrieval requires a live verified attempt",
-  /fingerprintAuthorized/.test(bodyOf("onFingerprintPasswordRetrieved"))
-    && /sshAuthSurfaceActive/.test(bodyOf("onFingerprintPasswordRetrieved"))
-    && /status\s*!==\s*"locked"/.test(bodyOf("onFingerprintPasswordRetrieved")),
-  bodyOf("onFingerprintPasswordRetrieved"))
+check("fingerprint and face password retrieval requires a live verified and still-ready attempt",
+  /onPamPasswordRetrieved\("fingerprint", raw\)/.test(bodyOf("onFingerprintPasswordRetrieved"))
+    && /root\[kind \+ "Authorized"\]/.test(bodyOf("onPamPasswordRetrieved"))
+    && /root\[kind \+ "Ready"\]/.test(bodyOf("onPamPasswordRetrieved"))
+    && /sshAuthSurfaceActive/.test(bodyOf("onPamPasswordRetrieved"))
+    && /status\s*!==\s*"locked"/.test(bodyOf("onPamPasswordRetrieved")),
+  bodyOf("onPamPasswordRetrieved"))
 check("remembered-session stores are generation-stamped and stale stores are cleared",
   /beginEpochOperation\("sessionStore"\)/.test(bodyOf("storeCurrentSession"))
     && /epochOperationIsStale\("sessionStore"\)/.test(bodyOf("onSessionStored"))

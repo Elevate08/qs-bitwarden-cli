@@ -35,8 +35,12 @@ you to it.
 - A master password, session key, PIN, FIDO2 hmac-secret or SSH private key
   reaching disk, the journal, another process's argv or environment, or
   another user.
-- Opening the quick-unlock envelope without the PIN, key or fingerprint it is
-  protected by, beyond the limits the README documents.
+- Opening the quick-unlock envelope without the PIN, key, fingerprint or face
+  it is protected by, beyond the limits the README documents.
+- Face unlock trusting `/etc/pam.d/qs-bitwarden-face` unless it is a
+  non-symlink, readable, non-empty regular file owned by uid 0 without group or
+  world write bits or special bits, inside a root-owned `/etc/pam.d` that is
+  not group- or world-writable.
 - The SSH agent signing without an approval, outside the grant's program, key,
   kind of signature or server, or for a forwarded request.
 - The bundled helpers (`bin/`) not matching their source, or a release whose
@@ -53,14 +57,18 @@ you to it.
 
 ## Out of scope
 
-- Limits the README already documents: with fingerprint unlock on, a program
-  running as you can open the stored password; root can read anything.
+- Limits the README already documents: with fingerprint or face unlock on, a
+  program running as you can open the stored password; root can read anything;
+  face unlock is only as strict as the PAM module and camera behind it
+  (including 2D RGB cameras without infrared, which can be fooled by a photo
+  under glance or howdy alike).
 - The quick-unlock envelope's data key kept by a program that recovered it
-  by guessing the PIN from a copy, or read it while fingerprint unlock was on
-  and before it was turned off. Changing the master password re-wraps the
-  same key, so that program can open the later copies too until the envelope
-  is deleted: turning fingerprint unlock off deletes it, and so does logging
-  out of the account; the methods are then set up again under a new key.
+  by guessing the PIN from a copy, or read it while fingerprint or face unlock
+  was on and before both were turned off. Changing the master password re-wraps
+  the same key, so that program can open the later copies too until the
+  envelope is deleted: turning off the last of fingerprint and face unlock
+  deletes it, and so does logging out of the account; the methods are then set
+  up again under a new key.
 - What the IPC target lets any program running as you do. Its commands are:
   - the panel: `open`, `close`, `toggle`; `settings` opens it on the settings
     screen and `setup` on the setup screen, running the dependency check

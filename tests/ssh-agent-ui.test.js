@@ -716,8 +716,9 @@ check("the popup unlock screen names who is asking and for what",
 check("the popup can submit every configured unlock method",
   /unlockVault\(/.test(unlockSrc)
     && /submitPinUnlock\(/.test(unlockSrc)
-    && /startFingerprintUnlock\(/.test(unlockSrc),
-  "password, PIN, or fingerprint is missing from the popup")
+    && /startFingerprintUnlock\(/.test(unlockSrc)
+    && /startFaceUnlock\(/.test(unlockSrc),
+  "password, PIN, fingerprint, or face is missing from the popup")
 const fieldsOfferedExpr = (unlockFormSrc.match(/property bool fieldsOffered:([^\n]*)/) || [])[1] || ""
 check("unlock fields are offered while locked or still checking, and not once unlocked",
   /status === "locked"/.test(fieldsOfferedExpr)
@@ -728,6 +729,13 @@ check("unlock fields are offered while locked or still checking, and not once un
 check("the SSH popup offers unlock fields only once the vault is known to be locked",
   /UnlockForm \{[\s\S]{0,600}?fieldsOffered:\s*screen\.vault\.status === "locked"\s*\n/.test(sshUnlockOnly),
   "before bw status answers, a password has no unlock process to reach and a PIN result is dropped")
+check("the SSH popup opts out of auto-arming passive face unlock",
+  /UnlockForm \{[\s\S]{0,600}?autoArmPassive:\s*false\s*\n/.test(sshUnlockOnly),
+  "an unsolicited SSH unlock popup must not silently scan a face without user action")
+check("the panel lock screen does not auto-arm face for an SSH unlock request either",
+  /UnlockForm \{\s*id: unlockForm[\s\S]{0,400}?autoArmPassive:\s*root\.sshUnlockRequest === null\s*\n/
+    .test(readPluginSource("Panel.qml")),
+  "with the approval popup off, the request opens the panel lock screen, which would scan a face unasked")
 check("the SSH popup focuses the fields when they appear",
   /UnlockForm \{[\s\S]{0,800}?onFieldsOfferedChanged:\s*if \(fieldsOffered\) screen\.focusDefault\(\)/.test(sshUnlockOnly),
   "a popup open when status resolves leaves the new field unfocused")
@@ -737,15 +745,18 @@ check("UnlockForm resets the eye when it hides, whichever screen hides it",
 
 // --- one unlock method at a time --------------------------------------------
 //
-// The first available of fingerprint, PIN, master password; an unavailable
-// method (e.g. PIN cleared after too many attempts) drops out by itself.
+// The first available of FIDO2, fingerprint, face, PIN, master password; an
+// unavailable method (e.g. PIN cleared after too many attempts) drops out by itself.
 check("the offered method is the first one that is actually set up",
-  /method:\s*chosen[\s\S]{0,400}?methodAvailable\("fingerprint"\)\s*\?\s*"fingerprint"[\s\S]{0,120}?methodAvailable\("pin"\)\s*\?\s*"pin"\s*:\s*"password"/.test(unlockFormSrc),
-  "fingerprint, then PIN, then master password")
+  /method:\s*chosen[\s\S]{0,400}?methodAvailable\("fido"\)\s*\?\s*"fido"[\s\S]{0,120}?methodAvailable\("fingerprint"\)\s*\?\s*"fingerprint"[\s\S]{0,120}?methodAvailable\("face"\)\s*\?\s*"face"[\s\S]{0,120}?methodAvailable\("pin"\)\s*\?\s*"pin"\s*:\s*"password"/.test(unlockFormSrc),
+  "FIDO2, fingerprint, face, PIN, then master password")
 check("each method draws on its own, so only one is on screen",
-  ['fingerprint', 'pin', 'password']
+  ['fido', 'fingerprint', 'face', 'pin', 'password']
     .every((name) => new RegExp(`visible: form\\.fieldsOffered && form\\.method === "${name}"`).test(unlockFormSrc)),
   unlockFormSrc)
+check("no Unlock Vault button beside the face prompt",
+  /visible: form\.fieldsOffered && form\.method !== "fingerprint" && form\.method !== "face" && form\.method !== "fido"/.test(unlockFormSrc),
+  "face needs no field, so a second button only competes with the scan")
 check("one Unlock Vault button submits whichever typed method is offered",
   /visible: form\.fieldsOffered && form\.method !== "fingerprint"[\s\S]{0,400}?text: form\.busy \?[\s\S]{0,200}?"Unlock Vault"[\s\S]{0,400}?onClicked: form\.submitCurrentMethod\(\)/.test(unlockFormSrc)
     && /function submitCurrentMethod\(\)[\s\S]{0,300}?submitPinUnlock\(\)[\s\S]{0,120}?unlockVault\(\)/.test(unlockFormSrc),
@@ -756,17 +767,26 @@ check("a failed fingerprint keeps its reason on whichever screen follows",
   "an unreadable finger is when the user moves to the PIN or password")
 check("the fingerprint prompt and glyph belong to the fingerprint screen only",
   /visible: form\.method === "fingerprint" && form\.vault\.fingerprintMessage !== ""/.test(unlockFormSrc)
-    && /text: form\.method === "fido" \? "\u{f07f5}" : \(form\.fingerprintBusy \? "\u{f0237}" : "\u{f030b}"\)/u.test(unlockFormSrc)
+    && /visible: form\.method === "face" && form\.vault\.faceMessage !== ""/.test(unlockFormSrc)
+    && /text: form\.method === "fido" \? "\u{f07f5}" : \(form\.fingerprintBusy \? "\u{f0237}" : \(form\.faceBusy \? "\u{f0c7b}" : "\u{f030b}"\)\)/u.test(unlockFormSrc)
     && /text: form\.method === "fido"[\s\S]{0,400}?color: Color\.accent/.test(unlockFormSrc),
   "a PIN or password screen has no reader to touch; the header glyph stays accent on every method")
 check("the fingerprint button says what the vault is doing once the finger is read",
-  /form\.method === "fingerprint"[\s\S]{0,400}?text: form\.vault\.isUnlocking\s*\n?\s*\?\s*"Unlocking\.\.\."[\s\S]{0,200}?fingerprintScanning \? "Waiting for fingerprint\.\.\." : "Unlock with Fingerprint"/.test(unlockFormSrc),
+  /form\.method === "fingerprint"[\s\S]{0,400}?text: \(form\.vault\.isUnlocking \|\| form\.vault\.fingerprintAuthorized\)\s*\n?\s*\?\s*"Unlocking\.\.\."[\s\S]{0,200}?fingerprintScanning \? "Waiting for fingerprint\.\.\." : "Unlock with Fingerprint"/.test(unlockFormSrc),
   "a read finger ends the scan and starts the unlock; the button must not re-invite a touch")
+check("the face button says what the vault is doing once the face is read",
+  /form\.method === "face"[\s\S]{0,400}?text: \(form\.vault\.isUnlocking \|\| form\.vault\.faceAuthorized\)\s*\n?\s*\?\s*"Unlocking\.\.\."[\s\S]{0,200}?\(form\.vault\.faceScanning \|\| form\.vault\.facePreflightPending\) \? "Waiting for face\.\.\." : "Unlock with face"/.test(unlockFormSrc)
+    && /onClicked: form\.vault\.startFaceUnlock\(\)/.test(unlockFormSrc),
+  "a recognised face ends the scan and starts the unlock")
+check("a face attempt's failure follows the user to the next method",
+  /visible: form\.vault\.faceError !== ""/.test(unlockFormSrc)
+    && !/faceError[\s\S]{0,120}?form\.method/.test(unlockFormSrc),
+  "the face error must show on every screen, like the fingerprint's")
 check("fingerprint offers no field and no separate submit",
   !/form\.method === "fingerprint"[\s\S]{0,400}?TextField/.test(unlockFormSrc),
   "fingerprint asks for a finger, nothing else")
 check("every available method is offered at once, one column each",
-  /availableMethods: \["fido", "fingerprint", "pin", "password"\]\s*\.filter\(function\(name\) \{ return methodAvailable\(name\) \}\)/.test(unlockFormSrc)
+  /availableMethods: \["fido", "fingerprint", "face", "pin", "password"\]\s*\.filter\(function\(name\) \{ return methodAvailable\(name\) \}\)/.test(unlockFormSrc)
     && /Repeater \{\s*model: form\.availableMethods/.test(unlockFormSrc)
     && /selected: form\.method === modelData/.test(unlockFormSrc)
     && /onClicked: form\.useMethod\(modelData\)/.test(unlockFormSrc)
@@ -778,6 +798,7 @@ check("the row is only drawn when there is a choice",
 check("a method turned off in settings is not offered",
   /if \(name === "fido"\) return form\.vault\.fidoReady/.test(unlockFormSrc)
     && /if \(name === "fingerprint"\) return form\.vault\.fingerprintReady/.test(unlockFormSrc)
+    && /if \(name === "face"\) return form\.vault\.faceReady/.test(unlockFormSrc)
     && /if \(name === "pin"\) return form\.vault\.pinReady/.test(unlockFormSrc),
   "availability must follow the ready flags, which include the setting")
 check("a rejected PIN keeps its reason after the PIN method is gone",
@@ -788,7 +809,7 @@ check("a hand-picked method lasts only as long as the screen",
   /onVisibleChanged:\s*\{[\s\S]{0,500}?if \(!form\.vault\.pinentryActive\) form\.chosen = ""/.test(unlockFormSrc),
   "a reopened lock screen starts at the leading method again; hiding for pinentry is not a close")
 check("dismissing the popup re-points every view's secret fields at the vault",
-  /function clearSshPopupUnlockState\(\)[\s\S]{0,900}?syncLoginFieldsToState\(\)/.test(panelSrc),
+  /function clearSshPopupUnlockState\(\)[\s\S]{0,1150}?syncLoginFieldsToState\(\)/.test(panelSrc),
   "the popup clears masterPassword and pinEntry; the fields must follow them")
 check("popup unlock buttons opt into focus; the panel lock screen does not",
   /property bool buttonsFocusable:\s*false/.test(unlockFormSrc)
