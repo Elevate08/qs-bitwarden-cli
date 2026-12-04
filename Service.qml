@@ -1125,6 +1125,10 @@ Item {
   // Passive face auto-arm is suppressed after lockVault() until the user
   // closes and reopens the panel (or clicks Face explicitly).
   property bool faceAutoArmSuppressed: false
+  // The method the visible unlock form shows ("" when none says): the camera
+  // auto-arms only behind "face", never behind a method being typed in.
+  // "manual" is a face the form leaves to a click (autoArmPassive false).
+  property string presenceMethodShown: ""
   property string faceMessage: ""
   property string faceError: ""
   // Which method's PAM success is being turned into a password: "fingerprint" | "face".
@@ -5228,6 +5232,9 @@ Item {
         if (session) requestSessionCredentialClear()
         dropVaultState()
       }
+      // Locked elsewhere (`bw lock` in a terminal, an ended session): no
+      // glance undoes it, as after lockVault().
+      if (status === "unlocked") faceAutoArmSuppressed = true
       status = "locked"
       currentScreen = "locked"
       focusAppropriateField()
@@ -8319,7 +8326,8 @@ Item {
     }
     // Passive face unlock never auto-arms right after lockVault() or on an
     // unsolicited SSH unlock request; explicit click/selection still starts it.
-    if (!faceAutoArmSuppressed && !sshApprovalPopupOpen && !sshUnlockRequest) {
+    if (!faceAutoArmSuppressed && !sshApprovalPopupOpen && !sshUnlockRequest
+        && (presenceMethodShown === "" || presenceMethodShown === "face")) {
       startFaceUnlock()
     }
   }

@@ -1819,7 +1819,7 @@ Panel {
             panel: root
             width: parent.width
             title: "Accounts"
-            body: "Each account keeps its own sign-in and its own PIN, fingerprint, face and FIDO2 unlock. "
+            body: "Each account keeps its own sign-in and its own PIN and FIDO2 unlock. Fingerprint and face unlock are shared: turning one on for an account that has the shared way in lets it open every account that has it. "
               + "Only one is unlocked at a time: switching locks the current one."
           }
 
@@ -1896,6 +1896,13 @@ Panel {
                 text: root.vault.presenceSetupKind === "face"
                   ? "Honest limit: with face unlock on, a program running as you while you are logged in can open the stored password without your face. Face recognition is only as strict as the module behind it, and cameras without infrared can be fooled by a photo. A PIN or a FIDO2 key cannot be bypassed that way."
                   : "Honest limit: with fingerprint unlock on, a program running as you while you are logged in can open the stored password without your finger. A PIN or a FIDO2 key cannot be bypassed that way."
+                color: root.urgent
+                font.pixelSize: Style.font.caption
+              }
+
+              PanelNote {
+                visible: root.vault.presenceSetupKind === "face" && root.vault.otherAccountsExist()
+                text: "Face unlock is one setting for every account: turning it on also lets face open every account that already has fingerprint unlock, without asking for their master passwords."
                 color: root.urgent
                 font.pixelSize: Style.font.caption
               }

@@ -23,6 +23,7 @@ pam_dir=/etc/pam.d
 service_file="$pam_dir/qs-bitwarden-face"
 modules=(pam_glance.so pam_howdy.so)
 module_dirs=(/usr/lib/security /lib/security)
+howdy_config=/etc/howdy/config.ini
 
 say() { printf 'setup-face-pam: %s\n' "$*"; }
 die() { say "$*" >&2; exit 1; }
@@ -101,7 +102,7 @@ if [ "$action" = "remove" ]; then
 fi
 
 dir_stat="$(stat -L -c '%f:%u:%a' -- "$pam_dir" 2>/dev/null || true)"
-if [[ ! "$dir_stat" =~ ^([0-9a-fA-F]+):([0-9]+):([0-7]{1,4})$ ]]; then
+if [[ ! "$dir_stat" =~ ^([0-9a-fA-F]+):([0-9]+):([0-7]{3,4})$ ]]; then
   die "$pam_dir is missing or could not be inspected."
 fi
 dir_fmt="${BASH_REMATCH[1]}"
@@ -180,6 +181,13 @@ elif [ -f "$service_file" ]; then
 fi
 echo
 
+if [ "$module" = "pam_howdy.so" ]; then
+  if [ ! -r "$howdy_config" ] || ! grep -Eq '^[[:space:]]*workaround[[:space:]]*=[[:space:]]*off[[:space:]]*$' -- "$howdy_config" 2>/dev/null; then
+    say "warning: howdy asks PAM for a password unless \"workaround = off\" is set in $howdy_config (or the file could not be read to check). The panel aborts on any prompt that asks for input, so face unlock would always fail. Set \"workaround = off\" under [core] there."
+    echo
+  fi
+fi
+
 confirm "Write it?" || { say "nothing changed."; exit 0; }
 
 sudo bash -c '
@@ -198,7 +206,7 @@ sudo bash -c '
     exit 1
   fi
   dir_stat="$(stat -L -c "%f:%u:%a" -- "$dir" 2>/dev/null || true)"
-  if ! [[ "$dir_stat" =~ ^([0-9a-fA-F]+):([0-9]+):([0-7]{1,4})$ ]] \
+  if ! [[ "$dir_stat" =~ ^([0-9a-fA-F]+):([0-9]+):([0-7]{3,4})$ ]] \
     || (( (16#${BASH_REMATCH[1]} & 16#f000) != 16#4000 )) \
     || (( 10#${BASH_REMATCH[2]} != 0 )) \
     || (( (8#${BASH_REMATCH[3]} & 8#022) != 0 )); then
@@ -213,9 +221,13 @@ sudo bash -c '
     printf "setup-face-pam: %s is a directory; refusing to overwrite.\n" "$dst" >&2
     exit 1
   fi
+  if [ -e "$dst" ] && [ ! -L "$dst" ] && [ ! -f "$dst" ]; then
+    printf "setup-face-pam: %s is not a regular file; refusing to overwrite.\n" "$dst" >&2
+    exit 1
+  fi
   tmp="$(mktemp "$dir/.qs-bitwarden-face.XXXXXX")"
   trap "rm -f -- \"\$tmp\"" EXIT
-  printf "%s\n" "$4" > "$tmp"
+  printf "%s\n" "$content" > "$tmp"
   chown 0:0 -- "$tmp"
   chmod 0644 -- "$tmp"
   mv -Tf -- "$tmp" "$dst"

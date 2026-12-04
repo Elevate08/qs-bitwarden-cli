@@ -18,6 +18,7 @@ const realScript = read("scripts/setup-face-pam.sh")
 
 const PAM_DIR_LINE = "pam_dir=/etc/pam.d"
 const MODULE_DIRS_LINE = "module_dirs=(/usr/lib/security /lib/security)"
+const HOWDY_CONFIG_LINE = "howdy_config=/etc/howdy/config.ini"
 
 function resolveBin(name) {
   const r = spawnSync("bash", ["-c", `command -v ${name}`], { encoding: "utf8" })
@@ -102,6 +103,7 @@ function withSandbox(fn) {
     }
     fs.chmodSync(pamDir, 0o755)
 
+    const howdyConfig = path.join(root, "howdy-config.ini")
     const sudoLog = path.join(logDir, "sudo.log")
     const chownLog = path.join(logDir, "chown.log")
     const mktempLog = path.join(logDir, "mktemp.log")
@@ -160,9 +162,15 @@ function withSandbox(fn) {
       .map(line => {
         if (line === PAM_DIR_LINE) return `pam_dir=${sq(pamDir)}`
         if (line === MODULE_DIRS_LINE) return `module_dirs=(${sq(modDir1)} ${sq(modDir2)})`
+        if (line === HOWDY_CONFIG_LINE) return `howdy_config=${sq(howdyConfig)}`
         return line
       })
       .join("\n")
+    for (const original of [PAM_DIR_LINE, MODULE_DIRS_LINE, HOWDY_CONFIG_LINE]) {
+      if (patchedScript.split("\n").includes(original)) {
+        throw new Error(`sandbox substitution did not apply (${original}); the test would touch /etc`)
+      }
+    }
     const scriptPath = path.join(root, "setup-face-pam.sh")
     fs.writeFileSync(scriptPath, patchedScript, { mode: 0o755 })
 
@@ -206,7 +214,7 @@ function withSandbox(fn) {
       return p
     }
 
-    return fn({ patchedScript, root, pamDir, modDir1, modDir2, serviceFile, run, installModule, scriptPath })
+    return fn({ patchedScript, howdyConfig, root, pamDir, modDir1, modDir2, serviceFile, run, installModule, scriptPath })
   } finally {
     restoreWritable(root)
     fs.rmSync(root, { recursive: true, force: true })
@@ -380,6 +388,17 @@ withSandbox(({ serviceFile, run, installModule, modDir2 }) => {
   eq("--module howdy exits 0", howdy.status, 0)
   eq("--module howdy selects pam_howdy.so from the second module dir",
     fs.readFileSync(serviceFile, "utf8"), expectedContent("pam_howdy.so"))
+})
+
+withSandbox(({ howdyConfig, run, installModule }) => {
+  installModule("pam_howdy.so")
+  const warned = r => r.stdout.includes("workaround = off")
+  fs.writeFileSync(howdyConfig, "[core]\nworkaround = input\n")
+  check("howdy without workaround = off warns before the prompt",
+    warned(run(["--module", "howdy"], { fakeDirUid: 0, input: "n\n" })), "no warning")
+  fs.writeFileSync(howdyConfig, "[core]\n  workaround = off  \n")
+  check("howdy with workaround = off does not warn",
+    !warned(run(["--module", "howdy"], { fakeDirUid: 0, input: "n\n" })), "unexpected warning")
 })
 
 // -------------------------------------------------------------------------

@@ -88,6 +88,7 @@ Column {
   // hand-picked method lasts as long as the screen that offered it.
   onVisibleChanged: {
     if (!visible) {
+      form.vault.presenceMethodShown = ""
       resetReveal()
       // Hidden so pinentry can take the keyboard is not a close: the method
       // picked is still the one shown when the panel comes back, with
@@ -95,15 +96,27 @@ Column {
       if (!form.vault.pinentryActive) form.chosen = ""
       return
     }
+    publishShownMethod()
     armOfferedMethod()
   }
 
   // A method no longer offered must not leave its reader, camera, or key waiting.
   onMethodChanged: {
+    publishShownMethod()
     if (method !== "fido") form.vault.releaseFidoUnlock()
     if (method !== "fingerprint") form.vault.cancelFingerprintUnlock()
     if (method !== "face") form.vault.cancelFaceUnlock()
     armOfferedMethod()
+  }
+
+  onAutoArmPassiveChanged: publishShownMethod()
+  Component.onDestruction: if (visible) form.vault.presenceMethodShown = ""
+
+  // Tells the vault which method is shown, so its own re-arm
+  // (armPresenceUnlock) does not start the camera behind another one.
+  function publishShownMethod() {
+    if (!visible) return
+    form.vault.presenceMethodShown = method === "face" && !form.autoArmPassive ? "manual" : method
   }
 
   // Arms the offered presence method; every path that shows the form comes

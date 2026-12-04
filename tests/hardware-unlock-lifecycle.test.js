@@ -292,7 +292,7 @@ function arm(over) {
   const v = Object.assign({ fidoReady: false, fidoUnlock: false, fidoScanning: false,
     fingerprintReady: false, fingerprintScanning: false, fingerprintAuthorized: false,
     faceReady: false, faceScanning: false, faceAuthorized: false, facePreflightPending: false,
-    faceAutoArmSuppressed: false, screenIsLocked: false, suspendLockPending: false,
+    faceAutoArmSuppressed: false, presenceMethodShown: '', screenIsLocked: false, suspendLockPending: false,
     logoutPending: false, pinentryActive: false, opened: true, currentScreen: 'locked',
     sshApprovalPopupOpen: false, sshUnlockRequest: null,
     fidoUnlocker: { refresh() {} },
@@ -312,6 +312,10 @@ eq('fingerprint is unaffected by faceAutoArmSuppressed',
   arm({ fingerprintReady: true, faceReady: true, faceAutoArmSuppressed: true }), 'fingerprint')
 eq('FIDO2 is unaffected by faceAutoArmSuppressed',
   arm({ fidoReady: true, faceReady: true, faceAutoArmSuppressed: true }), 'fido')
+for (const shown of ['password', 'pin', 'manual']) {
+  eq('face does not auto-arm behind a form showing ' + shown,
+    arm({ faceReady: true, presenceMethodShown: shown }), '')
+}
 eq('passive face auto-arm is suppressed on unsolicited sshUnlockRequest',
   arm({ faceReady: true, sshUnlockRequest: { id: 'req-1' } }), '')
 eq('fingerprint still arms on sshUnlockRequest',
@@ -433,5 +437,20 @@ function fido() {
   f.onAssertExited(Model.fidoExitCodes().assert)
   check('no touch has a specific error', f.failure.includes('No touch'), '')
   eq('no touch never unlocks', f.answers.length, 0)
+}
+// A lock from elsewhere (`bw lock` in a terminal) shows the lock screen
+// without a glance unlocking it again, as after lockVault().
+{
+  const v = { Model, status: 'unlocked', currentScreen: 'main', faceAutoArmSuppressed: false,
+    statusCheckAuthoritative: true, isLoading: false, sshAuthSurfaceActive: true, session: '',
+    userEmail: '', loginEmail: 'a@example.test', accountId: '', accountServer: '',
+    epochOperationIsStale() { return false }, authAttemptInFlight() { return false },
+    noteActiveAccount() {}, Qt: { callLater() {} }, followVaultClosedInSshAgent() {},
+    vaultStatePresent() { return false }, focusAppropriateField() {}, prepareUnlock() {},
+    armPresenceUnlock() { this.armedSuppressed = this.faceAutoArmSuppressed } }
+  bind(v, 'Service.qml', ['onStatusFinished'])
+  v.onStatusFinished(JSON.stringify({ status: 'locked', userEmail: 'a@example.test' }))
+  eq('external lock reaches the lock screen', v.currentScreen, 'locked')
+  eq('external lock suppresses face before re-arming', v.armedSuppressed, true)
 }
 done()

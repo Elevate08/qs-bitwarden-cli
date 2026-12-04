@@ -105,6 +105,7 @@ TestCase {
     property bool faceAuthorized: false
     property bool facePreflightPending: false
     property bool faceAutoArmSuppressed: false
+    property string presenceMethodShown: ""
     property string faceMessage: ""
     property string faceError: ""
     property string pinUnlockError: ""
