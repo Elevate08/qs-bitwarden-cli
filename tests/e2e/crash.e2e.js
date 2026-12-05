@@ -24,7 +24,7 @@
 // the shell's environment: a core includes the environment.
 
 const { createSuite, repoRoot } = require("../harness")
-const { createShell, sleep, withStandInPinentry } = require("./shell")
+const { createShell, sleep, withStandInPinentry, helperPid } = require("./shell")
 const fs = require("fs")
 const path = require("path")
 const os = require("os")
@@ -71,18 +71,6 @@ function fetchCore(pid, into) {
 function hasCoreEntry(pid) {
   const r = spawnSync("coredumpctl", ["list", String(pid), "--no-pager", "--no-legend"], { encoding: "utf8" })
   return r.status === 0 && r.stdout.trim() !== ""
-}
-
-function childHelperPid(parent) {
-  for (const entry of fs.readdirSync("/proc")) {
-    if (!/^\d+$/.test(entry)) continue
-    try {
-      const stat = fs.readFileSync(`/proc/${entry}/stat`, "utf8")
-      const ppid = Number(stat.slice(stat.lastIndexOf(")") + 2).split(" ")[1])
-      if (ppid === parent && /^qs-bitwarden-va/.test(fs.readFileSync(`/proc/${entry}/comm`, "utf8"))) return Number(entry)
-    } catch (e) {}
-  }
-  return 0
 }
 
 // The plugin without its vault helper, for the fallback run.
@@ -150,7 +138,7 @@ function run(label, plugin, withHelper, reveal = null, openOnly = false, pinentr
 
     if (withHelper) {
       // The helper itself: SIGSEGV, and nothing may be kept for it.
-      const helper = childHelperPid(shell.pid())
+      const helper = helperPid(shell.pid())
       check(`${label}: the helper runs under the shell`, helper > 0, "")
       if (helper) {
         process.kill(helper, "SIGSEGV")

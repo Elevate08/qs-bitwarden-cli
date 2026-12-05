@@ -89,6 +89,16 @@ const busy = (cmd) => ({ running: true, command: cmd })
 }
 
 {
+  // Stopped (cancelled), its exit still to come: VaultProcess keeps the run.
+  const held = Object.assign(idle(["bw", "list", "items"]), { runId: 7 })
+  const p = Model.scrubPass([held])
+  check("a stopped process whose run has not exited is not given the scrub's command",
+    p.start.length === 0 && p.waiting.length === 1, `start=${p.start.length} waiting=${p.waiting.length}`)
+  held.runId = 0
+  check("and is scrubbed once that run has exited", Model.scrubPass([held]).start.length === 1)
+}
+
+{
   const p = Model.scrubPass([idle(Model.scrubCommand())])
   check("a process already scrubbed is left alone",
     p.start.length === 0, `start=${p.start.length}`)
@@ -154,11 +164,6 @@ check("the retry never abandons a collector that is still being written",
     `started=${p.start.length} remaining=${queue.length}`)
 }
 
-check("Panel completion handlers dequeue scrubbed processes explicitly",
-  /function\s+finishScrubRun\s*\(proc\)/.test(panelSource)
-    && /scrubPending\s*=\s*Model\.finishScrub\(scrubPending,\s*proc\)/.test(panelSource),
-  "Panel does not record scrub completion independently of Process reuse")
-
 check("a one-shot password copy scrubs its collector immediately after use",
   /clearProcessCollectorSoon\(copyPasswordProc\)/.test(panelBodyOf("onPasswordCopyFinished")),
   panelBodyOf("onPasswordCopyFinished"))
@@ -198,10 +203,8 @@ check("the deferred TOTP restart reserves the Process against a newer direct sta
 
 const cap = Model.GENERATE_RESPONSE_CAP
 
-check("the response cap is far above a generated password",
-  cap >= 4096, `cap is ${cap} bytes`)
-check("and far below anything that would hurt to hold",
-  cap <= 1024 * 1024, `cap is ${cap} bytes`)
+check("the response cap is far above a generated password and far below anything that would hurt to hold",
+  cap >= 4096 && cap <= 1024 * 1024, `cap is ${cap} bytes`)
 check("the request deadline is short enough to be a loopback deadline",
   Model.GENERATE_REQUEST_TIMEOUT_MS > 0 && Model.GENERATE_REQUEST_TIMEOUT_MS <= 10000,
   `deadline is ${Model.GENERATE_REQUEST_TIMEOUT_MS}ms`)

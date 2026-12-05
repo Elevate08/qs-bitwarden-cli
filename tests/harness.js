@@ -32,7 +32,7 @@ function readPluginSource(file) {
 
 // The files that make up the per-monitor view that Panel.qml is, as one text
 // in drawing order: Panel.qml itself, then what it builds.
-const viewFiles = ["Panel.qml"]
+const viewFiles = ["Panel.qml", "SyncStatusFooter.qml"]
 
 function readView() {
   return viewFiles.map(read).join("\n")
@@ -46,6 +46,46 @@ function functionBody(src, name) {
   for (let i = src.indexOf("{", start); i < src.length; i++) {
     if (src[i] === "{") depth++
     else if (src[i] === "}" && --depth === 0) return src.slice(start, i + 1)
+  }
+  return ""
+}
+
+// Directories in which a test may build a compile-cache home the plugin's
+// check has to accept, judged here with plain filesystem calls and not by
+// the check itself: the path is printable ASCII, and it and everything above
+// it up to / is a directory of this user's or root's that neither group nor
+// others can write to. A check that refuses a directory under one of these
+// is wrong, and the suites say so instead of skipping.
+function privateChain(dir) {
+  try {
+    let p = fs.realpathSync(dir)
+    if (!/^\/[\x20-\x7e]*$/.test(p)) return false
+    const uid = process.getuid()
+    for (;;) {
+      const st = fs.lstatSync(p)
+      if (!st.isDirectory() || (st.uid !== uid && st.uid !== 0) || (st.mode & 0o022) !== 0) return false
+      if (p === "/") return true
+      p = path.dirname(p)
+    }
+  } catch (e) {
+    return false
+  }
+}
+
+// A new private directory under the first such place this user can write
+// to, "" if there is none: the runtime directory, a CI runner's temporary
+// directory, the account's home (from the password database, not $HOME,
+// which `runuser` leaves as the caller's), this directory.
+function privateScratchDir(prefix) {
+  const candidates = [process.env.XDG_RUNTIME_DIR, process.env.RUNNER_TEMP, require("os").userInfo().homedir, __dirname]
+  for (const root of candidates) {
+    if (!root || !path.isAbsolute(root) || !privateChain(root)) continue
+    try {
+      const dir = fs.mkdtempSync(path.join(fs.realpathSync(root), prefix))
+      fs.chmodSync(dir, 0o700)
+      if (privateChain(dir)) return dir
+      fs.rmSync(dir, { recursive: true, force: true })
+    } catch (e) {}
   }
   return ""
 }
@@ -66,4 +106,18 @@ function createSuite(name) {
   return { check, eq, done, failures, get pass() { return pass } }
 }
 
-module.exports = { repoRoot, read, loadModule, readPluginSource, readView, viewFiles, functionBody, createSuite }
+// Every .qml file of the plugin under `dir` (outside tests/, node_modules and
+// dot directories), relative to the repo root.
+function qmlFiles(dir, out = []) {
+  for (const name of fs.readdirSync(dir)) {
+    if (name === "tests" || name === "node_modules" || name.startsWith(".")) continue
+    const full = path.join(dir, name)
+    const stat = fs.statSync(full)
+    if (stat.isDirectory()) qmlFiles(full, out)
+    else if (name.endsWith(".qml")) out.push(path.relative(repoRoot, full))
+  }
+  return out
+}
+
+module.exports = { repoRoot, read, qmlFiles, loadModule, readPluginSource, readView, viewFiles, functionBody, createSuite,
+  privateChain, privateScratchDir }

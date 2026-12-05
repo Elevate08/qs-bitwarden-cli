@@ -102,7 +102,7 @@ for (const { group, shortcut } of filterButtons) {
 // The label is the vault value alone now, so the group name survives only in
 // the tooltip -- which is the one place still telling you what you are looking at.
 check("each filter button still names its group somewhere the user can reach",
-  /tooltipText: Model\.plainLabel\(name \+ " filter \(" \+ shortcut \+ "\): " \+ value\)/.test(panelSrc),
+  /tooltipText: Model\.plainLabel\(name \+ " filter \(" \+ shortcut \+ .* cycles\): " \+ value\)/.test(panelSrc),
   "the filter tooltip no longer carries the group name and value")
 
 done()

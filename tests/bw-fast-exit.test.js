@@ -72,6 +72,29 @@ const failing = run(failingBw, ["get", "item", "x"])
 check("bw's own exit code is kept", failing.rc === 3 && complete(failing.out),
   JSON.stringify({ rc: failing.rc, ms: failing.ms }))
 
+// As bw does after answering: file requests (its data.json lock) one after
+// another for a while, then the lock is gone.
+const lockReleased = path.join(tmp, "lock-released")
+const savingBw = path.join(tmp, "saving", "@bitwarden", "cli", "build", "bw.js")
+fs.mkdirSync(path.dirname(savingBw), { recursive: true })
+fs.writeFileSync(savingBw, `
+  const fs = require("fs")
+  process.stdout.write("answer\\n")
+  process.exitCode = 0
+  const started = Date.now()
+  const next = () => fs.stat(__filename, () => {
+    if (Date.now() - started < 150) return next()
+    fs.writeFileSync(${JSON.stringify(lockReleased)}, "")
+  })
+  next()
+  const t = setInterval(() => {}, 1000)
+  setTimeout(() => clearInterval(t), 2500)
+`)
+const saving = run(savingBw, ["list", "items"])
+check("bw is not cut off while a file request is in flight",
+  saving.rc === 0 && saving.ms < 1500 && fs.existsSync(lockReleased),
+  JSON.stringify({ rc: saving.rc, ms: saving.ms, released: fs.existsSync(lockReleased) }))
+
 const validator = run(other)
 check("any other node in the pipeline runs to its natural end",
   validator.rc === 0 && validator.out.includes("late") && validator.ms >= 2000,

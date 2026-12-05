@@ -154,7 +154,7 @@ TestCase {
       }
       var body = block.join("\n")
       var buttons = []
-      var declarations = directChildren(body, "Button|VaultFilterButton")
+      var declarations = directChildren(body, "Button|PanelButton|VaultFilterButton")
       for (var k = 0; k < declarations.length; k++) {
         var declaration = declarations[k]
         var textBinding = propertyIn(declaration, "text")
@@ -201,10 +201,15 @@ TestCase {
     { file: "Panel.qml", budget: panelBudget },
     { file: "SshAgentSettings.qml", budget: panelBudget },
     { file: "AutoTypeKeybind.qml", budget: panelBudget },
+    { file: "QuickAccessKeybind.qml", budget: panelBudget },
     { file: "FidoSetupScreen.qml", budget: panelBudget },
     { file: "SshApprovalScreen.qml", budget: popupBudget },
     { file: "SshUnlockScreen.qml", budget: popupBudget },
-    { file: "UnlockForm.qml", budget: panelBudget }
+    { file: "UnlockForm.qml", budget: panelBudget },
+    { file: "LiveStatusStrip.qml", budget: panelBudget },
+    { file: "SshConfigSnippets.qml", budget: panelBudget },
+    { file: "SecretInjectionSettings.qml", budget: panelBudget },
+    { file: "SecretInjectionSnippets.qml", budget: panelBudget }
   ]
 
   // The budgets assume a monospace font; say so if `monospace` resolves to a

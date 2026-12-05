@@ -14,7 +14,6 @@ Panel {
   // =========================================================================
   // View
   // =========================================================================
-  //
   // Everything here draws; the vault (state, commands, timers, IPC) is
   // Service.qml. tests/service-host.test.js enforces that neither side names
   // the other's controls.
@@ -25,7 +24,6 @@ Panel {
   // -------------------------------------------------------------------------
   // View contract
   // -------------------------------------------------------------------------
-  //
   // What the vault may ask of a view, via `presenter` or eachView(); it names
   // no control by id (enforced by tests/service-host.test.js).
 
@@ -68,12 +66,11 @@ Panel {
   }
 
   // SSH requests drawn in the panel itself (the centred card turned off) arm
-  // like the card does (SshApprovalScreen.qml). The panel opens for a request
-  // while the user may be typing elsewhere, and on a locked vault its focus
-  // target is the unlock field, so stray keys and an Enter used to submit a
-  // wrong PIN or part of another password. Until armed, a guard holds the
-  // keyboard and drops every key but Escape; a field the vault asks to focus
-  // meanwhile gets focus once armed.
+  // like the card does (SshApprovalScreen.qml): the panel opens while the user
+  // may be typing elsewhere, and on a locked vault stray keys and an Enter
+  // would submit a wrong PIN or part of another password to the unlock field.
+  // Until armed, a guard holds the keyboard and drops every key but Escape; a
+  // field the vault asks to focus meanwhile gets focus once armed.
   readonly property int sshArmDelayMs: 800
   readonly property bool sshRequestInPanel: root.opened && !root.vault.sshAgentApprovalPopup
     && (root.vault.sshPrompt !== null || root.vault.sshUnlockRequest !== null)
@@ -157,9 +154,8 @@ Panel {
   }
 
   // Re-point each field at its property with Qt.binding, never assign a value:
-  // an imperative `text =` breaks the binding, and the field would keep
-  // showing text the property no longer holds (a login once went out with no
-  // code while the field showed one). See tests/qml/tst_field_binding.qml.
+  // an imperative `text =` breaks the binding, and the field would keep showing
+  // text the property no longer holds. See tests/qml/tst_field_binding.qml.
   function syncLoginFields() {
     code2faField.text = Qt.binding(function() { return root.vault.login2faCode })
     deviceCodeField.text = Qt.binding(function() { return root.vault.loginDeviceCode })
@@ -185,17 +181,18 @@ Panel {
 
   // Master password re-prompt: Bitwarden's per-item flag that asks for the
   // master password before a secret of that item is shown, copied or edited.
-  // Every such action here goes through the vault's withReprompt(), which
-  // runs it at once for an ordinary item and only after the password is
-  // confirmed (RepromptConfirm.qml) for a flagged one. Protected: password,
-  // TOTP, card number and code, SSN, passport and licence numbers, hidden
-  // custom fields, notes, attachments, and editing.
+  // Every such action goes through the vault's withReprompt(), which runs a
+  // flagged item's only after the password is confirmed (RepromptConfirm.qml).
+  // Protected: password, TOTP, card number and code, SSN, passport and licence
+  // numbers, hidden custom fields, notes, attachments, and editing.
   function protect(item, action) {
     root.vault.withReprompt(item, action)
   }
 
   // Revealing asks; hiding never does.
   function toggleProtectedReveal(key) {
+    // A previewed item is opened before anything of it is shown.
+    root.vault.engagePreview()
     if (root.vault.isFieldRevealed(key)) root.vault.toggleFieldReveal(key)
     else root.protect(root.vault.detailItem, function() { root.vault.toggleFieldReveal(key) })
   }
@@ -207,8 +204,7 @@ Panel {
     root.vault.copyDetailField(field, label)
   }
 
-  // Enter, `y` and `p` on the detail screen: a card's number, else a login's
-  // password.
+  // Enter, `y`, `p` on the detail: a card's number, else a login's password.
   function copyPrimarySecret() {
     if (root.vault.detailIsCard) {
       if (root.vault.detailCard && root.vault.detailCard.number) {
@@ -220,8 +216,156 @@ Panel {
   }
 
   function editDetailItem() {
+    root.vault.engagePreview()
     var item = root.vault.detailItem
     if (item) root.protect(item, function() { root.vault.startEditItem(item) })
+  }
+
+  // The detail screen's letters, from the key catcher and the action palette.
+  function runDetailShortcut(lower) {
+    if (lower === "y" || lower === "p") {
+      root.copyPrimarySecret()
+    } else if (lower === "n") {
+      if (root.vault.detailIsCard && root.vault.detailCard && root.vault.detailCard.number) {
+        root.copyDetailSecret("cardNumber", "Card number")
+      }
+    } else if (lower === "k") {
+      if (root.vault.detailIsCard && root.vault.detailCard && root.vault.detailCard.code) {
+        root.copyDetailSecret("cardCode", "Security code")
+      }
+    } else if (lower === "u" || lower === "c") {
+      // `u` copies the identifier, `c` the contact address (both the
+      // username on a login).
+      if (root.vault.detailIsIdentity && root.vault.detailIdentity) {
+        if (lower === "c" && root.vault.detailIdentity.email) {
+          root.vault.copyToClipboard(root.vault.detailIdentity.email, "Email")
+        } else if (root.vault.detailIdentity.username) {
+          root.vault.copyToClipboard(root.vault.detailIdentity.username, "Username")
+        }
+      } else if (root.vault.detailItem && root.vault.detailItem.username) {
+        root.vault.copyToClipboard(root.vault.detailItem.username, "Username")
+      }
+    } else if (lower === "*") {
+      root.vault.toggleFavorite(root.vault.detailItem)
+    } else if (lower === "m") {
+      root.vault.copyDetailTotp()
+    } else if (lower === "e") {
+      root.editDetailItem()
+    } else if (lower === "v") {
+      if (root.vault.primaryRevealKey !== "") root.toggleProtectedReveal(root.vault.primaryRevealKey)
+    } else if (lower === "a") {
+      root.protect(root.vault.detailItem, function() { root.vault.saveAllAttachments() })
+    } else if (lower === "h") {
+      root.vault.openHistory()
+    } else if (lower === "b" || lower === "q") {
+      root.vault.currentScreen = "main"
+    }
+  }
+
+  // Ctrl+K: the commands of the highlighted row, or of the open item.
+  function openActionPalette() {
+    actionPalette.openFor()
+  }
+
+  // The item the palette was opened for, as the vault holds it now: the
+  // list's item with that id, or on the detail screen the open detail if it
+  // is still that item; null when a sync removed or replaced it. The open
+  // detail is an earlier copy, so it must also agree with the list about the
+  // re-prompt: a sync that turned it on must not leave the old answer in use.
+  function paletteItem(screen, itemId) {
+    if (itemId === "") return null
+    var fresh = null
+    var list = root.vault.items || []
+    for (var i = 0; i < list.length && !fresh; i++) {
+      if (list[i] && String(list[i].id) === itemId) fresh = list[i]
+    }
+    if (!fresh || screen !== "detail") return fresh
+    var detail = root.vault.detailItem
+    if (!detail || String(detail.id) !== itemId) return null
+    if (root.vault.itemNeedsReprompt(fresh) !== root.vault.itemNeedsReprompt(detail)) return null
+    return detail
+  }
+
+  // Runs a palette action through what its letter, or its field's copy button,
+  // runs. `screen` is the one the palette was opened from and `itemId` the
+  // item it was opened for: the action runs on that item, never on whatever
+  // row or detail is current by now, and does nothing if it is gone.
+  function runPaletteAction(action, screen, itemId) {
+    var item = root.paletteItem(screen, itemId)
+    if (!item) return
+    switch (action.id) {
+      case "largePassword": root.vault.openLargeType(item, "password", "Password"); return
+      case "largeCard": root.vault.openLargeType(item, "cardNumber", "Card number"); return
+      case "largeTotp": root.vault.openLargeType(item, "totp", "Verification code"); return
+    }
+    // A reference names a value without holding it: a plain copy, with no
+    // re-prompt and no timed clear.
+    if (String(action.id).indexOf("secretRef:") === 0) {
+      var uri = Model.secretReferenceUri(item, String(action.id).slice("secretRef:".length), root.vault.items)
+      if (uri) root.vault.copySetupSnippet(uri, "bw:// reference")
+      return
+    }
+    if (screen !== "detail") {
+      // The list's letters (p u m w e), on this item rather than the cursor's.
+      // Its copies close the panel as Enter's does (closeOnCopy), after any
+      // re-prompt; the letters themselves leave it open.
+      switch (action.id) {
+        case "copyPassword": root.vault.copyPassword(item, true); return
+        case "copyUsername": root.vault.copyUsername(item, true); return
+        case "copyTotp": if (item.hasTotp) root.vault.copyTotpCode(item, true); return
+        case "openWebsite": if (item.uris && item.uris.length > 0) root.vault.openUrl(item.uris[0]); return
+        case "openDetail": root.vault.openDetail(item); return
+        case "openAndArm": root.vault.openAndArm(item); return
+        case "toggleFavorite": root.vault.toggleFavorite(item); return
+        // The confirmation is on the detail screen.
+        case "share": root.vault.openDetail(item); root.vault.prepareShareViaSend(item); return
+      }
+      return
+    }
+    // Like x: asks first, and an SSH key has no Delete.
+    if (action.id === "delete") {
+      if (item.typeCode !== 5) root.vault.showDeleteConfirm = true
+      return
+    }
+    if (action.key) {
+      root.runDetailShortcut(action.key)
+      return
+    }
+    switch (action.id) {
+      case "share": root.vault.prepareShareViaSend(item); return
+      case "openWebsite": if (item.uris && item.uris.length > 0) root.vault.openUrl(item.uris[0]); return
+      case "openAndArm": root.vault.openAndArm(item); return
+      case "copyPublicKey": root.vault.copyToClipboard(item.publicKey, "Public key", "", "publicKey"); return
+      case "copyFingerprint": root.vault.copyToClipboard(item.fingerprint, "Fingerprint", "", "fingerprint"); return
+      case "copyCardholder": root.vault.copyToClipboard(root.vault.detailCard ? root.vault.detailCard.cardholderName : "", "Cardholder name"); return
+      case "copyCardBrand": root.vault.copyToClipboard(root.vault.detailCard ? root.vault.detailCard.brand : "", "Brand"); return
+      case "copyCardExpiry": root.vault.copyToClipboard(root.vault.detailCardExpiry, "Expiry"); return
+      case "copyIdentityName": root.vault.copyToClipboard(root.vault.detailIdentityName, "Name"); return
+      case "copyCompany": root.vault.copyToClipboard(root.vault.detailIdentity ? root.vault.detailIdentity.company : "", "Company"); return
+      case "copyPhone": root.vault.copyToClipboard(root.vault.detailIdentity ? root.vault.detailIdentity.phone : "", "Phone"); return
+      case "copyAddress": root.vault.copyToClipboard(root.vault.detailIdentityAddress, "Address"); return
+      case "copySsn": root.copyDetailSecret("ssn", "SSN"); return
+      case "copyPassport": root.copyDetailSecret("passportNumber", "Passport number"); return
+      case "copyLicense": root.copyDetailSecret("licenseNumber", "Licence number"); return
+      case "copyNotes": root.copyDetailSecret("notes", "Notes"); return
+    }
+    if (String(action.id).indexOf("customField:") === 0) {
+      var index = Number(String(action.id).slice("customField:".length))
+      var fields = item.fields || []
+      for (var i = 0; i < fields.length; i++) {
+        if (fields[i].index !== index) continue
+        // Hidden fields are protected; plain ones are not.
+        var modelData = fields[i]
+        if (modelData.sensitive) root.copyDetailSecret(action.id, modelData.name)
+        else root.vault.copyToClipboard(modelData.value, modelData.name)
+        return
+      }
+    }
+  }
+
+  // A value of the open item in large type; the vault asks any re-prompt.
+  function showDetailLargeType(key, label) {
+    root.vault.openLargeType(root.vault.detailItem, key, label)
   }
 
   // Whether an item carries the flag, for the lock glyph and masking.
@@ -241,12 +385,17 @@ Panel {
     }
   }
 
+  // Shift+Enter: open the website and arm (or copy) the password; anything
+  // that is not such a login does what Enter does.
+  function openAndArmOrEnter(item) {
+    if (item && !root.vault.openAndArm(item) && root.vault.currentScreen === "main") root.smartEnter(item)
+  }
+
   // Ctrl+C (Control alone) with auto-type on: copy and arm the login Enter
-  // acts on -- the open item on the detail screen, the highlighted row of the
-  // list, which is the top suggestion (or the first item) when the panel
-  // opens. Through copyPasswordAndArm(), so after any re-prompt. True when it
-  // took the key: something was armed, or its prompt shown. The callers say
-  // where it may run (the catcher unblocked, a search box with no selection).
+  // acts on -- the open item on the detail screen, else the highlighted row.
+  // Through copyPasswordAndArm(), so after any re-prompt. True when it took
+  // the key: something was armed, or its prompt shown. The callers say where
+  // it may run (the catcher unblocked, a search box with no selection).
   function armAutoTypeFromKey(event) {
     if ((event.modifiers & ~Qt.KeypadModifier) !== Qt.ControlModifier || event.key !== Qt.Key_C) return false
     if (!root.vault.autoTypeEnabled) return false
@@ -289,11 +438,9 @@ Panel {
   // -------------------------------------------------------------------------
   // Vault host
   // -------------------------------------------------------------------------
-  //
   // This widget exists per monitor; `vault` is the shared Service.qml, or a
-  // private one when the shell does not provide it (see
-  // Model.vaultHostDecision()). Never null: until resolved it is the bar's own
-  // inert standby vault.
+  // private one when the shell does not provide it (Model.vaultHostDecision()).
+  // Never null: until resolved it is the bar's own inert standby vault.
   //
   // A private vault may only mean the shell was slow to publish the service,
   // and with one per monitor a lock on one monitor is not a lock on the
@@ -401,57 +548,101 @@ Panel {
   // A private vault is this view's child and goes with it; the shared one stays.
   Component.onDestruction: if (root.resolvedVault) root.resolvedVault.detachView(root)
 
+  // The height the main column can have: the panel's cap less the card's own
+  // padding and border. A screen sizes its scrolling list from it.
+  readonly property real screenHeightBudget:
+    panel.fittedContentHeight(Style.space(640), Style.space(640)) - panel.verticalContentInset
+
   // Width reserved for the overlay scrollbar, so it never covers controls at
   // the right edge. Measured from a real scrollbar, with a floor for before it
   // has a size.
   readonly property real scrollGutter:
     Math.max(settingsScrollBar ? settingsScrollBar.implicitWidth : 0, Style.space(10))
 
-  // The section named by the pinned settings header. Held, not bound: it
-  // depends on delegate geometry only known after layout.
-  property var settingsStickyEntry: null
-
-  // The settings view's geometry, in one place.
-  function settingsViewportTop() { return settingsFlick ? settingsFlick.contentY : 0 }
-  function settingsRepeaterItem(i) {
-    return settingsRepeater ? settingsRepeater.itemAt(i) : null
+  // Scrolls the settings view just enough to show `row`, a row of its column
+  // (a category or a setting the keyboard moved to).
+  function revealSettingsRow(row) {
+    if (!row || !settingsFlick) return
+    if (row.y < settingsFlick.contentY) {
+      settingsFlick.contentY = Math.max(0, row.y - Style.space(8))
+    } else if (row.y + row.height > settingsFlick.contentY + settingsFlick.height) {
+      settingsFlick.contentY = Math.min(
+        Math.max(0, settingsFlick.contentHeight - settingsFlick.height),
+        row.y + row.height - settingsFlick.height + Style.space(8))
+    }
   }
 
-  // The section the view is inside: the last heading at or above the top,
-  // while its section is still on screen (so the header is named at the start
-  // and cleared below the last group). That section's in-list heading is drawn
-  // transparent so it does not appear twice.
-  function updateSettingsSticky() {
-    var entries = root.vault.settingsEntries
-    var top = settingsViewportTop()
-    var found = null
-
-    for (var i = 0; i < entries.length; i++) {
-      if (!entries[i] || entries[i].kind !== "group") continue
-      var row = settingsRepeaterItem(i)
-      if (!row) continue
-      // Still below the top edge: the previous section is current.
-      if (row.y > top + 1) break
-      if (top < settingsSectionEnd(i)) found = entries[i]
-    }
-    settingsStickyEntry = found
+  function openDependencies() {
+    root.vault.setupDismissed = false
+    root.vault.checkDependencies()
+    root.vault.currentScreen = "setup"
   }
 
-  // Where the section at `index` ends: the next heading, or the last settings
-  // row.
-  function settingsSectionEnd(index) {
-    var entries = root.vault.settingsEntries
-    for (var i = index + 1; i < entries.length; i++) {
-      if (!entries[i] || entries[i].kind !== "group") continue
-      var next = settingsRepeaterItem(i)
-      if (next) return next.y
-    }
-    for (var j = entries.length - 1; j > index; j--) {
-      var last = settingsRepeaterItem(j)
-      if (last) return last.y + last.height
-    }
-    var self = settingsRepeaterItem(index)
-    return self ? self.y + self.height : 0
+  // DetailField in the bar's foreground and font.
+  component VaultField: DetailField {
+    foreground: root.fg
+    fontFamily: root.fontFamily
+  }
+
+  // FormPickerRow in the bar's foreground and font.
+  component PickerRow: FormPickerRow {
+    foreground: root.fg
+    fontFamily: root.fontFamily
+  }
+
+  // Text in the bar's font. Plain: vault values are untrusted and Text would
+  // otherwise render markup in them.
+  component PanelText: Text {
+    textFormat: Text.PlainText
+    font.family: root.fontFamily
+  }
+
+  // The kit's Button in the bar's font.
+  component PanelButton: Button {
+    fontFamily: root.fontFamily
+  }
+
+  // A paragraph as wide as what it sits in, wrapped at words.
+  component PanelNote: PanelText {
+    width: parent ? parent.width : 0
+    wrapMode: Text.WordWrap
+  }
+
+  // The box a value of the open item or a generated one is shown in.
+  component ValueBox: BorderSurface {
+    radius: Style.cornerRadius
+    color: Style.hoverFillFor(root.fg, Color.accent)
+    borderSpec: Border.controlSpec("normal", root.fg, Color.accent)
+  }
+
+  // An item-form caption.
+  component FormCaption: PanelText {
+    color: root.dim; font.pixelSize: Style.font.caption; font.bold: true
+  }
+
+  // An item-form field: a caption over a LineField bound both ways by the
+  // caller (`text:` and `onTextChanged:`).
+  component FormLine: Column {
+    property alias label: formLineCaption.text
+    property alias placeholderText: formLineField.placeholderText
+    property alias text: formLineField.text
+    width: parent ? parent.width : 0
+    spacing: Style.space(3)
+    FormCaption { id: formLineCaption }
+    LineField { id: formLineField; width: parent.width }
+  }
+
+  // The same over a SecretField, for values the form keeps masked.
+  component FormSecret: Column {
+    id: formSecret
+    property alias label: formSecretCaption.text
+    property alias placeholderText: formSecretField.placeholderText
+    property alias text: formSecretField.text
+    property string iconFontFamily: root.fontFamily
+    width: parent ? parent.width : 0
+    spacing: Style.space(3)
+    FormCaption { id: formSecretCaption }
+    SecretField { id: formSecretField; width: parent.width; iconFontFamily: formSecret.iconFontFamily }
   }
 
   // A form row: label, optional caption note, and a NumberEntry.
@@ -467,22 +658,18 @@ Panel {
     width: parent ? parent.width : 0
     spacing: Style.space(10)
 
-    Text {
-      textFormat: Text.PlainText
+    PanelText {
       anchors.verticalCenter: parent.verticalCenter
       width: parent.width - Style.space(170)
       text: numberRow.label
       color: root.fg
-      font.family: root.fontFamily
       font.pixelSize: Style.font.body
     }
-    Text {
-      textFormat: Text.PlainText
+    PanelText {
       anchors.verticalCenter: parent.verticalCenter
       visible: numberRow.note !== ""
       text: numberRow.note
       color: root.dim
-      font.family: root.fontFamily
       font.pixelSize: Style.font.caption
     }
     NumberEntry {
@@ -517,15 +704,35 @@ Panel {
     fontSize: Style.font.caption
     horizontalPadding: Style.space(10)
     // The full value in the tooltip, neutralized too.
-    tooltipText: Model.plainLabel(name + " filter (" + shortcut + "): " + value)
+    tooltipText: Model.plainLabel(name + " filter (" + shortcut + "; Alt+" + shortcut.toUpperCase() + " cycles): " + value)
     onClicked: root.vault.toggleFilterGroup(group)
   }
 
   Component {
     id: shieldIconComp
 
+    // The shell scales this item so its painted bounds fill the bar's icon
+    // size, and counts every child in those bounds. So the item is sized to
+    // the shield's ink, plus room at the bottom right while a badge shows:
+    // the badge sits in that corner instead of being measured off a
+    // zero-sized parent (which put it top left and shrank the shield).
     Item {
-      anchors.fill: parent
+      id: shieldIcon
+
+      readonly property bool badged: root.vault.missingRequired.length > 0
+        || root.vault.status === "locked"
+      readonly property rect ink: shieldGlyphMetrics.tightBoundingRect
+      readonly property real badgeSize: Math.round(ink.height * 0.55)
+      readonly property real overhang: badged ? Math.round(badgeSize * 0.35) : 0
+
+      width: ink.width + overhang
+      height: ink.height + overhang
+
+      // Fixes the measured bounds to the item, overhang included.
+      Rectangle {
+        anchors.fill: parent
+        color: "transparent"
+      }
 
       // Constant Base Shield
       TextMetrics {
@@ -535,19 +742,16 @@ Panel {
         text: "󰞀"
       }
 
-      Text {
+      PanelText {
         id: shieldGlyph
-        textFormat: Text.PlainText
-        // NativeRendering, like Omarchy's own glyphs; QtRendering fringed the
-        // edges with colour.
-        anchors.centerIn: parent
-        anchors.horizontalCenterOffset: shieldGlyph.implicitWidth / 2
-          - (shieldGlyphMetrics.tightBoundingRect.x
-            + shieldGlyphMetrics.tightBoundingRect.width / 2)
+        // Ink at the item's top-left corner.
+        x: -shieldIcon.ink.x
+        y: -(shieldGlyph.baselineOffset + shieldIcon.ink.y)
         text: "󰞀"
-        font.family: root.fontFamily
         font.pixelSize: Style.bar.iconFont
         color: root.vault.colorizeIcon ? Color.accent : (bar ? bar.barForeground : Color.foreground)
+        // NativeRendering, like Omarchy's own glyphs; QtRendering fringed the
+        // edges with colour.
         renderType: Text.NativeRendering
       }
 
@@ -556,10 +760,8 @@ Panel {
         visible: root.vault.missingRequired.length > 0
         anchors.right: parent.right
         anchors.bottom: parent.bottom
-        anchors.rightMargin: -Style.space(2)
-        anchors.bottomMargin: -Style.space(2)
-        width: Style.space(10)
-        height: Style.space(10)
+        width: shieldIcon.badgeSize
+        height: shieldIcon.badgeSize
 
         Rectangle {
           anchors.fill: parent
@@ -567,12 +769,10 @@ Panel {
           color: bar ? bar.background : Color.background
         }
 
-        Text {
-          textFormat: Text.PlainText
+        PanelText {
           anchors.centerIn: parent
           text: "󰐕"
-          font.family: root.fontFamily
-          font.pixelSize: Style.space(8)
+          font.pixelSize: Math.round(shieldIcon.badgeSize * 0.8)
           color: bar ? bar.urgent : Color.urgent
           renderType: Text.NativeRendering
         }
@@ -583,10 +783,8 @@ Panel {
         visible: root.vault.status === "locked" && root.vault.missingRequired.length === 0
         anchors.right: parent.right
         anchors.bottom: parent.bottom
-        anchors.rightMargin: -Style.space(2)
-        anchors.bottomMargin: -Style.space(2)
-        width: Style.space(10)
-        height: Style.space(10)
+        width: shieldIcon.badgeSize
+        height: shieldIcon.badgeSize
 
         Rectangle {
           anchors.fill: parent
@@ -594,12 +792,10 @@ Panel {
           color: bar ? bar.background : Color.background
         }
 
-        Text {
-          textFormat: Text.PlainText
+        PanelText {
           anchors.centerIn: parent
           text: "󰌾"
-          font.family: root.fontFamily
-          font.pixelSize: Style.space(8)
+          font.pixelSize: Math.round(shieldIcon.badgeSize * 0.8)
           color: bar ? bar.barForeground : Color.foreground
           renderType: Text.NativeRendering
         }
@@ -625,6 +821,7 @@ Panel {
       }
       if (root.vault.status === "unlocked") {
         return "Bitwarden (" + (root.vault.items.length > 0 ? root.vault.items.length + " items" : "Unlocked") + ")"
+          + (root.vault.liveStatusSummary !== "" ? " · " + root.vault.liveStatusSummary : "")
       }
       if (root.vault.status === "locked") {
         return "Bitwarden (Locked)"
@@ -644,14 +841,88 @@ Panel {
   }
 
   // -------------------------------------------------------------------------
+  // Panel width
+  // -------------------------------------------------------------------------
+  // The vault list and an item's detail side by side (the `sideBySide`
+  // setting), as Bitwarden desktop draws them, in a panel wide enough for
+  // both. Only while unlocked: the lock and login screens keep the compact
+  // panel. A screen that cannot fit the split gets the compact layout instead.
+  readonly property int compactPanelWidth: Style.space(450)
+  readonly property int splitPanelWidth: Style.space(470)
+  readonly property bool splitView: root.vault.sideBySide && root.vault.status === "unlocked"
+    && panel.fittedContentWidth(root.splitPanelWidth) >= Style.space(440)
+  // Half each, less the gaps and divider.
+  readonly property int splitGutter: vaultSplit.spacing * 2 + 1
+  readonly property int splitListWidth: Math.round((vaultSplit.width - root.splitGutter) * 0.5)
+  readonly property int splitDetailWidth: vaultSplit.width - root.splitGutter - root.splitListWidth
+
+  // The view on screen says whether it draws a pane to preview into.
+  Binding {
+    target: root.vault
+    property: "previewPane"
+    value: root.splitView
+    when: root.opened
+    restoreMode: Binding.RestoreNone
+  }
+
+  // -------------------------------------------------------------------------
   // Popup window
   // -------------------------------------------------------------------------
+
+  LargeTypeOverlay {
+    panel: root
+    vault: root.vault
+    anchorItem: button
+  }
 
   SshApprovalPopup {
     id: sshApprovalPopup
     panel: root
     vault: root.vault
     anchorItem: button
+  }
+
+  // The quickAccess IPC's centered launcher, on this bar's monitor when it
+  // presents. The vault keeps it and this panel from showing at once.
+  QuickAccessOverlay {
+    id: quickAccessOverlay
+    panel: root
+    vault: root.vault
+    anchorItem: button
+  }
+
+  SecretApprovalPopup {
+    id: secretApprovalPopup
+    panel: root
+    vault: root.vault
+    anchorItem: button
+  }
+
+  // Alt+F / Alt+O / Alt+T step the folder, vault scope and type without a
+  // drawer (Shift reverses); Ctrl+Alt+<letter> opens that drawer, the same
+  // letters as the bare drawer keys. From the search box too, where bare
+  // letters are text. Keyed on event.key: Ctrl turns event.text into a
+  // control character.
+  function cycleFilterFromKey(event) {
+    if (root.vault.status !== "unlocked" || root.vault.currentScreen !== "main") return false
+    var group = event.key === Qt.Key_F ? "folders"
+      : event.key === Qt.Key_O ? "organizations"
+      : event.key === Qt.Key_T ? "types" : ""
+    if (group === "") return false
+    if (event.modifiers & Qt.ControlModifier) {
+      root.vault.toggleFilterGroup(group)
+      // The catcher drives an open drawer; in the box, the arrows would not.
+      if (root.vault.openFilterGroup !== "") keyCatcher.forceActiveFocus()
+      return true
+    }
+    var dir = (event.modifiers & Qt.ShiftModifier) ? -1 : 1
+    if (group === "types") {
+      root.vault.closeFilterGroup()
+      root.vault.cycleCategory(dir)
+    } else {
+      root.vault.cycleFilter(group, dir)
+    }
+    return true
   }
 
   KeyboardPanel {
@@ -674,7 +945,7 @@ Panel {
         : (root.vault.status === "unauthenticated"
           ? (root.vault.show2faField ? code2faField : emailField)
           : (unlockForm.focusField ? unlockForm.focusField : keyCatcher)))
-    contentWidth: panel.fittedContentWidth(Style.space(450))
+    contentWidth: panel.fittedContentWidth(root.splitView ? root.splitPanelWidth : root.compactPanelWidth)
     contentHeight: panel.fittedContentHeight(mainColumn.implicitHeight, Style.space(640) + root.vault.filterDrawerHeight)
 
     // Our letter shortcuts get the first look: PanelKeyCatcher would consume
@@ -699,10 +970,24 @@ Panel {
           return
         }
 
+        // Backspace steps back a level in Settings, as Escape does. Only
+        // while the catcher has the keys: in a field it deletes.
+        if (event.key === Qt.Key_Backspace && !(event.modifiers & ~Qt.KeypadModifier)
+            && root.vault.currentScreen === "settings" && !keyCatcher.blocked) {
+          root.vault.settingsBack()
+          event.accepted = true
+          return
+        }
+
         // Alt may arrive without text; fall back to the key code for A-Z.
         var t = event.text ? String(event.text).toLowerCase() : ""
         if (!t && event.key >= Qt.Key_A && event.key <= Qt.Key_Z) {
           t = String.fromCharCode(event.key).toLowerCase()
+        }
+
+        if ((event.modifiers & Qt.AltModifier) && root.cycleFilterFromKey(event)) {
+          event.accepted = true
+          return
         }
 
         if (event.modifiers & Qt.AltModifier) {
@@ -710,10 +995,34 @@ Panel {
           return
         }
 
-        // With auto-type on, Ctrl+C arms the highlighted login
-        // (armAutoTypeFromKey()). Only while the catcher has the keys: in a
-        // field it stays the field's own copy, except in the search box,
-        // which arms from its own handler. Anything else falls through.
+        // Ctrl+K: the action palette for the highlighted row or open item.
+        if ((event.modifiers & ~Qt.KeypadModifier) === Qt.ControlModifier && event.key === Qt.Key_K) {
+          root.openActionPalette()
+          event.accepted = true
+          return
+        }
+
+        // Shift+Enter, ahead of the catcher's plain Enter.
+        if ((event.key === Qt.Key_Return || event.key === Qt.Key_Enter)
+            && (event.modifiers & ~Qt.KeypadModifier) === Qt.ShiftModifier
+            && !keyCatcher.blocked && root.vault.openFilterGroup === ""
+            && (root.vault.currentScreen === "main" || root.vault.currentScreen === "detail")) {
+          root.openAndArmOrEnter(root.vault.currentScreen === "main"
+            ? root.vault.getSelectedItem() : root.vault.detailItem)
+          event.accepted = true
+          return
+        }
+
+        // Ctrl+L: the primary secret in large type.
+        if ((event.modifiers & ~Qt.KeypadModifier) === Qt.ControlModifier && event.key === Qt.Key_L) {
+          if (!actionPalette.shown) root.vault.showPrimaryLargeType()
+          event.accepted = true
+          return
+        }
+
+        // With auto-type on, Ctrl+C arms the highlighted login. Only while the
+        // catcher has the keys: in a field it stays the field's own copy,
+        // except in the search box, which arms from its own handler.
         if (!keyCatcher.blocked && root.armAutoTypeFromKey(event)) {
           event.accepted = true
           return
@@ -743,6 +1052,7 @@ Panel {
         || (root.vault.currentScreen === "fido")
         || (root.vault.currentScreen === "fingerprint")
         || (root.vault.currentScreen === "sends" && root.vault.sendMode === "create")
+        || actionPalette.shown
 
       // Holds the keyboard until an SSH request shown in the panel is armed
       // (see rearmSshKeys()). Escape is left to the dispatch, which denies.
@@ -770,8 +1080,7 @@ Panel {
           return
         }
         if (root.vault.currentScreen === "settings") {
-          if (dy !== 0) root.vault.moveSettingsCursor(dy)
-          else if (dx !== 0) root.vault.adjustSetting(dx)
+          root.vault.settingsMove(dx, dy)
           return
         }
         if (root.vault.currentScreen === "accounts") {
@@ -790,6 +1099,10 @@ Panel {
         if (root.vault.currentScreen === "main") {
           if (dy !== 0) root.vault.moveCursor(dy)
           else if (dx !== 0) root.vault.cycleCategory(dx)
+        } else if (root.vault.currentScreen === "detail" && root.splitView) {
+          // The list is beside the detail: the arrows walk it, and the
+          // detail follows.
+          if (dy !== 0) root.vault.browseDetail(dy)
         }
       }
       onActivateRequested: {
@@ -802,12 +1115,17 @@ Panel {
           root.vault.useGeneratedPassword()
           return
         }
+        // Watchtower's Rotate: Enter accepts, copied and saved.
+        if (root.vault.currentScreen === "generator" && root.vault.rotationActive) {
+          root.vault.acceptRotationPassword(false)
+          return
+        }
         if (root.vault.currentScreen === "sends" && root.vault.sendMode === "list") {
           if (root.vault.sendIndex < root.vault.sends.length) root.vault.copySendLink(root.vault.sends[root.vault.sendIndex])
           return
         }
         if (root.vault.currentScreen === "settings") {
-          root.vault.activateSettingRow()
+          root.vault.settingsActivate()
           return
         }
         if (root.vault.currentScreen === "accounts") {
@@ -822,58 +1140,40 @@ Panel {
           root.smartEnter(root.vault.getSelectedItem())
           return
         }
+        // The share question takes 1 or 2, not Enter.
+        if (root.vault.pendingShare) return
         // Enter copies the item's primary secret, like `y`: a login's password,
         // a card's number. Nothing on notes and identities.
         if (root.vault.currentScreen === "detail") root.copyPrimarySecret()
       }
+      // The kit turns x (and Delete) into this signal, never a text key.
+      onDeleteRequested: {
+        if (root.vault.currentScreen === "sends" && root.vault.sendMode === "list") {
+          if (root.vault.sendIndex < root.vault.sends.length) root.vault.deleteSend(root.vault.sends[root.vault.sendIndex])
+        } else if (root.vault.currentScreen === "detail") {
+          // Asks first (the confirmation banner).
+          if (root.vault.detailItem && root.vault.detailItem.typeCode !== 5) root.vault.showDeleteConfirm = true
+        }
+      }
       onTextKey: function(key) {
         var lower = String(key).toLowerCase()
+        if (root.vault.pendingShare && root.vault.currentScreen === "detail") {
+          var choice = root.vault.pendingShare.options[Number(lower) - 1]
+          if (choice) root.vault.confirmShareViaSend(choice.id)
+          return
+        }
         if (root.vault.currentScreen === "sends" && root.vault.sendMode === "list") {
           if (lower === "n") root.vault.beginCreateSend()
           else if (lower === "r") root.vault.loadSends()
-          else if (lower === "x" && root.vault.sendIndex < root.vault.sends.length) root.vault.deleteSend(root.vault.sends[root.vault.sendIndex])
           return
         }
         if (root.vault.currentScreen === "main") {
           if (lower === "/") searchField.forceActiveFocus()
           else root.vault.runShortcut(lower)
         } else if (root.vault.currentScreen === "detail") {
-          // `y` copies the item's primary secret (password or card number).
-          if (lower === "y" || lower === "p") {
-            root.copyPrimarySecret()
-          } else if (lower === "n") {
-            if (root.vault.detailIsCard && root.vault.detailCard && root.vault.detailCard.number) {
-              root.copyDetailSecret("cardNumber", "Card number")
-            }
-          } else if (lower === "k") {
-            if (root.vault.detailIsCard && root.vault.detailCard && root.vault.detailCard.code) {
-              root.copyDetailSecret("cardCode", "Security code")
-            }
-          } else if (lower === "u" || lower === "c") {
-            // `u` copies the identifier, `c` the contact address (both the
-            // username on a login).
-            if (root.vault.detailIsIdentity && root.vault.detailIdentity) {
-              if (lower === "c" && root.vault.detailIdentity.email) {
-                root.vault.copyToClipboard(root.vault.detailIdentity.email, "Email")
-              } else if (root.vault.detailIdentity.username) {
-                root.vault.copyToClipboard(root.vault.detailIdentity.username, "Username")
-              }
-            } else if (root.vault.detailItem && root.vault.detailItem.username) {
-              root.vault.copyToClipboard(root.vault.detailItem.username, "Username")
-            }
-          } else if (lower === "m") {
-            root.vault.copyDetailTotp()
-          } else if (lower === "e") {
-            root.editDetailItem()
-          } else if (lower === "x") {
-            if (root.vault.detailItem && root.vault.detailItem.typeCode !== 5) root.vault.showDeleteConfirm = true
-          } else if (lower === "v") {
-            if (root.vault.primaryRevealKey !== "") root.toggleProtectedReveal(root.vault.primaryRevealKey)
-          } else if (lower === "a") {
-            root.protect(root.vault.detailItem, function() { root.vault.saveAllAttachments() })
-          } else if (lower === "b" || lower === "q") {
-            root.vault.currentScreen = "main"
-          }
+          root.runDetailShortcut(lower)
+        } else if (root.vault.currentScreen === "history") {
+          if (lower === "b" || lower === "q") root.vault.closeHistory()
         }
       }
 
@@ -893,7 +1193,10 @@ Panel {
               if (root.userSyncing) return "Syncing..."
               if (root.vault.isLoading && root.vault.items.length === 0) return "Loading items..."
               // `bw status` can lag the list; show the count meanwhile.
-              return root.vault.userEmail || (root.vault.filteredItems.length + " items")
+              // The wide header has room for the sync time too; the compact
+              // one leaves it to the footer.
+              return (root.vault.userEmail || (root.vault.filteredItems.length + " items"))
+                + (root.splitView && root.vault.lastSyncLabel !== "" ? " · Synced " + root.vault.lastSyncLabel : "")
             }
             if (root.vault.status === "locked") return "Vault Locked"
             if (root.vault.status === "checking") return "Checking status..."
@@ -915,7 +1218,8 @@ Panel {
 
             // New Item Button
             PanelActionButton {
-              visible: root.vault.status === "unlocked" && root.vault.activeScreen === "main"
+              visible: root.vault.status === "unlocked"
+                && (root.vault.activeScreen === "main" || (root.splitView && root.vault.activeScreen === "detail"))
               iconText: "󰐕"
               tooltipText: "New item (n)"
               fontFamily: root.fontFamily
@@ -927,6 +1231,7 @@ Panel {
               visible: root.vault.status === "unlocked"
               iconText: "󰑐"
               tooltipText: root.userSyncing ? "Syncing..." : "Sync vault (r)"
+                + (root.vault.lastSyncLabel !== "" ? " · Last synced " + root.vault.lastSyncLabel : "")
               fontFamily: root.fontFamily
               enabled: !root.userSyncing
               onClicked: root.vault.syncVault()
@@ -939,6 +1244,15 @@ Panel {
               tooltipText: "Bitwarden Send (Alt+S)"
               fontFamily: root.fontFamily
               onClicked: root.vault.openSends()
+            }
+
+            // Watchtower (vault health) Button
+            PanelActionButton {
+              visible: root.vault.status === "unlocked" && root.vault.activeScreen !== "watchtower"
+              iconText: "󰒃"
+              tooltipText: "Vault health (Alt+H)"
+              fontFamily: root.fontFamily
+              onClicked: root.vault.openWatchtower()
             }
 
             // Generator Button
@@ -988,6 +1302,11 @@ Panel {
           }
         }
 
+        LiveStatusStrip {
+          panel: root
+          vault: root.vault
+        }
+
         // -------------------------------------------------------------------
         // TOTP follow-up banner
         // -------------------------------------------------------------------
@@ -1005,12 +1324,10 @@ Panel {
             anchors.rightMargin: Style.space(10)
             spacing: Style.space(8)
 
-            Text {
-              textFormat: Text.PlainText
+            PanelText {
               anchors.verticalCenter: parent.verticalCenter
               text: "󰄬"
               color: Color.accent
-              font.family: root.fontFamily
               font.pixelSize: Style.font.body
             }
 
@@ -1019,37 +1336,120 @@ Panel {
               width: parent.width - copyFollowupTotpBtn.width - Style.space(40)
               spacing: 1
 
-              Text {
-                textFormat: Text.PlainText
+              PanelText {
                 text: "Password copied! Press Enter for TOTP"
                 color: root.fg
-                font.family: root.fontFamily
                 font.pixelSize: Style.font.bodySmall
                 font.bold: true
               }
 
-              Text {
-                textFormat: Text.PlainText
+              PanelText {
                 text: root.vault.totpFollowupCode ? ("Code: " + root.vault.totpFollowupCode + " (expires in " + root.vault.totpSecRemaining + "s)") : "Fetching 2FA code..."
                 color: Color.accent
-                font.family: root.fontFamily
                 font.pixelSize: Style.font.caption
               }
             }
 
-            Button {
+            PanelButton {
               id: copyFollowupTotpBtn
               anchors.verticalCenter: parent.verticalCenter
               text: "Copy TOTP (Enter)"
               selected: true
               accent: Color.accent
-              fontFamily: root.fontFamily
               fontSize: Style.font.caption
               onClicked: {
                 var item = root.vault.totpFollowupItem
                 if (item) root.protect(item, function() { root.vault.copyTotpCode(item) })
                 root.vault.totpFollowupActive = false
               }
+            }
+          }
+        }
+
+        // -------------------------------------------------------------------
+        // Guided rotation banner (Watchtower's Rotate)
+        // -------------------------------------------------------------------
+        // On every screen while a rotation is open, so a password that did
+        // not save is retried or discarded and never forgotten about; then
+        // the confirmation, with the website to change it on.
+        BorderSurface {
+          id: rotationBanner
+          readonly property var saved: root.vault.rotationActive ? null : root.vault.rotationSaved
+          visible: root.vault.status === "unlocked" && (root.vault.rotationActive || saved !== null)
+          width: parent.width
+          implicitHeight: rotationBannerRow.implicitHeight + Style.space(12)
+          color: Util.alpha(Color.accent, 0.2)
+          radius: Style.cornerRadius
+          borderSpec: Border.surfaceSpec("menu", "border", Color.accent, 1)
+
+          Row {
+            id: rotationBannerRow
+            anchors.centerIn: parent
+            width: parent.width - Style.space(16)
+            spacing: Style.space(8)
+
+            Column {
+              anchors.verticalCenter: parent.verticalCenter
+              width: parent.width - rotationDiscardBtn.width - Style.space(8)
+                - (rotationRetryBtn.visible ? rotationRetryBtn.width + Style.space(8) : 0)
+                - (rotationOpenBtn.visible ? rotationOpenBtn.width + Style.space(8) : 0)
+              spacing: 1
+
+              PanelText {
+                width: parent.width
+                text: rotationBanner.saved ? "Saved new password for " + rotationBanner.saved.name
+                  : "Rotating password for " + root.vault.rotationItemName
+                color: root.fg
+                font.pixelSize: Style.font.bodySmall
+                font.bold: true
+                elide: Text.ElideRight
+              }
+
+              PanelText {
+                width: parent.width
+                text: rotationBanner.saved
+                  ? "Saved to vault -- old password kept in history (h on the login). Change it on the website now."
+                  : root.vault.rotationSaving ? "Saving to vault..."
+                  : root.vault.rotationStaged
+                  ? "Not saved yet. It is still in the clipboard: Retry save, or Discard. Locking first discards it."
+                  : "Generate a password and accept it: it is copied and saved to the vault, the old one kept in history."
+                color: Color.accent
+                font.pixelSize: Style.font.caption
+                wrapMode: Text.WordWrap
+              }
+            }
+
+            // Only after a save that did not go through.
+            PanelButton {
+              id: rotationRetryBtn
+              visible: !rotationBanner.saved && root.vault.rotationStaged && !root.vault.rotationSaving
+              anchors.verticalCenter: parent.verticalCenter
+              text: "Retry save"
+              selected: true
+              accent: Color.accent
+              fontSize: Style.font.caption
+              onClicked: root.vault.saveRotation()
+            }
+
+            PanelButton {
+              id: rotationOpenBtn
+              visible: rotationBanner.saved !== null && rotationBanner.saved.url !== ""
+              anchors.verticalCenter: parent.verticalCenter
+              text: "Open Site"
+              iconText: "󰏌"
+              selected: true
+              accent: Color.accent
+              fontSize: Style.font.caption
+              onClicked: root.vault.openUrl(rotationBanner.saved.url)
+            }
+
+            PanelButton {
+              id: rotationDiscardBtn
+              anchors.verticalCenter: parent.verticalCenter
+              text: rotationBanner.saved ? "Dismiss" : "Discard"
+              fontSize: Style.font.caption
+              enabled: rotationBanner.saved !== null || !root.vault.rotationSaving
+              onClicked: rotationBanner.saved ? root.vault.dismissRotationSaved() : root.vault.discardRotation()
             }
           }
         }
@@ -1070,19 +1470,15 @@ Panel {
             anchors.centerIn: parent
             width: parent.width - Style.space(16)
             spacing: Style.space(8)
-            Text {
-              textFormat: Text.PlainText
+            PanelText {
               text: "󰀪"
               color: Color.urgent
-              font.family: root.fontFamily
               font.pixelSize: Style.font.body
             }
-            Text {
+            PanelText {
               id: sshDevHelperText
-              textFormat: Text.PlainText
               text: Model.sshAgentDevelopmentHelperWarning(root.vault.sshAgentHelper)
               color: root.fg
-              font.family: root.fontFamily
               font.pixelSize: Style.font.bodySmall
               wrapMode: Text.Wrap
               width: parent.width - Style.space(24)
@@ -1117,19 +1513,15 @@ Panel {
             anchors.centerIn: parent
             width: parent.width - Style.space(16)
             spacing: Style.space(8)
-            Text {
-              textFormat: Text.PlainText
+            PanelText {
               text: "󰀪"
               color: Color.urgent
-              font.family: root.fontFamily
               font.pixelSize: Style.font.body
             }
-            Text {
+            PanelText {
               id: vaultHelperText
-              textFormat: Text.PlainText
               text: root.vault.vaultHelperWarning
               color: root.fg
-              font.family: root.fontFamily
               font.pixelSize: Style.font.bodySmall
               wrapMode: Text.Wrap
               width: parent.width - Style.space(24)
@@ -1154,11 +1546,9 @@ Panel {
             anchors.centerIn: parent
             width: parent.width - Style.space(16)
             spacing: Style.space(8)
-            Text {
-              textFormat: Text.PlainText
+            PanelText {
               text: "󰀪"
               color: Color.urgent
-              font.family: root.fontFamily
               font.pixelSize: Style.font.body
             }
             Column {
@@ -1166,22 +1556,18 @@ Panel {
               width: parent.width - Style.space(24)
               spacing: Style.space(8)
 
-              Text {
-                id: sshCooldownBannerText
-                textFormat: Text.PlainText
+              PanelText {
                 text: root.vault.sshCooldownStatus.message
                 color: root.fg
-                font.family: root.fontFamily
                 font.pixelSize: Style.font.bodySmall
                 wrapMode: Text.Wrap
                 width: parent.width
               }
 
-              Button {
+              PanelButton {
                 text: "Resume Signing Now"
                 iconText: "󰐊"
                 tooltipText: "End the cooldown; the next signing request asks again"
-                fontFamily: root.fontFamily
                 fontSize: Style.font.bodySmall
                 onClicked: root.vault.resumeSshSigning()
               }
@@ -1192,19 +1578,12 @@ Panel {
         // -------------------------------------------------------------------
         // SCREEN 0f: BITWARDEN SEND
         // -------------------------------------------------------------------
-        Flickable {
+        PanelFlick {
           id: sendFlick
           visible: root.vault.activeScreen === "sends"
           width: parent.width
           height: Math.min(Style.space(520), sendCol.implicitHeight)
-          contentWidth: width
           contentHeight: sendCol.implicitHeight
-          clip: true
-          boundsBehavior: Flickable.StopAtBounds
-          flickableDirection: Flickable.VerticalFlick
-          ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
-
-          WheelScroll { view: sendFlick }
 
           Column {
             id: sendCol
@@ -1217,10 +1596,9 @@ Panel {
               width: parent.width
               spacing: Style.space(8)
 
-              Button {
+              PanelButton {
                 text: root.vault.sendMode === "create" ? "Back to Sends" : "Back (Esc)"
                 iconText: "󰁍"
-                fontFamily: root.fontFamily
                 fontSize: Style.font.bodySmall
                 onClicked: {
                   if (root.vault.sendMode === "create") { root.vault.sendError = ""; root.vault.sendMode = "list" }
@@ -1228,37 +1606,31 @@ Panel {
                 }
               }
 
-              Button {
+              PanelButton {
                 visible: root.vault.sendMode === "list"
                 text: "New Send"
                 iconText: "󰐕"
                 selected: true
                 accent: Color.accent
-                fontFamily: root.fontFamily
                 fontSize: Style.font.bodySmall
                 onClicked: root.vault.beginCreateSend()
               }
 
-              Button {
+              PanelButton {
                 visible: root.vault.sendMode === "list"
                 text: "Refresh"
                 iconText: "󰑐"
                 iconSpinning: root.vault.sendsLoading
-                fontFamily: root.fontFamily
                 fontSize: Style.font.bodySmall
                 onClicked: root.vault.loadSends()
               }
             }
 
-            Text {
-              textFormat: Text.PlainText
+            PanelNote {
               visible: root.vault.sendError !== ""
-              width: parent.width
               text: root.vault.sendError
               color: root.urgent
-              font.family: root.fontFamily
               font.pixelSize: Style.font.bodySmall
-              wrapMode: Text.WordWrap
             }
 
             // ---------------- list ----------------
@@ -1267,23 +1639,17 @@ Panel {
               width: parent.width
               spacing: Style.space(8)
 
-              Text {
-                textFormat: Text.PlainText
+              PanelNote {
                 visible: !root.vault.sendsLoading && root.vault.sends.length === 0
-                width: parent.width
                 text: "No Sends yet. A Send shares a secret through a link that expires on its own -- useful for handing someone a credential without it living in a chat log."
                 color: root.dim
-                font.family: root.fontFamily
                 font.pixelSize: Style.font.bodySmall
-                wrapMode: Text.WordWrap
               }
 
-              Text {
-                textFormat: Text.PlainText
+              PanelText {
                 visible: root.vault.sendsLoading
                 text: "Loading Sends..."
                 color: root.dim
-                font.family: root.fontFamily
                 font.pixelSize: Style.font.bodySmall
               }
 
@@ -1312,12 +1678,10 @@ Panel {
                     anchors.margins: Style.space(8)
                     spacing: Style.space(8)
 
-                    Text {
-                      textFormat: Text.PlainText
+                    PanelText {
                       anchors.verticalCenter: parent.verticalCenter
                       text: modelData.isFile ? "󰈤" : "󰈙"
                       color: Color.accent
-                      font.family: root.fontFamily
                       font.pixelSize: Style.font.subtitle
                     }
 
@@ -1326,12 +1690,10 @@ Panel {
                       width: parent.width - Style.space(110)
                       spacing: Style.space(2)
 
-                      Text {
-                        textFormat: Text.PlainText
+                      PanelText {
                         width: parent.width
                         text: modelData.name
                         color: root.fg
-                        font.family: root.fontFamily
                         font.pixelSize: Style.font.body
                         font.bold: true
                         elide: Text.ElideRight
@@ -1340,26 +1702,20 @@ Panel {
                       Row {
                         spacing: Style.space(6)
 
-                        Text {
-                          textFormat: Text.PlainText
+                        PanelText {
                           text: Model.sendExpiryLabel(modelData, Date.now())
                           color: Model.sendExpiryLabel(modelData, Date.now()) === "expired" ? root.urgent : root.dim
-                          font.family: root.fontFamily
                           font.pixelSize: Style.font.caption
                         }
-                        Text {
-                          textFormat: Text.PlainText
+                        PanelText {
                           text: "\u00b7 " + Model.sendAccessLabel(modelData)
                           color: root.dim
-                          font.family: root.fontFamily
                           font.pixelSize: Style.font.caption
                         }
-                        Text {
-                          textFormat: Text.PlainText
+                        PanelText {
                           visible: modelData.passwordSet
                           text: "\u00b7 󰌾 password"
                           color: Color.accent
-                          font.family: root.fontFamily
                           font.pixelSize: Style.font.caption
                         }
                       }
@@ -1406,6 +1762,8 @@ Panel {
               LineField {
                 id: sendTextField
                 width: parent.width
+                // A shared item's text has several lines, all to be reviewed.
+                height: Math.max(implicitHeight, contentHeight + 2 * verticalPadding + Style.space(4))
                 placeholderText: "The secret to share..."
                 text: root.vault.sendFormText
                 onTextChanged: root.vault.sendFormText = text
@@ -1416,12 +1774,11 @@ Panel {
                 width: parent.width
                 spacing: Style.space(6)
 
-                Button {
+                PanelButton {
                   text: "Hide text by default"
                   tooltipText: "The recipient must click to reveal it"
                   selected: root.vault.sendFormHidden
                   accent: Color.accent
-                  fontFamily: root.fontFamily
                   fontSize: Style.font.caption
                   onClicked: root.vault.sendFormHidden = !root.vault.sendFormHidden
                 }
@@ -1457,14 +1814,13 @@ Panel {
                 enabled: !root.vault.sendBusy
               }
 
-              Button {
+              PanelButton {
                 width: parent.width
                 text: root.vault.sendBusy ? "Creating..." : "Create Send & Copy Link"
                 iconText: root.vault.sendBusy ? "󰑐" : "󰒗"
                 iconSpinning: root.vault.sendBusy
                 selected: true
                 accent: Color.accent
-                fontFamily: root.fontFamily
                 enabled: !root.vault.sendBusy
                 onClicked: root.vault.submitCreateSend()
               }
@@ -1482,29 +1838,12 @@ Panel {
 
           PanelSeparator { width: parent.width }
 
-          Column {
+          ScreenIntro {
+            panel: root
             width: parent.width
-            spacing: Style.space(4)
-
-            Text {
-              textFormat: Text.PlainText
-              text: "Accounts"
-              color: root.fg
-              font.family: root.fontFamily
-              font.pixelSize: Style.font.title
-              font.bold: true
-            }
-
-            Text {
-              textFormat: Text.PlainText
-              width: parent.width
-              text: "Each account keeps its own sign-in and its own PIN, fingerprint and FIDO2 unlock. "
-                + "Only one is unlocked at a time: switching locks the current one."
-              color: root.dim
-              font.family: root.fontFamily
-              font.pixelSize: Style.font.bodySmall
-              wrapMode: Text.WordWrap
-            }
+            title: "Accounts"
+            body: "Each account keeps its own sign-in and its own PIN, fingerprint and FIDO2 unlock. "
+              + "Only one is unlocked at a time: switching locks the current one."
           }
 
           Repeater {
@@ -1523,35 +1862,29 @@ Panel {
             }
           }
 
-          Text {
-            textFormat: Text.PlainText
+          PanelNote {
             visible: root.vault.accountRows.length === 0
-            width: parent.width
             text: "No accounts yet. Log in to add the first one."
             color: root.dim
-            font.family: root.fontFamily
             font.pixelSize: Style.font.bodySmall
-            wrapMode: Text.WordWrap
           }
 
           Row {
             width: parent.width
             spacing: Style.space(8)
 
-            Button {
+            PanelButton {
               text: "Add Account"
               iconText: "󰐕"
               selected: root.vault.accountIndex === root.vault.accountRows.length
               accent: Color.accent
-              fontFamily: root.fontFamily
               enabled: root.vault.canChangeAccount() && !root.vault.accountsFull
               onClicked: root.vault.beginAddAccount()
             }
 
-            Button {
+            PanelButton {
               text: "Back"
               iconText: "󰁍"
-              fontFamily: root.fontFamily
               onClicked: root.vault.closeAccounts()
             }
           }
@@ -1560,19 +1893,12 @@ Panel {
         // -------------------------------------------------------------------
         // SCREEN 0e: FINGERPRINT SETUP
         // -------------------------------------------------------------------
-        Flickable {
+        PanelFlick {
           id: fpFlick
           visible: root.vault.activeScreen === "fingerprint"
           width: parent.width
           height: Math.min(Style.space(520), fpCol.implicitHeight)
-          contentWidth: width
           contentHeight: fpCol.implicitHeight
-          clip: true
-          boundsBehavior: Flickable.StopAtBounds
-          flickableDirection: Flickable.VerticalFlick
-          ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
-
-          WheelScroll { view: fpFlick }
 
           Column {
             id: fpCol
@@ -1581,37 +1907,16 @@ Panel {
 
             PanelSeparator { width: parent.width }
 
-            Column {
+            ScreenIntro {
+              panel: root
               width: parent.width
-              spacing: Style.space(4)
+              title: "Enable fingerprint unlock"
+              body: "A fingerprint proves you are present but releases no secret, so it cannot decrypt anything by itself. Your master password is already stored encrypted and sealed to this machine; enabling this adds a way for a verified fingerprint to open it."
 
-              Text {
-                textFormat: Text.PlainText
-                text: "Enable fingerprint unlock"
-                color: root.fg
-                font.family: root.fontFamily
-                font.pixelSize: Style.font.title
-                font.bold: true
-              }
-
-              Text {
-                textFormat: Text.PlainText
-                width: parent.width
-                text: "A fingerprint proves you are present but releases no secret, so it cannot decrypt anything by itself. Your master password is already stored encrypted and sealed to this machine; enabling this adds a way for a verified fingerprint to open it."
-                color: root.dim
-                font.family: root.fontFamily
-                font.pixelSize: Style.font.bodySmall
-                wrapMode: Text.WordWrap
-              }
-
-              Text {
-                textFormat: Text.PlainText
-                width: parent.width
+              PanelNote {
                 text: "Honest limit: with fingerprint unlock on, a program running as you while you are logged in can open the stored password without your finger. A PIN or a FIDO2 key cannot be bypassed that way."
                 color: root.urgent
-                font.family: root.fontFamily
                 font.pixelSize: Style.font.caption
-                wrapMode: Text.WordWrap
               }
             }
 
@@ -1633,42 +1938,44 @@ Panel {
                 enabled: !root.vault.fpBusy
               }
 
-              Text {
-                textFormat: Text.PlainText
+              PanelNote {
                 visible: root.vault.fpError !== ""
-                width: parent.width
                 text: root.vault.fpError
                 color: root.urgent
-                font.family: root.fontFamily
                 font.pixelSize: Style.font.bodySmall
-                wrapMode: Text.WordWrap
               }
 
               Row {
                 width: parent.width
                 spacing: Style.space(8)
 
-                Button {
+                PanelButton {
                   text: root.vault.fpBusy ? "Checking..." : "Enable"
                   iconText: root.vault.fpBusy ? "󰑐" : "󰈷"
                   iconSpinning: root.vault.fpBusy
                   selected: true
                   accent: Color.accent
-                  fontFamily: root.fontFamily
                   enabled: !root.vault.fpBusy
                   onClicked: root.vault.submitFingerprintSetup()
                 }
 
-                Button {
+                PanelButton {
                   text: "Cancel"
                   iconText: "󰅖"
-                  fontFamily: root.fontFamily
                   enabled: !root.vault.fpBusy
                   onClicked: { root.vault.fpError = ""; root.vault.currentScreen = "settings" }
                 }
               }
             }
           }
+        }
+
+        // -------------------------------------------------------------------
+        // SCREEN 0w: WATCHTOWER (vault health), in WatchtowerScreen.qml.
+        // -------------------------------------------------------------------
+        WatchtowerScreen {
+          panel: root
+          vault: root.vault
         }
 
         // -------------------------------------------------------------------
@@ -1682,19 +1989,12 @@ Panel {
         // -------------------------------------------------------------------
         // SCREEN 0d: GENERATOR
         // -------------------------------------------------------------------
-        Flickable {
+        PanelFlick {
           id: genFlick
           visible: root.vault.activeScreen === "generator"
           width: parent.width
           height: Math.min(Style.space(520), genCol.implicitHeight)
-          contentWidth: width
           contentHeight: genCol.implicitHeight
-          clip: true
-          boundsBehavior: Flickable.StopAtBounds
-          flickableDirection: Flickable.VerticalFlick
-          ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
-
-          WheelScroll { view: genFlick }
 
           Column {
             id: genCol
@@ -1703,25 +2003,46 @@ Panel {
 
             PanelSeparator { width: parent.width }
 
-            Row {
+            Flow {
               width: parent.width
               spacing: Style.space(8)
 
-              Button {
+              // A rotation (Watchtower's Rotate): accepting the value copies
+              // it and saves it to the vault; this one also opens the
+              // login's website.
+              PanelButton {
+                visible: root.vault.rotationActive && !root.vault.generatorFeedsForm
+                text: "Copy, Save & Open Site"
+                iconText: "󰏌"
+                fontSize: Style.font.bodySmall
+                selected: true
+                accent: Color.accent
+                enabled: !root.vault.genBusy && root.vault.genValue !== "" && !root.vault.rotationSaving && !root.vault.rotationStaged
+                onClicked: root.vault.acceptRotationPassword(true)
+              }
+
+              PanelButton {
+                visible: root.vault.rotationActive && !root.vault.generatorFeedsForm
+                text: "Copy & Save (Enter)"
+                iconText: "󰆓"
+                fontSize: Style.font.bodySmall
+                enabled: !root.vault.genBusy && root.vault.genValue !== "" && !root.vault.rotationSaving && !root.vault.rotationStaged
+                onClicked: root.vault.acceptRotationPassword(false)
+              }
+
+              PanelButton {
                 text: root.vault.generatorFeedsForm ? "Back to item (Esc)" : "Back (Esc)"
                 iconText: "󰁍"
-                fontFamily: root.fontFamily
                 fontSize: Style.font.bodySmall
                 onClicked: root.vault.closeGenerator()
               }
 
               // Only when opened from the item form: fill its password field
               // and return.
-              Button {
+              PanelButton {
                 visible: root.vault.generatorFeedsForm
                 text: "Use this password (Enter)"
                 iconText: "󰄬"
-                fontFamily: root.fontFamily
                 fontSize: Style.font.bodySmall
                 selected: true
                 accent: Color.accent
@@ -1731,12 +2052,9 @@ Panel {
             }
 
             // Generated value
-            BorderSurface {
+            ValueBox {
               width: parent.width
               implicitHeight: Style.space(58)
-              radius: Style.cornerRadius
-              color: Style.hoverFillFor(root.fg, Color.accent)
-              borderSpec: Border.controlSpec("normal", root.fg, Color.accent)
 
               Row {
                 anchors.fill: parent
@@ -1744,13 +2062,11 @@ Panel {
                 anchors.rightMargin: Style.space(6)
                 spacing: Style.space(4)
 
-                Text {
-                  textFormat: Text.PlainText
+                PanelText {
                   anchors.verticalCenter: parent.verticalCenter
                   width: parent.width - Style.space(90)
                   text: root.vault.genBusy ? "Generating..." : (root.vault.genValue || "-")
                   color: Color.accent
-                  font.family: root.fontFamily
                   font.pixelSize: Style.font.subtitle
                   font.bold: true
                   wrapMode: Text.WrapAnywhere
@@ -1770,7 +2086,7 @@ Panel {
                 PanelActionButton {
                   anchors.verticalCenter: parent.verticalCenter
                   iconText: "󰆏"
-                  tooltipText: "Copy"
+                  tooltipText: root.vault.rotationActive && !root.vault.generatorFeedsForm ? "Copy & save to vault" : "Copy"
                   fontFamily: root.fontFamily
                   enabled: !root.vault.genBusy && root.vault.genValue !== ""
                   onClicked: root.vault.copyGenerated()
@@ -1787,20 +2103,16 @@ Panel {
 
               Row {
                 width: parent.width
-                Text {
-                  textFormat: Text.PlainText
+                PanelText {
                   text: parent.parent.strength.label
                   color: Color.accent
-                  font.family: root.fontFamily
                   font.pixelSize: Style.font.caption
                   font.bold: true
                 }
                 Item { width: Style.space(6); height: 1 }
-                Text {
-                  textFormat: Text.PlainText
+                PanelText {
                   text: "~" + parent.parent.strength.bits + " bits of entropy"
                   color: root.dim
-                  font.family: root.fontFamily
                   font.pixelSize: Style.font.caption
                 }
               }
@@ -1827,22 +2139,20 @@ Panel {
               width: parent.width
               spacing: Style.space(8)
 
-              Button {
+              PanelButton {
                 text: "Password"
                 iconText: "󰌆"
                 selected: root.vault.genOpts.type === "password"
                 accent: Color.accent
-                fontFamily: root.fontFamily
                 fontSize: Style.font.bodySmall
                 onClicked: root.vault.setGenOpt("type", "password")
               }
 
-              Button {
+              PanelButton {
                 text: "Passphrase"
                 iconText: "󰈚"
                 selected: root.vault.genOpts.type === "passphrase"
                 accent: Color.accent
-                fontFamily: root.fontFamily
                 fontSize: Style.font.bodySmall
                 onClicked: root.vault.setGenOpt("type", "passphrase")
               }
@@ -1866,99 +2176,60 @@ Panel {
                 width: parent.width
                 spacing: Style.space(6)
 
-                Button {
+                PanelButton {
                   text: "A-Z"
                   selected: root.vault.genOpts.uppercase
                   accent: Color.accent
-                  fontFamily: root.fontFamily
                   fontSize: Style.font.bodySmall
                   onClicked: root.vault.setGenOpt("uppercase", !root.vault.genOpts.uppercase)
                 }
-                Button {
+                PanelButton {
                   text: "a-z"
                   selected: root.vault.genOpts.lowercase
                   accent: Color.accent
-                  fontFamily: root.fontFamily
                   fontSize: Style.font.bodySmall
                   onClicked: root.vault.setGenOpt("lowercase", !root.vault.genOpts.lowercase)
                 }
-                Button {
+                PanelButton {
                   text: "0-9"
                   selected: root.vault.genOpts.numbers
                   accent: Color.accent
-                  fontFamily: root.fontFamily
                   fontSize: Style.font.bodySmall
                   onClicked: root.vault.setGenOpt("numbers", !root.vault.genOpts.numbers)
                 }
-                Button {
+                PanelButton {
                   text: "!@#$%^&*"
                   selected: root.vault.genOpts.special
                   accent: Color.accent
-                  fontFamily: root.fontFamily
                   fontSize: Style.font.bodySmall
                   onClicked: root.vault.setGenOpt("special", !root.vault.genOpts.special)
                 }
-                Button {
+                PanelButton {
                   text: "Avoid ambiguous"
                   tooltipText: "Exclude characters that are easy to confuse, such as l, 1, I, O and 0"
                   selected: root.vault.genOpts.ambiguous
                   accent: Color.accent
-                  fontFamily: root.fontFamily
                   fontSize: Style.font.bodySmall
                   onClicked: root.vault.setGenOpt("ambiguous", !root.vault.genOpts.ambiguous)
                 }
               }
 
-              Row {
+              NumberRow {
                 visible: root.vault.genOpts.numbers
-                width: parent.width
-                spacing: Style.space(10)
-                Text {
-                  textFormat: Text.PlainText
-                  anchors.verticalCenter: parent.verticalCenter
-                  width: parent.width - Style.space(170)
-                  text: "Minimum numbers"
-                  color: root.fg
-                  font.family: root.fontFamily
-                  font.pixelSize: Style.font.body
-                }
-                NumberEntry {
-                  anchors.verticalCenter: parent.verticalCenter
-                  value: root.vault.genOpts.minNumber
-                  from: 0
-                  to: 9
-                  stepSize: 1
-                  foreground: root.fg
-                  accent: Color.accent
-                  fontFamily: root.fontFamily
-                  onModified: function(v) { root.vault.setGenOpt("minNumber", v) }
-                }
+                label: "Minimum numbers"
+                value: root.vault.genOpts.minNumber
+                from: 0
+                to: 9
+                onModified: function(v) { root.vault.setGenOpt("minNumber", v) }
               }
 
-              Row {
+              NumberRow {
                 visible: root.vault.genOpts.special
-                width: parent.width
-                spacing: Style.space(10)
-                Text {
-                  textFormat: Text.PlainText
-                  anchors.verticalCenter: parent.verticalCenter
-                  width: parent.width - Style.space(170)
-                  text: "Minimum special"
-                  color: root.fg
-                  font.family: root.fontFamily
-                  font.pixelSize: Style.font.body
-                }
-                NumberEntry {
-                  anchors.verticalCenter: parent.verticalCenter
-                  value: root.vault.genOpts.minSpecial
-                  from: 0
-                  to: 9
-                  stepSize: 1
-                  foreground: root.fg
-                  accent: Color.accent
-                  fontFamily: root.fontFamily
-                  onModified: function(v) { root.vault.setGenOpt("minSpecial", v) }
-                }
+                label: "Minimum special"
+                value: root.vault.genOpts.minSpecial
+                from: 0
+                to: 9
+                onModified: function(v) { root.vault.setGenOpt("minSpecial", v) }
               }
             }
 
@@ -1979,13 +2250,11 @@ Panel {
               Row {
                 width: parent.width
                 spacing: Style.space(10)
-                Text {
-                  textFormat: Text.PlainText
+                PanelText {
                   anchors.verticalCenter: parent.verticalCenter
                   width: parent.width - Style.space(170)
                   text: "Word separator"
                   color: root.fg
-                  font.family: root.fontFamily
                   font.pixelSize: Style.font.body
                 }
                 LineField {
@@ -2000,19 +2269,17 @@ Panel {
                 width: parent.width
                 spacing: Style.space(6)
 
-                Button {
+                PanelButton {
                   text: "Capitalize"
                   selected: root.vault.genOpts.capitalize
                   accent: Color.accent
-                  fontFamily: root.fontFamily
                   fontSize: Style.font.bodySmall
                   onClicked: root.vault.setGenOpt("capitalize", !root.vault.genOpts.capitalize)
                 }
-                Button {
+                PanelButton {
                   text: "Include number"
                   selected: root.vault.genOpts.includeNumber
                   accent: Color.accent
-                  fontFamily: root.fontFamily
                   fontSize: Style.font.bodySmall
                   onClicked: root.vault.setGenOpt("includeNumber", !root.vault.genOpts.includeNumber)
                 }
@@ -2024,19 +2291,12 @@ Panel {
         // -------------------------------------------------------------------
         // SCREEN 0c: PIN SETUP (scrolls: taller than the popup on small displays)
         // -------------------------------------------------------------------
-        Flickable {
+        PanelFlick {
           id: pinFlick
           visible: root.vault.activeScreen === "pin"
           width: parent.width
           height: Math.min(Style.space(520), pinCol.implicitHeight)
-          contentWidth: width
           contentHeight: pinCol.implicitHeight
-          clip: true
-          boundsBehavior: Flickable.StopAtBounds
-          flickableDirection: Flickable.VerticalFlick
-          ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
-
-          WheelScroll { view: pinFlick }
 
           Column {
             id: pinCol
@@ -2045,31 +2305,14 @@ Panel {
 
           PanelSeparator { width: parent.width }
 
-          Column {
+          ScreenIntro {
+            panel: root
             width: parent.width
-            spacing: Style.space(4)
-
-            Text {
-              textFormat: Text.PlainText
-              text: "Set an unlock PIN"
-              color: root.fg
-              font.family: root.fontFamily
-              font.pixelSize: Style.font.title
-              font.bold: true
-            }
-
-            Text {
-              textFormat: Text.PlainText
-              width: parent.width
-              text: "Your master password is already stored encrypted and sealed to this machine; this adds a way for the PIN "
-                + "to open it, through a deliberately slow key derivation. Use " + Model.pinRecommendedLength()
-                + " digits or more; " + Model.pinMinLength()
-                + " is the floor, and every extra digit multiplies an attacker's work by ten."
-              color: root.dim
-              font.family: root.fontFamily
-              font.pixelSize: Style.font.bodySmall
-              wrapMode: Text.WordWrap
-            }
+            title: "Set an unlock PIN"
+            body: "Your master password is already stored encrypted and sealed to this machine; this adds a way for the PIN "
+              + "to open it, through a deliberately slow key derivation. Use " + Model.pinRecommendedLength()
+              + " digits or more; " + Model.pinMinLength()
+              + " is the floor, and every extra digit multiplies an attacker's work by ten."
           }
 
           Column {
@@ -2087,12 +2330,10 @@ Panel {
               enabled: !root.vault.pinBusy
             }
 
-            Text {
-              textFormat: Text.PlainText
+            PanelText {
               text: "PIN"
               // The label turns red too, visible while typing in Confirm.
               color: root.vault.pinSetupWeak ? root.urgent : root.dim
-              font.family: root.fontFamily
               font.pixelSize: Style.font.caption
               font.bold: true
             }
@@ -2110,15 +2351,11 @@ Panel {
               foreground: root.vault.pinSetupWeak ? root.urgent : root.fg
             }
 
-            Text {
-              textFormat: Text.PlainText
+            PanelNote {
               visible: root.vault.pinSetupWeak
-              width: parent.width
               text: "󰀪  " + Model.pinWeakWarning(root.vault.pinSetupPin)
               color: root.urgent
-              font.family: root.fontFamily
               font.pixelSize: Style.font.bodySmall
-              wrapMode: Text.WordWrap
             }
 
             Text { textFormat: Text.PlainText; text: "CONFIRM PIN"; color: root.dim; font.family: root.fontFamily; font.pixelSize: Style.font.caption; font.bold: true }
@@ -2133,36 +2370,30 @@ Panel {
               enabled: !root.vault.pinBusy
             }
 
-            Text {
-              textFormat: Text.PlainText
+            PanelNote {
               visible: root.vault.pinError !== ""
-              width: parent.width
               text: root.vault.pinError
               color: root.urgent
-              font.family: root.fontFamily
               font.pixelSize: Style.font.bodySmall
-              wrapMode: Text.WordWrap
             }
 
             Row {
               width: parent.width
               spacing: Style.space(8)
 
-              Button {
+              PanelButton {
                 text: root.vault.pinBusy ? "Checking..." : "Save PIN"
                 iconText: root.vault.pinBusy ? "󰑐" : "󰄬"
                 iconSpinning: root.vault.pinBusy
                 selected: true
                 accent: Color.accent
-                fontFamily: root.fontFamily
                 enabled: !root.vault.pinBusy
                 onClicked: root.vault.submitPinSetup()
               }
 
-              Button {
+              PanelButton {
                 text: "Cancel"
                 iconText: "󰅖"
-                fontFamily: root.fontFamily
                 enabled: !root.vault.pinBusy
                 onClicked: { root.vault.pinError = ""; root.vault.currentScreen = "settings" }
               }
@@ -2174,19 +2405,12 @@ Panel {
         // -------------------------------------------------------------------
         // SCREEN 0a: SETUP WIZARD (missing dependencies; scrolls)
         // -------------------------------------------------------------------
-        Flickable {
+        PanelFlick {
           id: setupFlick
           visible: root.vault.activeScreen === "setup"
           width: parent.width
           height: Math.min(Style.space(520), setupCol.implicitHeight)
-          contentWidth: width
           contentHeight: setupCol.implicitHeight
-          clip: true
-          boundsBehavior: Flickable.StopAtBounds
-          flickableDirection: Flickable.VerticalFlick
-          ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
-
-          WheelScroll { view: setupFlick }
 
           Column {
             id: setupCol
@@ -2195,30 +2419,13 @@ Panel {
 
           PanelSeparator { width: parent.width }
 
-          Column {
+          ScreenIntro {
+            panel: root
             width: parent.width
-            spacing: Style.space(4)
-
-            Text {
-              textFormat: Text.PlainText
-              text: root.vault.missingRequired.length > 0 ? "One more step" : "All set"
-              color: root.fg
-              font.family: root.fontFamily
-              font.pixelSize: Style.font.title
-              font.bold: true
-            }
-
-            Text {
-              textFormat: Text.PlainText
-              width: parent.width
-              text: root.vault.missingRequired.length > 0
-                ? "The plugin drives these tools rather than bundling them. Install the required ones below and the panel picks them up on its own -- no terminal work to come back from."
-                : "Every required tool is installed. Optional ones below unlock extra features."
-              color: root.dim
-              font.family: root.fontFamily
-              font.pixelSize: Style.font.bodySmall
-              wrapMode: Text.WordWrap
-            }
+            title: root.vault.missingRequired.length > 0 ? "One more step" : "All set"
+            body: root.vault.missingRequired.length > 0
+              ? "The plugin drives these tools rather than bundling them. Install the required ones below and the panel picks them up on its own -- no terminal work to come back from."
+              : "Every required tool is installed. Optional ones below unlock extra features."
           }
 
           Repeater {
@@ -2241,12 +2448,10 @@ Panel {
                 anchors.margins: Style.space(8)
                 spacing: Style.space(10)
 
-                Text {
-                  textFormat: Text.PlainText
+                PanelText {
                   anchors.verticalCenter: parent.verticalCenter
                   text: modelData.ready ? "󰄬" : (modelData.required ? "󰅖" : "󰋗")
                   color: modelData.ready ? Color.accent : (modelData.required ? root.urgent : root.dim)
-                  font.family: root.fontFamily
                   font.pixelSize: Style.font.subtitle
                 }
 
@@ -2256,74 +2461,54 @@ Panel {
 
                   Row {
                     spacing: Style.space(6)
-                    Text {
-                      textFormat: Text.PlainText
+                    PanelText {
                       text: modelData.label
                       color: root.fg
-                      font.family: root.fontFamily
                       font.pixelSize: Style.font.body
                       font.bold: true
                     }
-                    Text {
-                      textFormat: Text.PlainText
+                    PanelText {
                       anchors.verticalCenter: parent.verticalCenter
                       text: modelData.required ? "required" : "optional"
                       color: root.dim
-                      font.family: root.fontFamily
                       font.pixelSize: Style.font.caption
                     }
                   }
 
-                  Text {
-                    textFormat: Text.PlainText
-                    width: parent.width
+                  PanelNote {
                     text: modelData.purpose
                     color: root.dim
-                    font.family: root.fontFamily
                     font.pixelSize: Style.font.caption
-                    wrapMode: Text.WordWrap
                   }
 
-                  Text {
-                    textFormat: Text.PlainText
+                  PanelNote {
                     visible: !!modelData.note
-                    width: parent.width
                     text: modelData.note
                     color: root.urgent
-                    font.family: root.fontFamily
                     font.pixelSize: Style.font.caption
-                    wrapMode: Text.WordWrap
                   }
 
                   // Auto-type needs a key as well as wtype; registering one
                   // is under its setting.
-                  Text {
-                    textFormat: Text.PlainText
+                  PanelNote {
                     visible: depCard.modelData.key === "wtype" && root.vault.autoTypeKeybind.setupNote !== ""
-                    width: parent.width
                     text: root.vault.autoTypeKeybind.setupNote
                     color: root.vault.autoTypeKeybind.bound ? root.dim : root.urgent
-                    font.family: root.fontFamily
                     font.pixelSize: Style.font.caption
-                    wrapMode: Text.WordWrap
                   }
 
                   // A setup row needs more than the package (an enrolled
                   // finger, the PAM stack); only the setup command does that.
-                  Text {
-                    textFormat: Text.PlainText
+                  PanelNote {
                     visible: modelData.setup && modelData.installed && !modelData.ready
-                    width: parent.width
                     text: "Reader stack is installed, but no finger is enrolled yet."
                     color: root.urgent
-                    font.family: root.fontFamily
                     font.pixelSize: Style.font.caption
-                    wrapMode: Text.WordWrap
                   }
                 }
 
                 // One button per row, whichever door this row goes through.
-                Button {
+                PanelButton {
                   anchors.verticalCenter: parent.verticalCenter
                   visible: modelData.setup ? !modelData.ready : !modelData.installed
                   text: modelData.setup ? "Set up" : "Install"
@@ -2331,7 +2516,6 @@ Panel {
                   tooltipText: modelData.setup
                     ? "omarchy setup security fingerprint"
                     : root.vault.installHint([modelData.pkg])
-                  fontFamily: root.fontFamily
                   fontSize: Style.font.caption
                   onClicked: root.vault.installOne(modelData)
                 }
@@ -2343,31 +2527,28 @@ Panel {
             width: parent.width
             spacing: Style.space(8)
 
-            Button {
+            PanelButton {
               text: "Re-check"
               iconText: "󰑐"
-              fontFamily: root.fontFamily
               fontSize: Style.font.bodySmall
               onClicked: root.vault.checkDependencies()
             }
 
             // Installs every missing package, optional ones included.
-            Button {
+            PanelButton {
               visible: root.vault.installablePackages.length > 0
               text: root.vault.installablePackages.length > 1 ? "Install all missing" : "Install"
               iconText: "󰐕"
               selected: true
               accent: Color.accent
               tooltipText: root.vault.installHint(root.vault.installablePackages)
-              fontFamily: root.fontFamily
               fontSize: Style.font.bodySmall
               onClicked: root.vault.installMissing()
             }
 
-            Button {
+            PanelButton {
               text: root.vault.missingRequired.length > 0 ? "Continue anyway" : "Done"
               iconText: "󰁍"
-              fontFamily: root.fontFamily
               fontSize: Style.font.bodySmall
               onClicked: root.vault.dismissSetup()
             }
@@ -2386,25 +2567,24 @@ Panel {
 
           PanelSeparator { width: parent.width }
 
-          // Pinned above the scroll area: the current section (click to fold
-          // it from anywhere inside) and the way out.
+          // Pinned above the scroll area: where you are, and the way back.
           Item {
             width: parent.width
             height: Style.space(26)
 
-            // An indicator, not a control.
+            // An indicator, not a control: Settings, or Settings > its page.
             Row {
-              id: stickySection
+              id: settingsTitle
               anchors.left: parent.left
               anchors.verticalCenter: parent.verticalCenter
               spacing: Style.space(6)
-              visible: root.settingsStickyEntry !== null
 
               PanelSectionHeader {
                 textFormat: Text.PlainText
                 anchors.verticalCenter: parent.verticalCenter
-                text: root.settingsStickyEntry
-                  ? String(root.settingsStickyEntry.label || "").toUpperCase() : ""
+                text: root.vault.settingsPageGroup
+                  ? "SETTINGS  ›  " + String(root.vault.settingsPageGroup.label).toUpperCase()
+                  : "SETTINGS"
                 foreground: root.fg
                 fontFamily: root.fontFamily
               }
@@ -2417,22 +2597,20 @@ Panel {
               anchors.verticalCenter: parent.verticalCenter
               spacing: Style.space(8)
 
-              Text {
-                textFormat: Text.PlainText
+              PanelText {
                 anchors.verticalCenter: parent.verticalCenter
                 visible: root.vault.settingsFlash !== ""
                 text: "󰄬 " + root.vault.settingsFlash
                 color: Color.accent
-                font.family: root.fontFamily
                 font.pixelSize: Style.font.caption
               }
 
-              Button {
+              PanelButton {
                 text: "Back (Esc)"
                 iconText: "󰁍"
-                fontFamily: root.fontFamily
+                tooltipText: root.vault.settingsPage !== "" ? "Back to all settings (Esc, Backspace)" : "Close settings (Esc)"
                 fontSize: Style.font.bodySmall
-                onClicked: root.vault.closeSettings()
+                onClicked: root.vault.settingsBack()
               }
             }
           }
@@ -2452,12 +2630,7 @@ Panel {
               policy: ScrollBar.AsNeeded
             }
 
-            WheelScroll { view: settingsFlick }
-
-            // Recompute the pinned section as the view moves or resizes (the
-            // resize a frame later, after layout).
-            onContentYChanged: root.updateSettingsSticky()
-            onContentHeightChanged: Qt.callLater(root.updateSettingsSticky)
+            BitwardenWheelScroll { view: settingsFlick }
 
             Column {
               id: settingsCol
@@ -2469,18 +2642,182 @@ Panel {
             Connections {
               target: root.vault
               function onSettingsIndexChanged() {
-                var row = settingsRepeater.itemAt(root.vault.settingsIndex)
-                if (!row) return
-                if (row.y < settingsFlick.contentY) {
-                  settingsFlick.contentY = Math.max(0, row.y - Style.space(8))
-                } else if (row.y + row.height > settingsFlick.contentY + settingsFlick.height) {
-                  settingsFlick.contentY = Math.min(
-                    Math.max(0, settingsFlick.contentHeight - settingsFlick.height),
-                    row.y + row.height - settingsFlick.height + Style.space(8))
+                root.revealSettingsRow(settingsRepeater.itemAt(root.vault.settingsIndex))
+              }
+              function onSettingsCategoryIndexChanged() {
+                root.revealSettingsRow(settingsCategoryRepeater.itemAt(root.vault.settingsCategoryIndex))
+              }
+              // A page opens at its top.
+              function onSettingsPageChanged() { settingsFlick.contentY = 0 }
+            }
+
+            // ---------------- the categories ----------------
+            // One row each: what it holds, and its state at a glance. Enter,
+            // Right or a click opens its page.
+            Repeater {
+              id: settingsCategoryRepeater
+              model: root.vault.settingsPage === "" ? root.vault.settingsCategories : []
+
+              delegate: Column {
+                id: categoryDelegate
+                required property var modelData
+                required property int index
+                width: parent.width
+                spacing: Style.space(4)
+                readonly property bool cursored: index === root.vault.settingsCategoryIndex
+                readonly property string status: root.vault.settingsCategoryStatus(modelData.id)
+
+                Item {
+                  width: parent.width
+                  implicitHeight: Math.max(categoryTextCol.implicitHeight, Style.space(36))
+
+                  Rectangle {
+                    anchors.fill: parent
+                    radius: Style.cornerRadius
+                    color: categoryMouse.containsMouse ? Style.hoverFill : "transparent"
+                  }
+
+                  // Keyboard cursor: the bar the setting rows use.
+                  Rectangle {
+                    anchors.left: parent.left
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: Style.space(3)
+                    height: parent.height - Style.space(6)
+                    radius: width / 2
+                    color: Color.accent
+                    visible: categoryDelegate.cursored
+                  }
+
+                  Text {
+                    id: categoryIcon
+                    textFormat: Text.PlainText
+                    anchors.left: parent.left
+                    anchors.leftMargin: categoryDelegate.cursored ? Style.space(10) : Style.space(2)
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: Style.space(22)
+                    text: categoryDelegate.modelData.icon
+                    color: categoryDelegate.cursored ? Color.accent : root.dim
+                    font.family: root.fontFamily
+                    font.pixelSize: Style.font.title
+                  }
+
+                  Column {
+                    id: categoryTextCol
+                    anchors.left: categoryIcon.right
+                    anchors.leftMargin: Style.space(8)
+                    anchors.right: categoryTrail.left
+                    anchors.rightMargin: Style.space(12)
+                    anchors.verticalCenter: parent.verticalCenter
+                    spacing: Style.space(2)
+
+                    PanelText {
+                      width: parent.width
+                      text: categoryDelegate.modelData.label
+                      color: root.fg
+                      font.pixelSize: Style.font.body
+                    }
+
+                    PanelNote {
+                      text: categoryDelegate.modelData.summary
+                      color: root.dim
+                      font.pixelSize: Style.font.caption
+                    }
+                  }
+
+                  Row {
+                    id: categoryTrail
+                    anchors.right: parent.right
+                    anchors.rightMargin: Style.space(4)
+                    anchors.verticalCenter: parent.verticalCenter
+                    spacing: Style.space(8)
+
+                    PanelText {
+                      anchors.verticalCenter: parent.verticalCenter
+                      visible: categoryDelegate.status !== ""
+                      text: categoryDelegate.status
+                      color: categoryDelegate.modelData.id === "about" ? Color.accent : root.dim
+                      font.pixelSize: Style.font.caption
+                    }
+
+                    PanelText {
+                      anchors.verticalCenter: parent.verticalCenter
+                      text: "󰅂"
+                      color: categoryDelegate.cursored ? Color.accent : root.dim
+                      font.pixelSize: Style.font.body
+                    }
+                  }
+
+                  MouseArea {
+                    id: categoryMouse
+                    anchors.fill: parent
+                    hoverEnabled: true
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: root.vault.openSettingsPage(categoryDelegate.modelData.id)
+                  }
                 }
+
+                PanelSeparator { width: parent.width }
               }
             }
 
+            // ---------------- About: the version, above its one setting ----------------
+            Column {
+              visible: root.vault.settingsPage === "about"
+              width: parent.width
+              spacing: Style.space(4)
+
+              PanelSectionHeader {
+                textFormat: Text.PlainText
+                text: "VERSION"
+                foreground: root.fg
+                fontFamily: root.fontFamily
+              }
+
+              PanelNote {
+                text: "Plugin: " + (root.vault.pluginVersionLabel || "checking...")
+                color: root.fg
+                font.pixelSize: Style.font.bodySmall
+              }
+
+              PanelNote {
+                text: "bw CLI: " + (root.vault.dependencies && root.vault.dependencies.bwVersion
+                  ? root.vault.dependencies.bwVersion : "unknown")
+                color: root.fg
+                font.pixelSize: Style.font.bodySmall
+              }
+
+              PanelNote {
+                visible: root.vault.updateAvailableVersion !== ""
+                text: "Update available: " + root.vault.updateAvailableVersion
+                color: Color.accent
+                font.pixelSize: Style.font.bodySmall
+                font.bold: true
+              }
+
+              // Without a floating terminal helper there is nothing to
+              // launch, so the command is shown to run by hand.
+              PanelText {
+                visible: root.vault.updateAvailableVersion !== "" && !root.vault.pluginUpdateCanLaunch
+                width: parent.width
+                text: "Run: " + root.vault.pluginUpdateCommandText
+                color: root.dim
+                font.pixelSize: Style.font.caption
+                wrapMode: Text.WrapAnywhere
+              }
+
+              PanelButton {
+                visible: root.vault.updateAvailableVersion !== "" && root.vault.pluginUpdateCanLaunch
+                text: "Update plugin"
+                iconText: "󰚰"
+                tooltipText: "Runs " + root.vault.pluginUpdateCommandText + " in a terminal"
+                fontSize: Style.font.bodySmall
+                onClicked: root.vault.runPluginUpdate()
+              }
+
+              Item { width: parent.width; height: Style.space(8) }
+            }
+
+            // ---------------- the open page's settings ----------------
             Repeater {
               id: settingsRepeater
               model: root.vault.settingsEntries
@@ -2493,47 +2830,12 @@ Panel {
                 spacing: Style.space(4)
                 readonly property bool cursored: index === root.vault.settingsIndex
 
-                readonly property bool isGroup: modelData.kind === "group"
-
-              // The heading the pinned bar is showing collapses, and the one it
-              // replaces reappears at once, so the content height is stable.
-              readonly property bool yieldsToBar: isGroup
-                && Boolean(root.settingsStickyEntry)
-                && root.settingsStickyEntry.group === modelData.group
-
-                // Breathing room above each heading, except the first.
-                Item {
-                  visible: isGroup && index > 0 && !yieldsToBar
-                  width: parent.width
-                  height: visible ? Style.space(18) : 0
-                }
-
-                // Headings are rows of their own so the pinned bar can find
-                // them by delegate geometry.
-                Item {
-                  visible: isGroup && !yieldsToBar
-                  width: parent.width
-                  height: visible ? Style.space(22) : 0
-
-                  PanelSectionHeader {
-                    textFormat: Text.PlainText
-                    anchors.left: parent.left
-                    anchors.verticalCenter: parent.verticalCenter
-                    text: String(modelData.label || "").toUpperCase()
-                    foreground: root.fg
-                    fontFamily: root.fontFamily
-                  }
-                }
-
                 // Inert when its dependency is missing, with the reason shown.
-                readonly property bool blocked: !isGroup && root.vault.settingBlocked(modelData)
+                readonly property bool blocked: root.vault.settingBlocked(modelData)
 
                 Item {
-                  visible: !isGroup
                   width: parent.width
-                  implicitHeight: visible
-                    ? Math.max(settingTextCol.implicitHeight, settingControlRow.implicitHeight, Style.space(32))
-                    : 0
+                  implicitHeight: Math.max(settingTextCol.implicitHeight, settingControlRow.implicitHeight, Style.space(32))
 
                   // Keyboard cursor: a bar in the gutter.
                   Rectangle {
@@ -2555,28 +2857,21 @@ Panel {
                     anchors.verticalCenter: parent.verticalCenter
                     spacing: Style.space(2)
 
-                    Text {
-                      textFormat: Text.PlainText
+                    PanelText {
                       width: parent.width
                       text: modelData.label
                       color: blocked ? root.dim : root.fg
-                      font.family: root.fontFamily
                       font.pixelSize: Style.font.body
                     }
 
-                    Text {
-                      textFormat: Text.PlainText
-                      width: parent.width
-                      // `|| ""`: also evaluated for heading rows, which have no
-                      // description.
+                    PanelNote {
+                      // `|| ""`: a setting need not carry a description.
                       text: blocked
                         ? root.vault.settingBlockedReason(modelData)
                         : (modelData.description || "")
                           + (root.vault.settingNote(modelData) ? "\n\n" + root.vault.settingNote(modelData) : "")
                       color: root.dim
-                      font.family: root.fontFamily
                       font.pixelSize: Style.font.caption
-                      wrapMode: Text.WordWrap
                     }
                   }
 
@@ -2585,6 +2880,17 @@ Panel {
                     anchors.right: parent.right
                     anchors.verticalCenter: parent.verticalCenter
                     spacing: Style.space(8)
+
+                    // A blocked row's way forward (fingerprint: Set up), so
+                    // its reason is not a dead end.
+                    PanelButton {
+                      anchors.verticalCenter: parent.verticalCenter
+                      visible: blocked && text !== ""
+                      text: blocked ? root.vault.settingSetupLabel(modelData) : ""
+                      iconText: "󰈷"
+                      fontSize: Style.font.caption
+                      onClicked: root.vault.runSettingSetup(modelData)
+                    }
 
                     ToggleSwitch {
                       anchors.verticalCenter: parent.verticalCenter
@@ -2615,13 +2921,11 @@ Panel {
                       }
                     }
 
-                    Text {
-                      textFormat: Text.PlainText
+                    PanelText {
                       anchors.verticalCenter: parent.verticalCenter
                       visible: modelData.type === "int" && !!modelData.unit
                       text: modelData.unit || ""
                       color: root.dim
-                      font.family: root.fontFamily
                       font.pixelSize: Style.font.caption
                     }
 
@@ -2640,12 +2944,10 @@ Panel {
                   }
                 }
 
-                Text {
-                  textFormat: Text.PlainText
+                PanelText {
                   visible: modelData.type === "int" && root.vault.settingValue(modelData) === 0 && !!modelData.zeroLabel
                   text: (modelData.zeroLabel || "") + " -- this is disabled."
                   color: root.urgent
-                  font.family: root.fontFamily
                   font.pixelSize: Style.font.caption
                 }
 
@@ -2653,135 +2955,154 @@ Panel {
                 // on (AutoTypeKeybind.qml).
                 Loader {
                   width: parent.width
-                  active: !settingDelegate.isGroup && settingDelegate.modelData.key === "autoTypeEnabled"
+                  active: settingDelegate.modelData.key === "autoTypeEnabled"
                     && root.vault.autoTypeEnabled
                   visible: active
                   sourceComponent: AutoTypeKeybind { panel: root; vault: root.vault }
                 }
 
                 PanelSeparator { width: parent.width }
-
-                // The SSH agent's status and routing block, loaded at the end
-                // of its group so folding the section hides it. A Loader, since
-                // only one delegate wants it.
-                Loader {
-                  width: parent.width
-                  active: !isGroup && modelData.group === "sshAgent"
-                    && modelData.lastInGroup === true
-                  visible: active
-                  sourceComponent: SshAgentSettings { panel: root; vault: root.vault }
-                }
               }
             }
 
-            Item { width: parent.width; height: Style.space(18) }
+            // ---------------- what a page adds below its settings ----------------
+            // Loaders, so a page's block is only built while it is open.
 
-            PanelSectionHeader {
-              textFormat: Text.PlainText
-              text: "MAINTENANCE"
-              foreground: root.fg
-              fontFamily: root.fontFamily
+            // The Quick Access key and launcher (QuickAccessKeybind.qml).
+            Loader {
+              width: parent.width
+              active: root.vault.settingsPage === "keys"
+              visible: active
+              sourceComponent: QuickAccessKeybind { panel: root; vault: root.vault }
             }
 
+            // The SSH agent's status and routing block.
+            Loader {
+              width: parent.width
+              active: root.vault.settingsPage === "sshAgent"
+              visible: active
+              sourceComponent: SshAgentSettings { panel: root; vault: root.vault }
+            }
+
+            // Secret injection's status, note and grants.
+            Loader {
+              width: parent.width
+              active: root.vault.settingsPage === "secretInjection"
+              visible: active
+              sourceComponent: SecretInjectionSettings { panel: root; vault: root.vault }
+            }
+
+            // Fingerprint unlock needs system setup; a blocked row points
+            // here.
             Row {
+              visible: root.vault.settingsPage === "unlock"
               width: parent.width
               spacing: Style.space(8)
 
-              Button {
+              PanelButton {
                 text: "Dependencies"
                 iconText: "󰏗"
-                tooltipText: "Check the tools this plugin needs"
-                fontFamily: root.fontFamily
+                tooltipText: "Check the tools this plugin needs, fingerprint setup among them"
                 fontSize: Style.font.bodySmall
-                onClicked: {
-                  root.vault.setupDismissed = false
-                  root.vault.checkDependencies()
-                  root.vault.currentScreen = "setup"
+                onClicked: root.openDependencies()
+              }
+            }
+
+            // About: maintenance, then the destructive action, set apart.
+            Column {
+              visible: root.vault.settingsPage === "about"
+              width: parent.width
+              spacing: Style.space(10)
+
+              Item { width: parent.width; height: Style.space(8) }
+
+              PanelSectionHeader {
+                textFormat: Text.PlainText
+                text: "MAINTENANCE"
+                foreground: root.fg
+                fontFamily: root.fontFamily
+              }
+
+              Row {
+                width: parent.width
+                spacing: Style.space(8)
+
+                PanelButton {
+                  text: "Dependencies"
+                  iconText: "󰏗"
+                  tooltipText: "Check the tools this plugin needs"
+                  fontSize: Style.font.bodySmall
+                  onClicked: root.openDependencies()
                 }
               }
-            }
 
-            // Destructive actions below, set apart.
-            Item { width: parent.width; height: Style.space(18) }
+              Item { width: parent.width; height: Style.space(18) }
 
-            PanelSeparator { width: parent.width }
+              PanelSeparator { width: parent.width }
 
-            PanelSectionHeader {
-              textFormat: Text.PlainText
-              text: "DANGER ZONE"
-              foreground: Color.urgent
-              fontFamily: root.fontFamily
-            }
-
-            // Its own row: with the confirmation's buttons it would overflow
-            // and elide "Remove Plugin Data".
-            Row {
-              width: parent.width
-              spacing: Style.space(8)
-
-              Button {
-                visible: !root.vault.pluginDataConfirmPending
-                text: "Remove Plugin Data"
-                iconText: "󰩹"
-                tooltipText: "Clear the keyring entries, learned suggestions and exported public keys this plugin stored"
+              PanelSectionHeader {
+                textFormat: Text.PlainText
+                text: "DANGER ZONE"
+                foreground: Color.urgent
                 fontFamily: root.fontFamily
-                fontSize: Style.font.bodySmall
-                enabled: !root.vault.pluginDataBusy
-                onClicked: root.vault.beginPluginDataRemoval()
               }
 
-              Button {
+              // Its own row: with the confirmation's buttons it would overflow
+              // and elide "Remove Plugin Data".
+              Row {
+                width: parent.width
+                spacing: Style.space(8)
+
+                PanelButton {
+                  visible: !root.vault.pluginDataConfirmPending
+                  text: "Remove Plugin Data"
+                  iconText: "󰩹"
+                  tooltipText: "Clear the keyring entries, learned suggestions and exported public keys this plugin stored"
+                  fontSize: Style.font.bodySmall
+                  enabled: !root.vault.pluginDataBusy
+                  onClicked: root.vault.beginPluginDataRemoval()
+                }
+
+                PanelButton {
+                  visible: root.vault.pluginDataConfirmPending
+                  text: "Remove Everything"
+                  iconText: "󰩹"
+                  fontSize: Style.font.bodySmall
+                  enabled: !root.vault.pluginDataBusy
+                  onClicked: root.vault.beginPluginDataRemoval()
+                }
+
+                PanelButton {
+                  visible: root.vault.pluginDataConfirmPending
+                  text: "Cancel"
+                  fontSize: Style.font.bodySmall
+                  onClicked: root.vault.cancelPluginDataRemoval()
+                }
+              }
+
+              // Must run before removal: `omarchy plugin remove` has no
+              // uninstall hook.
+              PanelNote {
                 visible: root.vault.pluginDataConfirmPending
-                text: "Remove Everything"
-                iconText: "󰩹"
-                fontFamily: root.fontFamily
-                fontSize: Style.font.bodySmall
-                enabled: !root.vault.pluginDataBusy
-                onClicked: root.vault.beginPluginDataRemoval()
+                text: "This clears the stored master password, learned suggestions and exported public keys. "
+                  + "Settings and your vault are untouched. It cannot be undone."
+                color: root.urgent
+                font.pixelSize: Style.font.caption
               }
 
-              Button {
-                visible: root.vault.pluginDataConfirmPending
-                text: "Cancel"
-                fontFamily: root.fontFamily
-                fontSize: Style.font.bodySmall
-                onClicked: root.vault.cancelPluginDataRemoval()
+              PanelNote {
+                visible: root.vault.pluginDataFlash !== ""
+                text: root.vault.pluginDataFlash
+                color: root.fg
+                font.pixelSize: Style.font.caption
               }
             }
 
-            // Must run before removal: `omarchy plugin remove` has no
-            // uninstall hook.
-            Text {
-              textFormat: Text.PlainText
-              width: parent.width
-              visible: root.vault.pluginDataConfirmPending
-              text: "This clears the stored master password, learned suggestions and exported public keys. "
-                + "Settings and your vault are untouched. It cannot be undone."
-              color: root.urgent
-              font.family: root.fontFamily
-              font.pixelSize: Style.font.caption
-              wrapMode: Text.WordWrap
-            }
-
-            Text {
-              textFormat: Text.PlainText
-              width: parent.width
-              visible: root.vault.pluginDataFlash !== ""
-              text: root.vault.pluginDataFlash
-              color: root.fg
-              font.family: root.fontFamily
-              font.pixelSize: Style.font.caption
-              wrapMode: Text.WordWrap
-            }
-
-            Text {
-              textFormat: Text.PlainText
-              width: parent.width
+            PanelNote {
+              visible: root.vault.settingsPage === ""
               text: "Saved to the plugin's entry in ~/.config/omarchy/shell.json via `omarchy bar set`."
               color: root.dim
-              font.family: root.fontFamily
               font.pixelSize: Style.font.caption
-              wrapMode: Text.WordWrap
             }
                     }
           }
@@ -2797,12 +3118,10 @@ Panel {
 
           PanelSeparator { width: parent.width }
 
-          Text {
-            textFormat: Text.PlainText
+          PanelText {
             width: parent.width
             text: "󰌆  An SSH key is needed"
             color: Color.accent
-            font.family: root.fontFamily
             font.pixelSize: Style.font.body
           }
 
@@ -2830,22 +3149,19 @@ Panel {
             width: parent.width
             spacing: Style.space(8)
 
-            Button {
+            PanelButton {
               visible: !root.vault.sshAgentLoadActive
               text: "Not now"
               iconText: "󰅖"
               tooltipText: "Refuse this request (Esc)"
-              fontFamily: root.fontFamily
               fontSize: Style.font.caption
               onClicked: root.vault.denySshRequest()
             }
 
-            Text {
-              textFormat: Text.PlainText
+            PanelText {
               anchors.verticalCenter: parent.verticalCenter
               text: root.vault.sshPromptRemainingSec + "s left"
               color: root.vault.sshPromptRemainingSec <= 5 ? root.urgent : root.dim
-              font.family: root.fontFamily
               font.pixelSize: Style.font.caption
             }
           }
@@ -2875,22 +3191,19 @@ Panel {
             width: parent.width
             spacing: Style.space(8)
 
-            Text {
-              textFormat: Text.PlainText
+            PanelText {
               anchors.verticalCenter: parent.verticalCenter
               width: parent.width - accountBackBtn.width - Style.space(8)
               text: root.vault.addingAccount ? "Sign in to add another account." : "This account is signed out."
               color: root.dim
-              font.family: root.fontFamily
               font.pixelSize: Style.font.bodySmall
               elide: Text.ElideRight
             }
 
-            Button {
+            PanelButton {
               id: accountBackBtn
               text: root.vault.addingAccount && root.vault.slotBeforeAdd !== "" ? "Cancel" : "Accounts"
               iconText: root.vault.addingAccount && root.vault.slotBeforeAdd !== "" ? "󰅖" : "󰀉"
-              fontFamily: root.fontFamily
               fontSize: Style.font.caption
               enabled: root.vault.canChangeAccount()
               onClicked: root.vault.addingAccount && root.vault.slotBeforeAdd !== ""
@@ -2902,11 +3215,10 @@ Panel {
             anchors.horizontalCenter: parent.horizontalCenter
             spacing: Style.space(8)
 
-            Button {
+            PanelButton {
               text: "Email & Password"
               iconText: "󰇮"
               selected: root.vault.loginMethod === "email"
-              fontFamily: root.fontFamily
               fontSize: Style.font.caption
               onClicked: {
                 root.vault.invalidateEmailLoginPrewarm()
@@ -2915,11 +3227,10 @@ Panel {
               }
             }
 
-            Button {
+            PanelButton {
               text: "API Key"
               iconText: "󰌋"
               selected: root.vault.loginMethod === "apikey"
-              fontFamily: root.fontFamily
               fontSize: Style.font.caption
               onClicked: {
                 root.vault.invalidateEmailLoginPrewarm()
@@ -2934,11 +3245,9 @@ Panel {
             width: parent.width
             spacing: Style.space(5)
 
-            Text {
-              textFormat: Text.PlainText
+            PanelText {
               text: "SERVER REGION"
               color: root.dim
-              font.family: root.fontFamily
               font.pixelSize: Style.font.caption
               font.bold: true
             }
@@ -2947,26 +3256,23 @@ Panel {
               anchors.horizontalCenter: parent.horizontalCenter
               spacing: Style.space(6)
 
-              Button {
+              PanelButton {
                 text: "US"
                 selected: root.vault.loginServerRegion === "us"
-                fontFamily: root.fontFamily
                 fontSize: Style.font.caption
                 onClicked: root.vault.selectLoginServerRegion("us")
               }
 
-              Button {
+              PanelButton {
                 text: "EU"
                 selected: root.vault.loginServerRegion === "eu"
-                fontFamily: root.fontFamily
                 fontSize: Style.font.caption
                 onClicked: root.vault.selectLoginServerRegion("eu")
               }
 
-              Button {
+              PanelButton {
                 text: "Custom"
                 selected: root.vault.loginServerRegion === "custom"
-                fontFamily: root.fontFamily
                 fontSize: Style.font.caption
                 onClicked: root.vault.selectLoginServerRegion("custom")
               }
@@ -3042,12 +3348,11 @@ Panel {
                   // Kept from input methods while shown, too.
                   inputMethodHints: Qt.ImhSensitiveData | Qt.ImhNoPredictiveText | Qt.ImhNoAutoUppercase
                 }
-                Button {
+                PanelButton {
                   id: eyeBtnLogin
                   property bool revealed: false
                   iconText: revealed ? "󰈉" : "󰈈"
                   tooltipText: revealed ? "Hide password" : "Show password"
-                  fontFamily: root.fontFamily
                   onClicked: revealed = !revealed
                 }
               }
@@ -3060,24 +3365,18 @@ Panel {
               width: parent.width
               spacing: Style.space(3)
 
-              Text {
-                textFormat: Text.PlainText
+              PanelText {
                 text: "NEW DEVICE VERIFICATION"
                 color: Color.accent
-                font.family: root.fontFamily
                 font.pixelSize: Style.font.caption
                 font.bold: true
               }
 
-              Text {
-                textFormat: Text.PlainText
-                width: parent.width
+              PanelNote {
                 text: "Bitwarden has not seen this machine before and emailed a code to "
                   + "your login address. This is asked once per device."
                 color: root.dim
-                font.family: root.fontFamily
                 font.pixelSize: Style.font.caption
-                wrapMode: Text.WordWrap
               }
 
               LineField {
@@ -3089,14 +3388,13 @@ Panel {
                 onAccepted: root.vault.submitDeviceVerification()
               }
 
-              Button {
+              PanelButton {
                 width: parent.width
                 text: root.vault.isLoading ? "Verifying device..." : "Verify Device & Unlock"
                 iconText: root.vault.isLoading ? "󰑐" : "󰌋"
                 iconSpinning: root.vault.isLoading
                 selected: true
                 accent: Color.accent
-                fontFamily: root.fontFamily
                 enabled: !root.vault.isLoading
                 onClicked: root.vault.submitDeviceVerification()
               }
@@ -3105,19 +3403,17 @@ Panel {
                 width: parent.width
                 spacing: Style.space(6)
 
-                Button {
+                PanelButton {
                   text: "Back to credentials"
                   iconText: "󰁍"
-                  fontFamily: root.fontFamily
                   fontSize: Style.font.caption
                   onClicked: root.backToCredentials()
                 }
 
                 // A real terminal can answer anything this path cannot.
-                Button {
+                PanelButton {
                   text: "Use Terminal Instead"
                   iconText: "󰞷"
-                  fontFamily: root.fontFamily
                   fontSize: Style.font.caption
                   onClicked: root.vault.launchTerminalLogin()
                 }
@@ -3131,24 +3427,18 @@ Panel {
               width: parent.width
               spacing: Style.space(6)
 
-              Text {
-                textFormat: Text.PlainText
+              PanelText {
                 text: "TWO-STEP METHOD"
                 color: Color.accent
-                font.family: root.fontFamily
                 font.pixelSize: Style.font.caption
                 font.bold: true
               }
 
-              Text {
-                textFormat: Text.PlainText
-                width: parent.width
+              PanelNote {
                 text: "Which one do you use for this account? Bitwarden is asked for a code "
                   + "only after you choose, and the choice is remembered for next time."
                 color: root.dim
-                font.family: root.fontFamily
                 font.pixelSize: Style.font.caption
-                wrapMode: Text.WordWrap
               }
 
               Repeater {
@@ -3158,31 +3448,25 @@ Panel {
                   width: parent.width
                   spacing: Style.space(2)
 
-                  Button {
+                  PanelButton {
                     width: parent.width
                     text: modelData.label
                     iconText: "󰌋"
-                    fontFamily: root.fontFamily
                     enabled: !root.vault.isLoading
                     onClicked: root.vault.chooseTwoFactorMethod(modelData.method)
                   }
 
-                  Text {
-                    textFormat: Text.PlainText
-                    width: parent.width
+                  PanelNote {
                     text: modelData.hint
                     color: root.dim
-                    font.family: root.fontFamily
                     font.pixelSize: Style.font.caption
-                    wrapMode: Text.WordWrap
                   }
                 }
               }
 
-              Button {
+              PanelButton {
                 text: "Back to credentials"
                 iconText: "󰁍"
-                fontFamily: root.fontFamily
                 fontSize: Style.font.caption
                 onClicked: root.backToCredentials()
               }
@@ -3194,13 +3478,11 @@ Panel {
               width: parent.width
               spacing: Style.space(3)
 
-              Text {
-                textFormat: Text.PlainText
+              PanelText {
                 text: root.vault.login2faMethodLabel
                   ? "TWO-STEP CODE (" + root.vault.login2faMethodLabel.toUpperCase() + ")"
                   : "TWO-STEP VERIFICATION CODE (2FA)"
                 color: Color.accent
-                font.family: root.fontFamily
                 font.pixelSize: Style.font.caption
                 font.bold: true
               }
@@ -3221,19 +3503,17 @@ Panel {
                 width: parent.width
                 spacing: Style.space(6)
 
-                Button {
+                PanelButton {
                   text: "Back to credentials"
                   iconText: "󰁍"
-                  fontFamily: root.fontFamily
                   fontSize: Style.font.caption
                   onClicked: root.backToCredentials()
                 }
 
                 // The only way back to the question once remembered.
-                Button {
+                PanelButton {
                   text: "Change method"
                   iconText: "󰑐"
-                  fontFamily: root.fontFamily
                   fontSize: Style.font.caption
                   onClicked: {
                     root.vault.invalidateEmailLoginPrewarm()
@@ -3243,7 +3523,7 @@ Panel {
               }
             }
 
-            Button {
+            PanelButton {
               // For the stages that use the ordinary login command.
               visible: !root.vault.show2faMethodPicker && !root.vault.showDeviceCodeField
               width: parent.width
@@ -3252,7 +3532,6 @@ Panel {
               iconSpinning: !root.vault.logoutCleanupFailed && (root.vault.logoutPending || root.vault.isLoading)
               selected: true
               accent: Color.accent
-              fontFamily: root.fontFamily
               enabled: root.vault.logoutCleanupFailed || (!root.vault.logoutPending && !root.vault.isLoading)
               onClicked: root.vault.logoutCleanupFailed ? root.vault.retryLogoutCleanup() : root.vault.submitLogin()
             }
@@ -3308,14 +3587,13 @@ Panel {
               }
             }
 
-            Button {
+            PanelButton {
               width: parent.width
               text: root.vault.logoutCleanupFailed ? "Retry Logout Cleanup" : (root.vault.logoutPending ? "Finishing logout..." : (root.vault.isLoading ? "Logging in..." : "Log In with API Key"))
               iconText: root.vault.logoutCleanupFailed ? "󰑐" : ((root.vault.logoutPending || root.vault.isLoading) ? "󰑐" : "󰌋")
               iconSpinning: !root.vault.logoutCleanupFailed && (root.vault.logoutPending || root.vault.isLoading)
               selected: true
               accent: Color.accent
-              fontFamily: root.fontFamily
               enabled: root.vault.logoutCleanupFailed || (!root.vault.logoutPending && !root.vault.isLoading)
               onClicked: root.vault.logoutCleanupFailed ? root.vault.retryLogoutCleanup() : root.vault.submitLogin()
             }
@@ -3325,23 +3603,20 @@ Panel {
           Row {
             anchors.horizontalCenter: parent.horizontalCenter
             spacing: Style.space(6)
-            Text {
-              textFormat: Text.PlainText
+            PanelText {
               text: root.vault.loginDeviceVerification
                 ? "Device verification needs a terminal:"
                 : "Prefer interactive TTY login?"
               color: root.vault.loginDeviceVerification ? Color.accent : root.dim
-              font.family: root.fontFamily
               font.pixelSize: Style.font.caption
               font.bold: root.vault.loginDeviceVerification
               anchors.verticalCenter: parent.verticalCenter
             }
-            Button {
+            PanelButton {
               text: root.vault.loginDeviceVerification ? "Finish in Terminal" : "Launch Terminal"
               iconText: "󰞷"
               selected: root.vault.loginDeviceVerification
               accent: Color.accent
-              fontFamily: root.fontFamily
               fontSize: Style.font.caption
               onClicked: root.vault.launchTerminalLogin()
             }
@@ -3370,34 +3645,33 @@ Panel {
             anchors.horizontalCenter: parent.horizontalCenter
             spacing: Style.space(8)
 
-            Button {
+            PanelButton {
               text: root.vault.accountCount > 1 ? "Switch Account" : "Add Account"
               iconText: "󰀉"
               tooltipText: root.vault.accountCount > 1
                 ? "Unlock another account; each keeps its own unlock methods"
                 : "Sign in to another account beside this one"
-              fontFamily: root.fontFamily
               fontSize: Style.font.caption
               enabled: root.vault.canChangeAccount()
               onClicked: root.vault.accountCount > 1 ? root.vault.openAccounts() : root.vault.beginAddAccount()
             }
 
-            Button {
+            PanelButton {
               text: "Log Out"
               iconText: "󰍃"
               tooltipText: "Sign this account out and forget its unlock methods"
-              fontFamily: root.fontFamily
               fontSize: Style.font.caption
               onClicked: root.vault.logoutAccount()
             }
           }
         }
 
-        // -------------------------------------------------------------------
-        // SCREEN 3: ITEM LIST
-        // -------------------------------------------------------------------
+        // Search, and the window-title suggestion, over both panes when they
+        // are side by side. Shown wherever the list is.
         Column {
-          visible: root.vault.status === "unlocked" && root.vault.activeScreen === "main"
+          id: vaultSearchBar
+          visible: root.vault.status === "unlocked"
+            && (root.vault.activeScreen === "main" || (root.splitView && root.vault.activeScreen === "detail"))
           width: parent.width
           spacing: Style.space(8)
 
@@ -3408,11 +3682,11 @@ Panel {
 
             LineField {
               id: searchField
-              width: parent.width - (root.vault.searchQuery ? clearSearchBtn.width + Style.space(6) : 0)
-              placeholderText: "Search items, usernames, URLs, public keys, fingerprints..."
-              // Bound, and never assigned here: an assignment (the old Escape
-              // and clear button) broke the binding, so a later clear (panel
-              // closed, lock) left the old text in the box.
+              width: parent.width - quickAccessBtn.width - parent.spacing
+                - (root.vault.searchQuery ? clearSearchBtn.width + parent.spacing : 0)
+              placeholderText: "Search or filter (type: has: is:fav folder:)"
+              // Bound, never assigned here: an assignment breaks the binding,
+              // and a later clear (panel closed, lock) leaves old text behind.
               text: root.vault.searchQuery
               onTextChanged: {
                 if (root.vault.searchQuery === text) return
@@ -3422,11 +3696,25 @@ Panel {
                 root.vault.scheduleFilterRebuild()
               }
               Keys.onPressed: function(event) {
-                // Ctrl+C arms the highlighted login from here, as Enter copies
-                // it: the box has focus when the panel opens, and the catcher's
-                // Ctrl+C never sees a key while it does. Only with nothing
-                // selected; a selection's Ctrl+C is the box's own copy.
+                // Ctrl+C arms the highlighted login: the box has focus when the
+                // panel opens, and the catcher never sees a key while it does.
+                // Only with nothing selected; a selection's Ctrl+C copies it.
                 if (searchField.selectedText === "" && root.armAutoTypeFromKey(event)) {
+                  event.accepted = true
+                  return
+                }
+                if ((event.modifiers & Qt.AltModifier) && root.cycleFilterFromKey(event)) {
+                  event.accepted = true
+                  return
+                }
+                // Ctrl+K opens the action palette from the box too.
+                if ((event.modifiers & ~Qt.KeypadModifier) === Qt.ControlModifier && event.key === Qt.Key_K) {
+                  root.openActionPalette()
+                  event.accepted = true
+                  return
+                }
+                if ((event.modifiers & ~Qt.KeypadModifier) === Qt.ControlModifier && event.key === Qt.Key_L) {
+                  root.vault.showPrimaryLargeType()
                   event.accepted = true
                   return
                 }
@@ -3441,7 +3729,15 @@ Panel {
                 keyCatcher.forceActiveFocus()
                 root.vault.moveCursor(1)
               }
-              Keys.onReturnPressed: root.smartEnter(root.vault.getSelectedItem())
+              tabHandler: function() { return searchSuggestionBar.complete() }
+              Keys.onReturnPressed: function(event) {
+                if (event.modifiers & Qt.ShiftModifier) root.openAndArmOrEnter(root.vault.getSelectedItem())
+                else root.smartEnter(root.vault.getSelectedItem())
+              }
+              Keys.onEnterPressed: function(event) {
+                if (event.modifiers & Qt.ShiftModifier) root.openAndArmOrEnter(root.vault.getSelectedItem())
+                else event.accepted = false
+              }
               // Only while the list is showing: Qt keeps focus on hidden
               // items, so Escape from the item form would close the panel.
               Keys.onEscapePressed: function(event) {
@@ -3462,6 +3758,69 @@ Panel {
               fontFamily: root.fontFamily
               onClicked: root.vault.clearSearch()
             }
+
+            PanelActionButton {
+              id: quickAccessBtn
+              anchors.verticalCenter: parent.verticalCenter
+              iconText: "\u{F140B}"
+              tooltipText: "Open Quick Access spotlight"
+              fontFamily: root.fontFamily
+              onClicked: root.vault.toggleQuickAccess()
+            }
+          }
+
+          SearchSuggestionBar {
+            id: searchSuggestionBar
+            width: parent.width
+            panel: root
+            vault: root.vault
+            field: searchField
+          }
+
+          // The search's filter tokens (type:, folder:, org:, has:, is:fav),
+          // each a chip whose click takes its token out of the text.
+          Flow {
+            id: searchTokenChips
+            visible: root.vault.searchParsed.tokens.length > 0
+            width: parent.width
+            spacing: Style.space(6)
+
+            Repeater {
+              model: root.vault.searchParsed.tokens
+
+              delegate: BorderSurface {
+                required property var modelData
+                required property int index
+                implicitWidth: searchChipText.implicitWidth + Style.space(16)
+                implicitHeight: Style.space(22)
+                radius: height / 2
+                color: searchChipMouse.containsMouse ? Style.hoverFillFor(root.fg, Color.accent) : Style.selectedFillFor(root.fg, Color.accent)
+                borderSpec: Border.controlSpec("normal", Color.accent, Color.accent)
+
+                PanelText {
+                  id: searchChipText
+                  anchors.centerIn: parent
+                  text: modelData.label + "  \u00D7"
+                  color: Color.accent
+                  font.pixelSize: Style.font.caption
+                  font.bold: true
+                }
+
+                MouseArea {
+                  id: searchChipMouse
+                  anchors.fill: parent
+                  hoverEnabled: true
+                  cursorShape: Qt.PointingHandCursor
+                  // Taking the token out rebuilds this chip away mid-handler,
+                  // so the field is held before it goes.
+                  onClicked: {
+                    var field = searchField
+                    root.vault.removeSearchToken(index)
+                    field.forceActiveFocus()
+                  }
+                }
+              }
+            }
           }
 
           // Contextual Suggestion Banner
@@ -3481,24 +3840,20 @@ Panel {
               anchors.rightMargin: Style.space(6)
               spacing: Style.space(6)
 
-              Text {
-                textFormat: Text.PlainText
+              PanelText {
                 Layout.alignment: Qt.AlignVCenter
                 text: "󰌠"
                 color: Color.accent
-                font.family: root.fontFamily
                 font.pixelSize: Style.font.bodySmall
               }
 
-              Text {
-                textFormat: Text.PlainText
+              PanelText {
                 Layout.alignment: Qt.AlignVCenter
                 Layout.fillWidth: true
                 // "Title", not "site": a page writes its own title, so this
                 // names what the title says, never a verified address.
                 text: "Matches window title: " + (root.vault.detectedContext ? root.vault.detectedContext.displayName : "active window")
                 color: Color.accent
-                font.family: root.fontFamily
                 font.pixelSize: Style.font.caption
                 font.bold: true
                 elide: Text.ElideRight
@@ -3520,306 +3875,1400 @@ Panel {
           }
 
           PanelSeparator { width: parent.width }
+        }
 
-          // Item List View (Fast Virtualized ListView with Delegate Recycling)
-          Item {
-            width: parent.width
-            height: Style.space(320)
+        // -------------------------------------------------------------------
+        // SCREENS 3 + 4: the vault list and an item's detail. Side by side
+        // with root.splitView, as Bitwarden desktop draws them; otherwise the
+        // detail replaces the list.
+        // -------------------------------------------------------------------
+        Row {
+          id: vaultSplit
+          visible: root.vault.status === "unlocked"
+            && (root.vault.activeScreen === "main" || root.vault.activeScreen === "detail")
+          width: parent.width
+          spacing: root.splitView ? Style.space(8) : 0
+          // -------------------------------------------------------------------
+          // SCREEN 3: ITEM LIST
+          // -------------------------------------------------------------------
+          Column {
+            id: vaultListColumn
+            // Beside the detail too, when there is room for both.
+            visible: root.vault.activeScreen === "main" || root.splitView
+            width: root.splitView ? root.splitListWidth : parent.width
+            spacing: Style.space(8)
 
-            ListView {
-              id: itemsListView
-              anchors.fill: parent
-              clip: true
-              model: root.vault.filteredItems
-              spacing: Style.space(4)
-              boundsBehavior: Flickable.StopAtBounds
-              reuseItems: true
-              currentIndex: root.vault.selectedIndex
-              ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
+            // Item List View (Fast Virtualized ListView with Delegate Recycling)
+            Item {
+              width: parent.width
+              // Both leave the footer and suggestion pills their room, so the
+              // panel stays inside its height.
+              height: (root.splitView ? Style.space(342) : Style.space(286))
+                - (searchSuggestionBar.visible ? searchSuggestionBar.height + vaultSearchBar.spacing : 0)
 
-              WheelScroll { view: itemsListView }
+              ListView {
+                id: itemsListView
+                anchors.fill: parent
+                clip: true
+                model: root.vault.filteredItems
+                spacing: Style.space(4)
+                boundsBehavior: Flickable.StopAtBounds
+                reuseItems: true
+                currentIndex: root.vault.selectedIndex
+                ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
 
-              delegate: BorderSurface {
-                id: itemRow
-                required property var modelData
-                required property int index
+                BitwardenWheelScroll { view: itemsListView }
 
-                readonly property var itemData: modelData
-                readonly property bool isSelected: root.vault.cursorActive && root.vault.selectedIndex === index
-                readonly property bool isHovered: rowMouseArea.containsMouse
+                // One quick-action button's width, for the rows that have
+                // not built theirs.
+                PanelActionButton { id: rowButtonProbe; visible: false }
 
-                width: ListView.view.width - root.scrollGutter
-                implicitHeight: Style.space(46)
-                radius: Style.cornerRadius
-                color: isSelected
-                  ? Style.selectedFillFor(root.fg, Color.accent)
-                  : (isHovered ? Style.hoverFillFor(root.fg, Color.accent) : "transparent")
-                borderSpec: isSelected
-                  ? Border.controlSpec("selected", root.fg, Color.accent)
-                  : Border.none()
+                delegate: BorderSurface {
+                  id: itemRow
+                  required property var modelData
+                  required property int index
 
-                Row {
-                  anchors.fill: parent
-                  anchors.leftMargin: Style.space(10)
-                  anchors.rightMargin: Style.space(8)
-                  spacing: Style.space(10)
+                  readonly property var itemData: modelData
+                  readonly property bool isSelected: root.vault.cursorActive && root.vault.selectedIndex === index
+                  readonly property bool isHovered: rowMouseArea.containsMouse
 
-                  // The type glyph, spinning while the row is being saved.
-                  Text {
-                    textFormat: Text.PlainText
-                    anchors.verticalCenter: parent.verticalCenter
-                    text: itemData.pending ? "󰑐" : Model.itemTypeGlyph(itemData.typeCode)
-                    color: itemData.pending
-                      ? root.dim
-                      : (itemData.favorite ? Color.accent : root.fg)
-                    font.family: root.fontFamily
-                    font.pixelSize: Style.font.title
-                    width: Style.space(20)
-                    // Centred so it spins on its own axis.
-                    horizontalAlignment: Text.AlignHCenter
-                    transformOrigin: Item.Center
+                  // Which quick-action buttons the row has. Only the selected
+                  // or hovered row builds them, so the name is given the room
+                  // they take from this count and does not move when they
+                  // appear. View / Edit is on every row.
+                  readonly property bool canCopyPassword: itemData.typeCode !== 5 && itemData.hasPassword
+                  readonly property bool canArm: root.vault.autoTypeEnabled && Model.isLoginItem(itemData) && itemData.hasPassword
+                  readonly property bool canCopyUsername: itemData.typeCode !== 5 && itemData.username !== ""
+                  readonly property bool canCopyTotp: itemData.typeCode !== 5 && itemData.hasTotp
+                  readonly property bool canOpenUrl: itemData.typeCode !== 5 && Boolean(itemData.uris) && itemData.uris.length > 0
+                  readonly property int actionButtonCount: 1 + (canCopyPassword ? 1 : 0) + (canArm ? 1 : 0)
+                    + (canCopyUsername ? 1 : 0) + (canCopyTotp ? 1 : 0) + (canOpenUrl ? 1 : 0)
+                  readonly property real actionButtonsWidth: actionButtonCount * rowButtonProbe.implicitWidth
+                    + (actionButtonCount - 1) * Style.space(4)
 
+                  width: ListView.view.width - root.scrollGutter
+                  implicitHeight: Style.space(46)
+                  radius: Style.cornerRadius
+                  color: isSelected
+                    ? Style.selectedFillFor(root.fg, Color.accent)
+                    : (isHovered ? Style.hoverFillFor(root.fg, Color.accent) : "transparent")
+                  borderSpec: isSelected
+                    ? Border.controlSpec("selected", root.fg, Color.accent)
+                    : Border.none()
+
+                  Row {
+                    anchors.fill: parent
+                    anchors.leftMargin: Style.space(10)
+                    anchors.rightMargin: Style.space(8)
+                    spacing: Style.space(10)
+
+                    // Website icon or type glyph, spinning while the row is
+                    // being saved.
+                    ItemIcon {
+                      anchors.verticalCenter: parent.verticalCenter
+                      item: itemData
+                      pending: Boolean(itemData.pending)
+                      showWebsiteIcons: root.vault.showWebsiteIcons
+                      serverUrl: root.vault.accountServer
+                      color: itemData.favorite ? Color.accent : root.fg
+                      pendingColor: root.dim
+                      fontFamily: root.fontFamily
+                      size: Style.space(24)
+                      glyphSize: Style.font.title
+                    }
+
+                    // Labels (Title + Subtitle + Org Tag)
+                    Column {
+                      anchors.verticalCenter: parent.verticalCenter
+                      // Beside the detail the buttons are not drawn, so
+                      // they take no room from the name.
+                      width: parent.width - Style.space(24)
+                        - (root.splitView ? 0 : itemRow.actionButtonsWidth) - Style.space(28)
+                      spacing: Style.space(1)
+
+                      Row {
+                        spacing: Style.space(4)
+                        width: parent.width
+
+                        PanelText {
+                          text: itemData.name
+                          color: root.fg
+                          font.pixelSize: Style.font.body
+                          font.bold: true
+                          elide: Text.ElideRight
+                          width: Math.min(implicitWidth, parent.width
+                            - (itemData.favorite ? Style.space(16) : 0)
+                            - (root.asksMasterPassword(itemData) ? Style.space(18) : 0)
+                            - (itemData.hasAttachments ? Style.space(18) : 0))
+                        }
+
+                        Text {
+                          textFormat: Text.PlainText
+                          visible: itemData.favorite
+                          text: "★"
+                          color: Color.accent
+                          font.pixelSize: Style.font.bodySmall
+                          anchors.verticalCenter: parent.verticalCenter
+                        }
+
+                        // Asks for the master password before its secrets.
+                        PanelText {
+                          visible: root.asksMasterPassword(itemData)
+                          text: "\u{F033E}"
+                          color: root.dim
+                          font.pixelSize: Style.font.bodySmall
+                          anchors.verticalCenter: parent.verticalCenter
+                        }
+
+                        // Attachments badge; names are in the detail view.
+                        PanelText {
+                          visible: Boolean(itemData.hasAttachments)
+                          text: "󰏢"
+                          color: root.dim
+                          font.pixelSize: Style.font.bodySmall
+                          anchors.verticalCenter: parent.verticalCenter
+                        }
+                      }
+
+                      Row {
+                        spacing: Style.space(4)
+                        width: parent.width
+
+                        PanelText {
+                          visible: Boolean(itemData.isSuggested)
+                          text: root.vault.learnedIds[itemData.id] ? "󰐾 Suggested" : "󰌠 Suggested"
+                          color: Color.accent
+                          font.pixelSize: Style.font.caption
+                          font.bold: true
+                        }
+
+                        PanelText {
+                          visible: Boolean(itemData.organizationId)
+                          text: "󰓹 Org"
+                          color: Color.accent
+                          font.pixelSize: Style.font.caption
+                          font.bold: true
+                        }
+
+                        PanelText {
+                          text: itemData.subtitle || Model.itemTypeLabel(itemData.typeCode)
+                          color: root.dim
+                          font.pixelSize: Style.font.caption
+                          elide: Text.ElideRight
+                          // Only what it needs, so the folder tag keeps its place.
+                          width: Math.min(implicitWidth,
+                            parent.width
+                              - (itemData.organizationId ? Style.space(40) : 0)
+                              - (itemData.isSuggested ? Style.space(75) : 0)
+                              - (rowFolderTag.visible ? Style.space(90) : 0))
+                        }
+
+                        PanelText {
+                          id: rowFolderTag
+                          // Only worth showing when it is not already implied by the filter.
+                          // Not beside the detail, which names it: the pane is
+                          // too narrow for it and the username both.
+                          visible: Boolean(itemData.folderId) && root.vault.selectedFolder === "all" && !root.splitView
+                          text: "· 󰉋 " + Model.folderName(root.vault.folders, itemData.folderId)
+                          color: Qt.darker(root.dim, 1.1)
+                          font.pixelSize: Style.font.caption
+                          elide: Text.ElideRight
+                          width: Math.min(implicitWidth, Style.space(90))
+                        }
+                      }
+                    }
+
+                    // Quick Action Buttons: built for the selected or hovered
+                    // row only. Hidden on every row they cost about 1 ms a row.
+                    Loader {
+                      id: actionButtonsRow
+                      anchors.verticalCenter: parent.verticalCenter
+                      // Not beside the detail: the pane is too narrow for
+                      // them, and the detail has every copy button.
+                      active: (isSelected || isHovered) && !root.splitView
+                      visible: active
+
+                      sourceComponent: Row {
+                        spacing: Style.space(4)
+
+                        PanelActionButton {
+                          visible: itemRow.canCopyPassword
+                          iconText: "󰌆"
+                          tooltipText: "Copy password (Enter / y)"
+                          fontFamily: root.fontFamily
+                          onClicked: root.smartEnter(itemData)
+                        }
+
+                        // Re-prompt first, inside copyPasswordAndArm().
+                        PanelActionButton {
+                          visible: itemRow.canArm
+                          iconText: ""
+                          tooltipText: "Copy password and arm auto-type (Ctrl+C)"
+                          fontFamily: root.fontFamily
+                          onClicked: root.vault.copyPasswordAndArm(itemRow.itemData)
+                        }
+
+                        PanelActionButton {
+                          visible: itemRow.canCopyUsername
+                          iconText: ""
+                          tooltipText: "Copy username (u)"
+                          fontFamily: root.fontFamily
+                          onClicked: root.vault.copyUsername(itemData)
+                        }
+
+                        PanelActionButton {
+                          visible: itemRow.canCopyTotp
+                          iconText: "󰥔"
+                          tooltipText: "Copy TOTP code (m)"
+                          fontFamily: root.fontFamily
+                          onClicked: root.protect(itemData, function() { root.vault.copyTotpCode(itemData) })
+                        }
+
+                        PanelActionButton {
+                          iconText: "󰏫"
+                          tooltipText: itemData.typeCode === 5 ? "View public key" : "View / Edit item (e)"
+                          fontFamily: root.fontFamily
+                          onClicked: root.vault.openDetail(itemData)
+                        }
+
+                        PanelActionButton {
+                          visible: itemRow.canOpenUrl
+                          iconText: "󰖟"
+                          tooltipText: "Open URL (w)"
+                          fontFamily: root.fontFamily
+                          onClicked: root.vault.openUrl(itemData.uris[0])
+                        }
+                      }
+                    }
+                  }
+
+                  MouseArea {
+                    id: rowMouseArea
+                    anchors.fill: parent
+                    hoverEnabled: true
+                    cursorShape: Qt.PointingHandCursor
+                    propagateComposedEvents: true
+                    onClicked: function(mouse) {
+                      // This area is drawn over the row, buttons included: a
+                      // click on a button is passed down (propagateComposedEvents)
+                      // instead of opening the item. One in the gaps between
+                      // them opens it, like the rest of the row.
+                      if (actionButtonsRow.item) {
+                        var at = rowMouseArea.mapToItem(actionButtonsRow.item, mouse.x, mouse.y)
+                        var hit = actionButtonsRow.item.childAt(at.x, at.y)
+                        if (hit && hit.visible) {
+                          mouse.accepted = false
+                          return
+                        }
+                      }
+                      root.vault.cursorActive = true
+                      root.vault.openFilterGroup = ""
+                      root.vault.selectedIndex = index
+                      root.vault.openDetail(itemData)
+                    }
+                  }
+                }
+              }
+
+              // Empty state overlay
+              Item {
+                visible: root.vault.filteredItems.length === 0
+                anchors.fill: parent
+
+                Column {
+                  anchors.centerIn: parent
+                  spacing: Style.space(6)
+
+                  PanelText {
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    text: root.vault.isLoading && root.vault.items.length === 0 ? "󰑐" : (root.vault.items.length === 0 ? "󰞀" : "󰍡")
+                    color: root.dim
+                    font.pixelSize: Style.space(36)
                     RotationAnimation on rotation {
-                      running: Boolean(itemData.pending)
-                      loops: Animation.Infinite
+                      running: root.vault.isLoading && root.vault.items.length === 0
                       from: 0
                       to: 360
                       duration: 900
+                      loops: Animation.Infinite
                     }
                   }
 
-                  // Labels (Title + Subtitle + Org Tag)
-                  Column {
-                    anchors.verticalCenter: parent.verticalCenter
-                    width: parent.width - Style.space(20) - actionButtonsRow.implicitWidth - Style.space(28)
-                    spacing: Style.space(1)
-
-                    Row {
-                      spacing: Style.space(4)
-                      width: parent.width
-
-                      Text {
-                        textFormat: Text.PlainText
-                        text: itemData.name
-                        color: root.fg
-                        font.family: root.fontFamily
-                        font.pixelSize: Style.font.body
-                        font.bold: true
-                        elide: Text.ElideRight
-                        width: Math.min(implicitWidth, parent.width
-                          - (itemData.favorite ? Style.space(16) : 0)
-                          - (root.asksMasterPassword(itemData) ? Style.space(18) : 0)
-                          - (itemData.hasAttachments ? Style.space(18) : 0))
-                      }
-
-                      Text {
-                        textFormat: Text.PlainText
-                        visible: itemData.favorite
-                        text: "★"
-                        color: Color.accent
-                        font.pixelSize: Style.font.bodySmall
-                        anchors.verticalCenter: parent.verticalCenter
-                      }
-
-                      // Asks for the master password before its secrets.
-                      Text {
-                        textFormat: Text.PlainText
-                        visible: root.asksMasterPassword(itemData)
-                        text: "\u{F033E}"
-                        color: root.dim
-                        font.family: root.fontFamily
-                        font.pixelSize: Style.font.bodySmall
-                        anchors.verticalCenter: parent.verticalCenter
-                      }
-
-                      // Attachments badge; names are in the detail view.
-                      Text {
-                        textFormat: Text.PlainText
-                        visible: Boolean(itemData.hasAttachments)
-                        text: "󰏢"
-                        color: root.dim
-                        font.family: root.fontFamily
-                        font.pixelSize: Style.font.bodySmall
-                        anchors.verticalCenter: parent.verticalCenter
-                      }
-                    }
-
-                    Row {
-                      spacing: Style.space(4)
-                      width: parent.width
-
-                      Text {
-                        textFormat: Text.PlainText
-                        visible: Boolean(itemData.isSuggested)
-                        text: root.vault.learnedIds[itemData.id] ? "󰐾 Suggested" : "󰌠 Suggested"
-                        color: Color.accent
-                        font.family: root.fontFamily
-                        font.pixelSize: Style.font.caption
-                        font.bold: true
-                      }
-
-                      Text {
-                        textFormat: Text.PlainText
-                        visible: Boolean(itemData.organizationId)
-                        text: "󰓹 Org"
-                        color: Color.accent
-                        font.family: root.fontFamily
-                        font.pixelSize: Style.font.caption
-                        font.bold: true
-                      }
-
-                      Text {
-                        id: rowSubtitle
-                        textFormat: Text.PlainText
-                        text: itemData.subtitle || Model.itemTypeLabel(itemData.typeCode)
-                        color: root.dim
-                        font.family: root.fontFamily
-                        font.pixelSize: Style.font.caption
-                        elide: Text.ElideRight
-                        // Only what it needs, so the folder tag keeps its place.
-                        width: Math.min(implicitWidth,
-                          parent.width
-                            - (itemData.organizationId ? Style.space(40) : 0)
-                            - (itemData.isSuggested ? Style.space(75) : 0)
-                            - (rowFolderTag.visible ? Style.space(90) : 0))
-                      }
-
-                      Text {
-                        id: rowFolderTag
-                        textFormat: Text.PlainText
-                        // Only worth showing when it is not already implied by the filter.
-                        visible: Boolean(itemData.folderId) && root.vault.selectedFolder === "all"
-                        text: "· 󰉋 " + Model.folderName(root.vault.folders, itemData.folderId)
-                        color: Qt.darker(root.dim, 1.1)
-                        font.family: root.fontFamily
-                        font.pixelSize: Style.font.caption
-                        elide: Text.ElideRight
-                        width: Math.min(implicitWidth, Style.space(90))
-                      }
-                    }
-                  }
-
-                  // Quick Action Buttons
-                  Row {
-                    id: actionButtonsRow
-                    anchors.verticalCenter: parent.verticalCenter
-                    spacing: Style.space(4)
-                    visible: isSelected || isHovered
-
-                    PanelActionButton {
-                      visible: itemData.typeCode !== 5 && itemData.hasPassword
-                      iconText: "󰌆"
-                      tooltipText: "Copy password (Enter / y)"
-                      fontFamily: root.fontFamily
-                      onClicked: root.smartEnter(itemData)
-                    }
-
-                    // Re-prompt first, inside copyPasswordAndArm().
-                    PanelActionButton {
-                      visible: root.vault.autoTypeEnabled && Model.isLoginItem(itemRow.itemData) && itemRow.itemData.hasPassword
-                      iconText: ""
-                      tooltipText: "Copy password and arm auto-type (Ctrl+C)"
-                      fontFamily: root.fontFamily
-                      onClicked: root.vault.copyPasswordAndArm(itemRow.itemData)
-                    }
-
-                    PanelActionButton {
-                      visible: itemData.typeCode !== 5 && itemData.username !== ""
-                      iconText: ""
-                      tooltipText: "Copy username (u)"
-                      fontFamily: root.fontFamily
-                      onClicked: root.vault.copyUsername(itemData)
-                    }
-
-                    PanelActionButton {
-                      visible: itemData.typeCode !== 5 && itemData.hasTotp
-                      iconText: "󰥔"
-                      tooltipText: "Copy TOTP code (m)"
-                      fontFamily: root.fontFamily
-                      onClicked: root.protect(itemData, function() { root.vault.copyTotpCode(itemData) })
-                    }
-
-                    PanelActionButton {
-                      iconText: "󰏫"
-                      tooltipText: itemData.typeCode === 5 ? "View public key" : "View / Edit item (e)"
-                      fontFamily: root.fontFamily
-                      onClicked: root.vault.openDetail(itemData)
-                    }
-
-                    PanelActionButton {
-                      visible: itemData.typeCode !== 5 && itemData.uris && itemData.uris.length > 0
-                      iconText: "󰖟"
-                      tooltipText: "Open URL (w)"
-                      fontFamily: root.fontFamily
-                      onClicked: root.vault.openUrl(itemData.uris[0])
-                    }
-                  }
-                }
-
-                MouseArea {
-                  id: rowMouseArea
-                  anchors.fill: parent
-                  hoverEnabled: true
-                  cursorShape: Qt.PointingHandCursor
-                  propagateComposedEvents: true
-                  onClicked: function(mouse) {
-                    // This area is drawn over the row, buttons included: a
-                    // click on a button is passed down (propagateComposedEvents)
-                    // instead of opening the item. One in the gaps between
-                    // them opens it, like the rest of the row.
-                    var at = rowMouseArea.mapToItem(actionButtonsRow, mouse.x, mouse.y)
-                    var hit = actionButtonsRow.childAt(at.x, at.y)
-                    if (hit && hit.visible) {
-                      mouse.accepted = false
-                      return
-                    }
-                    root.vault.cursorActive = true
-                    root.vault.openFilterGroup = ""
-                    root.vault.selectedIndex = index
-                    root.vault.openDetail(itemData)
+                  PanelText {
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    text: root.vault.isLoading && root.vault.items.length === 0
+                      ? "Loading items..."
+                      : root.vault.emptyListMessage()
+                    color: root.dim
+                    font.pixelSize: Style.font.body
                   }
                 }
               }
             }
 
-            // Empty state overlay
-            Item {
-              visible: root.vault.filteredItems.length === 0
-              anchors.fill: parent
+          }
+
+          // The divider between the panes.
+          Rectangle {
+            visible: root.splitView
+            width: 1
+            height: vaultListColumn.height
+            color: Qt.rgba(root.fg.r, root.fg.g, root.fg.b, 0.12)
+          }
+
+          // -------------------------------------------------------------------
+          // SCREEN 4: ITEM DETAIL
+          // -------------------------------------------------------------------
+          Column {
+            id: vaultDetailColumn
+            visible: root.vault.activeScreen === "detail"
+              || (root.splitView && root.vault.activeScreen === "main" && root.vault.previewing)
+            width: root.splitView ? root.splitDetailWidth : parent.width
+            // Level with the list beside it.
+            height: root.splitView ? vaultListColumn.height : implicitHeight
+            spacing: Style.space(12)
+
+            // Back and actions. A Flow, since the suggestion button appears at
+            // runtime and the panel can be narrower than asked; it wraps rather
+            // than pushing Delete off the edge.
+            Flow {
+              width: parent.width
+              spacing: Style.space(8)
+
+              PanelButton {
+                // A preview has nothing to close.
+                visible: !root.vault.previewing
+                // Short, like the Sends screen's. Beside the list it closes the
+                // pane, and is icon-only like the others: the pane is too
+                // narrow for their labels on one line.
+                text: root.splitView ? "" : "Back (Esc)"
+                iconText: root.splitView ? "󰅖" : "󰁍"
+                tooltipText: root.splitView ? "Close (Esc)" : ""
+                fontSize: Style.font.bodySmall
+                onClicked: root.vault.currentScreen = "main"
+              }
+
+              PanelButton {
+                visible: Boolean(root.vault.detectedContext && root.vault.detectedContext.displayName && root.vault.detailItem && root.vault.detailItem.typeCode !== 5)
+                readonly property bool pinned: Boolean(root.vault.detailItem
+                  && Model.isAssociated(root.vault.associations, root.vault.detectedContext, root.vault.detailItem.id))
+                text: root.splitView ? "" : (pinned ? "Suggested here" : "Suggest here")
+                iconText: pinned ? "󰐾" : "󰐽"
+                selected: pinned
+                accent: Color.accent
+                // Window titles are untrusted; tooltips auto-detect markup.
+                tooltipText: Model.plainLabel((pinned ? "Stop suggesting this for " : "Always suggest this for ")
+                  + (root.vault.detectedContext ? root.vault.detectedContext.displayName : ""))
+                fontSize: Style.font.bodySmall
+                onClicked: root.vault.toggleAssociation(root.vault.detailItem)
+              }
+
+              // Previous passwords, as Bitwarden's own clients offer them.
+              PanelButton {
+                visible: root.vault.detailHistoryCount > 0
+                text: root.splitView ? "" : "Password history (" + root.vault.detailHistoryCount + ")"
+                iconText: "󰋚"
+                tooltipText: root.splitView ? "Password history (" + root.vault.detailHistoryCount + ") (h)" : ""
+                fontSize: Style.font.bodySmall
+                onClicked: {
+                  root.vault.engagePreview()
+                  root.vault.openHistory()
+                }
+              }
+
+              PanelButton {
+                visible: Boolean(root.vault.detailItem && root.vault.detailItem.typeCode !== 5)
+                text: root.splitView ? "" : "Edit"
+                iconText: "󰏫"
+                tooltipText: root.splitView ? "Edit (e)" : ""
+                fontSize: Style.font.bodySmall
+                onClicked: root.editDetailItem()
+              }
+
+              PanelButton {
+                visible: Model.shareSendOptions(root.vault.detailItem).length > 0
+                text: root.splitView ? "" : "Share via Send"
+                iconText: "󰒗"
+                tooltipText: root.splitView ? "Share via Send" : ""
+                fontSize: Style.font.bodySmall
+                onClicked: {
+                  root.vault.engagePreview()
+                  root.vault.prepareShareViaSend(root.vault.detailItem)
+                }
+              }
+
+              PanelButton {
+                visible: Boolean(root.vault.detailItem && root.vault.detailItem.typeCode !== 5)
+                text: root.splitView ? "" : "Delete"
+                iconText: "󰆴"
+                tooltipText: root.splitView ? "Delete (x)" : ""
+                accent: Color.urgent
+                fontSize: Style.font.bodySmall
+                onClicked: {
+                  root.vault.engagePreview()
+                  root.vault.showDeleteConfirm = true
+                }
+              }
+            }
+
+            // Delete Confirmation Banner
+            BorderSurface {
+              visible: root.vault.showDeleteConfirm
+              width: parent.width
+              implicitHeight: deleteConfirmLayout.implicitHeight + Style.space(28)
+              color: Util.alpha(Color.urgent, 0.15)
+              radius: Style.cornerRadius
+              borderSpec: Border.surfaceSpec("menu", "border", Color.urgent, 1)
+
+              // One line normally; beside the list the pane is too narrow, so
+              // the question sits above its buttons.
+              Grid {
+                id: deleteConfirmLayout
+                anchors.centerIn: parent
+                columns: root.splitView ? 1 : 3
+                rowSpacing: Style.space(8)
+                columnSpacing: Style.space(12)
+                horizontalItemAlignment: Grid.AlignHCenter
+                verticalItemAlignment: Grid.AlignVCenter
+
+                PanelText {
+                  text: "Permanently delete this item?"
+                  color: root.fg
+                  font.pixelSize: Style.font.bodySmall
+                  font.bold: true
+                }
+
+                PanelButton {
+                  text: "Confirm Delete"
+                  iconText: "󰆴"
+                  selected: true
+                  accent: Color.urgent
+                  fontSize: Style.font.caption
+                  onClicked: root.vault.deleteCurrentItem()
+                }
+
+                PanelButton {
+                  text: "Cancel"
+                  fontSize: Style.font.caption
+                  onClicked: root.vault.showDeleteConfirm = false
+                }
+              }
+            }
+
+            // Share Confirmation Banner. Nothing secret is read until one of
+            // its choices is taken.
+            BorderSurface {
+              visible: root.vault.pendingShare !== null
+              width: parent.width
+              implicitHeight: shareConfirmColumn.implicitHeight + Style.space(28)
+              color: Util.alpha(Color.accent, 0.12)
+              radius: Style.cornerRadius
+              borderSpec: Border.surfaceSpec("menu", "border", Color.accent, 1)
 
               Column {
+                id: shareConfirmColumn
                 anchors.centerIn: parent
-                spacing: Style.space(6)
+                width: parent.width - Style.space(28)
+                spacing: Style.space(8)
 
-                Text {
-                  textFormat: Text.PlainText
-                  anchors.horizontalCenter: parent.horizontalCenter
-                  text: root.vault.isLoading && root.vault.items.length === 0 ? "󰑐" : (root.vault.items.length === 0 ? "󰞀" : "󰍡")
-                  color: root.dim
-                  font.family: root.fontFamily
-                  font.pixelSize: Style.space(36)
-                  RotationAnimation on rotation {
-                    running: root.vault.isLoading && root.vault.items.length === 0
-                    from: 0
-                    to: 360
-                    duration: 900
-                    loops: Animation.Infinite
+                PanelText {
+                  width: parent.width
+                  text: "Share secret via Bitwarden Send?"
+                  color: root.fg
+                  font.pixelSize: Style.font.bodySmall
+                  font.bold: true
+                  wrapMode: Text.WordWrap
+                }
+
+                Repeater {
+                  model: root.vault.pendingShare ? root.vault.pendingShare.options : []
+                  PanelText {
+                    width: shareConfirmColumn.width
+                    text: (index + 1) + ": includes " + modelData.includes
+                    color: root.dim
+                    font.pixelSize: Style.font.caption
+                    wrapMode: Text.WordWrap
                   }
                 }
 
-                Text {
-                  textFormat: Text.PlainText
-                  anchors.horizontalCenter: parent.horizontalCenter
-                  text: root.vault.isLoading && root.vault.items.length === 0
-                    ? "Loading items..."
-                    : root.vault.emptyListMessage()
-                  color: root.dim
-                  font.family: root.fontFamily
-                  font.pixelSize: Style.font.body
+                Flow {
+                  width: parent.width
+                  spacing: Style.space(8)
+
+                  Repeater {
+                    model: root.vault.pendingShare ? root.vault.pendingShare.options : []
+                    PanelButton {
+                      text: modelData.label + " (" + (index + 1) + ")"
+                      iconText: "󰒗"
+                      selected: true
+                      accent: Color.accent
+                      fontSize: Style.font.caption
+                      onClicked: root.vault.confirmShareViaSend(modelData.id)
+                    }
+                  }
+
+                  PanelButton {
+                    text: "Cancel (Esc)"
+                    fontSize: Style.font.caption
+                    onClicked: root.vault.cancelShareViaSend()
+                  }
                 }
+              }
+            }
+
+            PanelSeparator { width: parent.width }
+
+            PanelFlick {
+              id: detailFlickable
+              width: parent.width
+              // Beside the list it fills the pane, so the list does not
+              // jump with the item's length.
+              height: root.splitView
+                ? Math.max(Style.space(120), vaultDetailColumn.height - y)
+                : Math.min(Style.space(346), detailContentColumn.implicitHeight)
+              contentHeight: detailContentColumn.implicitHeight
+
+              // Another item previewed starts at its top.
+              readonly property string previewedId: root.vault.previewing && root.vault.detailItem
+                ? String(root.vault.detailItem.id) : ""
+              onPreviewedIdChanged: contentY = 0
+
+              Column {
+                id: detailContentColumn
+                width: detailFlickable.width - root.scrollGutter
+                spacing: Style.space(12)
+
+                // Item Header
+                Row {
+                  width: parent.width
+                  spacing: Style.space(10)
+
+                  ItemIcon {
+                    anchors.verticalCenter: parent.verticalCenter
+                    item: root.vault.detailItem
+                    showWebsiteIcons: root.vault.showWebsiteIcons
+                    serverUrl: root.vault.accountServer
+                    color: (root.vault.detailItem && root.vault.detailItem.favorite) ? Color.accent : root.fg
+                    fontFamily: root.fontFamily
+                    size: Style.space(36)
+                    glyphSize: Style.space(31)
+                  }
+
+                  Column {
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: parent.width - Style.space(46)
+                    spacing: Style.space(2)
+
+                    Row {
+                      spacing: Style.space(6)
+                      width: parent.width
+
+                      PanelText {
+                        text: root.vault.detailItem ? root.vault.detailItem.name : "Loading..."
+                        color: root.fg
+                        font.pixelSize: Style.font.title
+                        font.bold: true
+                        elide: Text.ElideRight
+                        width: Math.min(implicitWidth, parent.width - Style.space(20)
+                          - (root.asksMasterPassword(root.vault.detailItem) ? Style.space(20) : 0))
+                      }
+
+                      Text {
+                        readonly property bool starred: Boolean(root.vault.detailItem && root.vault.detailItem.favorite)
+                        textFormat: Text.PlainText
+                        // An SSH key is read-only: its star only reports.
+                        visible: Boolean(root.vault.detailItem && (starred || root.vault.detailItem.typeCode !== 5))
+                        text: starred ? "★" : "☆"
+                        color: starred ? Color.accent : root.dim
+                        font.pixelSize: Style.font.body
+
+                        MouseArea {
+                          anchors.fill: parent
+                          anchors.margins: -Style.space(4)
+                          enabled: Boolean(root.vault.detailItem && root.vault.detailItem.typeCode !== 5)
+                          cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
+                          onClicked: root.vault.toggleFavorite(root.vault.detailItem)
+                        }
+                      }
+
+                      PanelText {
+                        visible: root.asksMasterPassword(root.vault.detailItem)
+                        text: "\u{F033E}"
+                        color: root.dim
+                        font.pixelSize: Style.font.body
+                      }
+                    }
+
+                    Row {
+                      spacing: Style.space(6)
+                      PanelText {
+                        text: root.vault.detailItem ? Model.itemTypeLabel(root.vault.detailItem.typeCode) : ""
+                        color: root.dim
+                        font.pixelSize: Style.font.caption
+                      }
+                      PanelText {
+                        visible: Boolean(root.vault.detailItem && root.vault.detailItem.organizationId)
+                        text: "• Shared Organization"
+                        color: Color.accent
+                        font.pixelSize: Style.font.caption
+                      }
+                      PanelText {
+                        visible: Boolean(root.vault.detailItem && root.vault.detailItem.folderId)
+                        text: root.vault.detailItem
+                          ? "• 󰉋 " + Model.folderName(root.vault.folders, root.vault.detailItem.folderId)
+                          : ""
+                        color: root.dim
+                        font.pixelSize: Style.font.caption
+                      }
+                    }
+                  }
+                }
+
+                // FIELD: Public SSH key (type 5 is deliberately read-only)
+                Column {
+                  visible: Boolean(root.vault.detailItem && root.vault.detailItem.typeCode === 5)
+                  width: parent.width
+                  spacing: Style.space(4)
+                  PanelSectionHeader { text: "PUBLIC KEY" }
+                  ValueBox {
+                    width: parent.width
+                    implicitHeight: Math.max(Style.space(54), sshPublicKeyText.implicitHeight + Style.space(20))
+                    CopyArea {
+                      foreground: root.fg
+                      copied: root.vault.isCopied("publicKey")
+                      onClicked: root.vault.copyToClipboard(root.vault.detailItem ? root.vault.detailItem.publicKey : "", "Public key", "", "publicKey")
+                    }
+                    Row {
+                      anchors.fill: parent
+                      anchors.margins: Style.space(8)
+                      spacing: Style.space(6)
+
+                      PanelText {
+                        id: sshPublicKeyText
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: parent.width - publicKeyActions.width - Style.space(6)
+                        text: root.vault.detailItem ? (root.vault.detailItem.publicKey || "No public key") : ""
+                        color: root.fg
+                        font.pixelSize: Style.font.caption
+                        wrapMode: Text.WrapAnywhere
+                      }
+
+                      Row {
+                        id: publicKeyActions
+                        anchors.verticalCenter: parent.verticalCenter
+                        spacing: Style.space(4)
+                        CopiedBadge { visible: root.vault.isCopied("publicKey"); font.family: root.fontFamily }
+                        PanelActionButton {
+                          iconText: "󰈙"
+                          tooltipText: "Copy public key"
+                          fontFamily: root.fontFamily
+                          onClicked: root.vault.copyToClipboard(root.vault.detailItem ? root.vault.detailItem.publicKey : "", "Public key", "", "publicKey")
+                        }
+                      }
+                    }
+                  }
+                  ValueBox {
+                    visible: Boolean(root.vault.detailItem && root.vault.detailItem.fingerprint)
+                    width: parent.width
+                    implicitHeight: Math.max(Style.space(34), fingerprintText.implicitHeight + Style.space(16))
+                    CopyArea {
+                      foreground: root.fg
+                      copied: root.vault.isCopied("fingerprint")
+                      onClicked: root.vault.copyToClipboard(root.vault.detailItem ? root.vault.detailItem.fingerprint : "", "Fingerprint", "", "fingerprint")
+                    }
+                    Row {
+                      anchors.fill: parent
+                      anchors.leftMargin: Style.space(8)
+                      anchors.rightMargin: Style.space(8)
+                      spacing: Style.space(6)
+
+                      PanelText {
+                        id: fingerprintText
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: parent.width - fingerprintActions.width - Style.space(6)
+                        text: "Fingerprint: " + (root.vault.detailItem ? root.vault.detailItem.fingerprint : "")
+                        color: root.dim
+                        font.pixelSize: Style.font.caption
+                        wrapMode: Text.WrapAnywhere
+                      }
+
+                      Row {
+                        id: fingerprintActions
+                        anchors.verticalCenter: parent.verticalCenter
+                        spacing: Style.space(4)
+                        CopiedBadge { visible: root.vault.isCopied("fingerprint"); font.family: root.fontFamily }
+                        PanelActionButton {
+                          iconText: "󰈙"
+                          tooltipText: "Copy fingerprint"
+                          fontFamily: root.fontFamily
+                          onClicked: root.vault.copyToClipboard(root.vault.detailItem ? root.vault.detailItem.fingerprint : "", "Fingerprint", "", "fingerprint")
+                        }
+                      }
+                    }
+                  }
+                  SshConfigSnippets {
+                    panel: root
+                    vault: root.vault
+                  }
+                }
+
+                // FIELD: Username
+                VaultField {
+                  visible: root.vault.detailIsLoginLike && Boolean(root.vault.detailItem) && root.vault.detailItem.username !== ""
+                  label: "Username / Email"
+                  copyLabel: "Username"
+                  shortcutHint: "u"
+                  copyIcon: ""
+                  value: root.vault.detailItem ? root.vault.detailItem.username : ""
+                  onCopyRequested: root.vault.copyToClipboard(root.vault.detailItem ? root.vault.detailItem.username : "", "Username", "", "username")
+                  copied: root.vault.isCopied("username")
+                }
+
+                // FIELD: Password
+                Column {
+                  visible: root.vault.detailIsLoginLike && Boolean(root.vault.detailItem) && (root.vault.detailPassword !== "" || root.vault.detailItem.hasPassword)
+                  width: parent.width
+                  spacing: Style.space(4)
+
+                  PanelSectionHeader { text: "PASSWORD" }
+
+                  ValueBox {
+                    width: parent.width
+                    implicitHeight: Style.space(34)
+
+                    CopyArea {
+                      foreground: root.fg
+                      copied: root.vault.isCopied("password")
+                      onClicked: root.copyDetailSecret("password", "Password")
+                    }
+
+                    Row {
+                      anchors.fill: parent
+                      anchors.leftMargin: Style.space(10)
+                      anchors.rightMargin: Style.space(6)
+
+                      PanelText {
+                        anchors.verticalCenter: parent.verticalCenter
+                        text: root.vault.isFieldRevealed("password")
+                          ? root.vault.shownSecret("password", "") : Model.maskString(root.vault.detailPassword || "password")
+                        color: root.fg
+                        font.pixelSize: Style.font.body
+                        elide: Text.ElideRight
+                        width: parent.width - passActions.width - Style.space(10)
+                      }
+
+                      Row {
+                        id: passActions
+                        anchors.verticalCenter: parent.verticalCenter
+                        spacing: Style.space(4)
+
+                        CopiedBadge { visible: root.vault.isCopied("password"); font.family: root.fontFamily }
+
+                        PanelActionButton {
+                          iconText: root.vault.isFieldRevealed("password") ? "󰈉" : "󰈈"
+                          tooltipText: root.vault.isFieldRevealed("password") ? "Hide password (v)" : "Reveal password (v)"
+                          fontFamily: root.fontFamily
+                          onClicked: root.toggleProtectedReveal("password")
+                        }
+
+                        PanelActionButton {
+                          iconText: "󰬴"
+                          tooltipText: "Large Type (Ctrl+L)"
+                          fontFamily: root.fontFamily
+                          onClicked: root.showDetailLargeType("password", "Password")
+                        }
+
+                        PanelActionButton {
+                          iconText: "󰌆"
+                          tooltipText: "Copy password (y / Enter)"
+                          fontFamily: root.fontFamily
+                          onClicked: root.copyDetailSecret("password", "Password")
+                        }
+                      }
+                    }
+                  }
+                }
+
+                // FIELD: TOTP (2FA Code)
+                Column {
+                  visible: root.vault.detailIsLoginLike && Boolean(root.vault.detailItem) && root.vault.detailItem.hasTotp
+                  width: parent.width
+                  spacing: Style.space(4)
+
+                  RowLayout {
+                    width: parent.width
+                    PanelSectionHeader { text: "VERIFICATION CODE (TOTP)" }
+                    Item { Layout.fillWidth: true }
+                    PanelText {
+                      text: root.vault.totpSecRemaining + "s"
+                      color: Color.accent
+                      font.pixelSize: Style.font.caption
+                      font.bold: true
+                      Layout.alignment: Qt.AlignVCenter
+                    }
+                  }
+
+                  ValueBox {
+                    width: parent.width
+                    implicitHeight: Style.space(44)
+
+                    Rectangle {
+                      anchors.left: parent.left
+                      anchors.bottom: parent.bottom
+                      height: Style.space(3)
+                      radius: Style.cornerRadius
+                      width: parent.width * (root.vault.totpSecRemaining / 30.0)
+                      color: Color.accent
+                    }
+
+                    Row {
+                      anchors.fill: parent
+                      anchors.leftMargin: Style.space(12)
+                      anchors.rightMargin: Style.space(6)
+
+                      PanelText {
+                        anchors.verticalCenter: parent.verticalCenter
+                        // A flagged item's code stays hidden until revealed.
+                        text: root.asksMasterPassword(root.vault.detailItem) && !root.vault.isFieldRevealed("totp")
+                          ? "\u2022\u2022\u2022 \u2022\u2022\u2022"
+                          : (root.vault.liveTotp ? (root.vault.liveTotp.length === 6 ? root.vault.liveTotp.slice(0, 3) + " " + root.vault.liveTotp.slice(3) : root.vault.liveTotp) : "Loading...")
+                        color: Color.accent
+                        font.pixelSize: Style.font.title
+                        font.bold: true
+                        font.letterSpacing: 2.0
+                        width: parent.width - totpActions.width - Style.space(10)
+                      }
+
+                      Row {
+                        id: totpActions
+                        anchors.verticalCenter: parent.verticalCenter
+                        spacing: Style.space(4)
+
+                        PanelActionButton {
+                          visible: root.asksMasterPassword(root.vault.detailItem)
+                          iconText: root.vault.isFieldRevealed("totp") ? "󰈉" : "󰈈"
+                          tooltipText: root.vault.isFieldRevealed("totp") ? "Hide code" : "Reveal code"
+                          fontFamily: root.fontFamily
+                          onClicked: root.toggleProtectedReveal("totp")
+                        }
+
+                        PanelActionButton {
+                          iconText: "󰬴"
+                          tooltipText: "Large Type"
+                          fontFamily: root.fontFamily
+                          onClicked: root.showDetailLargeType("totp", "Verification code")
+                        }
+
+                        PanelActionButton {
+                          id: copyTotpBtn
+                          iconText: "󰥔"
+                          tooltipText: "Copy TOTP code (m)"
+                          fontFamily: root.fontFamily
+                          // A flagged item's code comes after the prompt.
+                          enabled: root.vault.liveTotp !== "" || root.asksMasterPassword(root.vault.detailItem)
+                          onClicked: root.vault.copyDetailTotp()
+                        }
+                      }
+                    }
+                  }
+                }
+
+                // FIELD: Website / URIs
+                Column {
+                  visible: root.vault.detailIsLoginLike && Boolean(root.vault.detailItem) && root.vault.detailItem.uris && root.vault.detailItem.uris.length > 0
+                  width: parent.width
+                  spacing: Style.space(4)
+
+                  PanelSectionHeader { text: "WEBSITE" }
+
+                  Repeater {
+                    model: root.vault.detailItem ? root.vault.detailItem.uris : []
+                    delegate: ValueBox {
+                      id: uriRow
+                      required property var modelData
+                      required property int index
+                      readonly property string copyKey: "uri:" + index
+
+                      width: detailContentColumn.width
+                      implicitHeight: Style.space(34)
+
+                      CopyArea {
+                        foreground: root.fg
+                        copied: root.vault.isCopied(uriRow.copyKey)
+                        onClicked: root.vault.copyToClipboard(uriRow.modelData, "URL", "", uriRow.copyKey)
+                      }
+
+                      Row {
+                        anchors.fill: parent
+                        anchors.leftMargin: Style.space(10)
+                        anchors.rightMargin: Style.space(6)
+
+                        PanelText {
+                          anchors.verticalCenter: parent.verticalCenter
+                          text: uriRow.modelData
+                          color: root.fg
+                          font.pixelSize: Style.font.bodySmall
+                          elide: Text.ElideRight
+                          width: parent.width - uriActions.width - Style.space(10)
+                        }
+
+                        Row {
+                          id: uriActions
+                          anchors.verticalCenter: parent.verticalCenter
+                          spacing: Style.space(4)
+
+                          CopiedBadge { visible: root.vault.isCopied(uriRow.copyKey); font.family: root.fontFamily }
+
+                          PanelActionButton {
+                            iconText: "󰈙"
+                            tooltipText: "Copy URL"
+                            fontFamily: root.fontFamily
+                            onClicked: root.vault.copyToClipboard(uriRow.modelData, "URL", "", uriRow.copyKey)
+                          }
+
+                          PanelActionButton {
+                            iconText: "󰖟"
+                            tooltipText: "Open in browser (w)"
+                            fontFamily: root.fontFamily
+                            onClicked: root.vault.openUrl(uriRow.modelData)
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+
+                // FIELD: Attachments. Listed from the item's metadata; bytes are
+                // fetched on request. Above NOTES, which grows with its text and
+                // would push the files below the fold.
+                Column {
+                  visible: Boolean(root.vault.detailItem && root.vault.detailItem.typeCode !== 5 && root.vault.detailItem.hasAttachments)
+                  width: parent.width
+                  spacing: Style.space(4)
+
+                  RowLayout {
+                    width: parent.width
+                    spacing: Style.space(6)
+                    PanelSectionHeader { text: "ATTACHMENTS" }
+                    Item { Layout.fillWidth: true }
+                    PanelActionButton {
+                      visible: Boolean(root.vault.detailItem && root.vault.detailItem.attachments
+                        && root.vault.detailItem.attachments.length > 1)
+                      iconText: "󰇚"
+                      tooltipText: "Save all attachments (a)"
+                      size: Style.space(20)
+                      fontFamily: root.fontFamily
+                      onClicked: root.protect(root.vault.detailItem, function() { root.vault.saveAllAttachments() })
+                    }
+                  }
+
+                  Repeater {
+                    model: root.vault.detailItem ? root.vault.detailItem.attachments : []
+                    delegate: ValueBox {
+                      readonly property string savedPath: root.vault.attachmentSavedPath(modelData.id)
+                      readonly property bool busy: root.vault.attachmentBusyId === modelData.id
+                      readonly property bool queued: root.vault.isAttachmentQueued(modelData.id)
+
+                      width: detailContentColumn.width
+                      implicitHeight: Style.space(34)
+
+                      Row {
+                        anchors.fill: parent
+                        anchors.leftMargin: Style.space(10)
+                        anchors.rightMargin: Style.space(6)
+                        spacing: Style.space(6)
+
+                        PanelText {
+                          id: attachmentGlyph
+                          anchors.verticalCenter: parent.verticalCenter
+                          text: "󰈔"
+                          color: root.dim
+                          font.pixelSize: Style.font.bodySmall
+                        }
+
+                        // The file name is vault text, so it is drawn as text.
+                        PanelText {
+                          anchors.verticalCenter: parent.verticalCenter
+                          text: modelData.fileName
+                          color: root.fg
+                          font.pixelSize: Style.font.bodySmall
+                          elide: Text.ElideRight
+                          width: Math.max(0, parent.width - attachmentGlyph.width
+                            - attachmentStatus.width - attachmentActions.width - Style.space(34))
+                        }
+
+                        PanelText {
+                          id: attachmentStatus
+                          anchors.verticalCenter: parent.verticalCenter
+                          text: busy ? "Saving..." : queued ? "Queued" : modelData.sizeName
+                          color: root.dim
+                          font.pixelSize: Style.font.caption
+                        }
+
+                        Row {
+                          id: attachmentActions
+                          anchors.verticalCenter: parent.verticalCenter
+                          spacing: Style.space(2)
+
+                          PanelActionButton {
+                            visible: savedPath === ""
+                            enabled: !busy && !queued
+                            iconText: "󰇚"
+                            tooltipText: "Save to your download folder"
+                            fontFamily: root.fontFamily
+                            onClicked: {
+                              var attachment = modelData
+                              root.protect(root.vault.detailItem, function() { root.vault.queueAttachment(attachment) })
+                            }
+                          }
+
+                          PanelActionButton {
+                            visible: savedPath !== ""
+                            iconText: "󰏌"
+                            tooltipText: "Open the saved file"
+                            fontFamily: root.fontFamily
+                            onClicked: root.vault.openSavedAttachment(modelData.id)
+                          }
+
+                          PanelActionButton {
+                            visible: savedPath !== ""
+                            iconText: "󰝰"
+                            // Our own path, still drawn as text.
+                            tooltipText: Model.plainLabel("Show in " + Model.parentDirectory(savedPath))
+                            fontFamily: root.fontFamily
+                            onClicked: root.vault.revealSavedAttachment(modelData.id)
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+
+                // FIELD: Notes
+                Column {
+                  visible: Boolean(root.vault.detailItem && root.vault.detailItem.typeCode !== 5
+                    && (root.vault.detailItem.notes !== "" || root.vault.detailItem.hasNotes))
+                  width: parent.width
+                  spacing: Style.space(4)
+
+                  RowLayout {
+                    width: parent.width
+                    PanelSectionHeader { text: "NOTES" }
+                    Item { Layout.fillWidth: true }
+                    PanelActionButton {
+                      iconText: root.vault.isFieldRevealed("notes") ? "󰈉" : "󰈈"
+                      tooltipText: root.vault.isFieldRevealed("notes") ? "Hide notes" : "Show notes"
+                      size: Style.space(20)
+                      fontFamily: root.fontFamily
+                      onClicked: root.toggleProtectedReveal("notes")
+                    }
+                    PanelActionButton {
+                      iconText: "󰈙"
+                      tooltipText: "Copy notes"
+                      size: Style.space(20)
+                      fontFamily: root.fontFamily
+                      onClicked: root.copyDetailSecret("notes", "Notes")
+                    }
+                  }
+
+                  ValueBox {
+                    width: parent.width
+                    implicitHeight: notesText.implicitHeight + Style.space(16)
+
+                    PanelText {
+                      id: notesText
+                      anchors.fill: parent
+                      anchors.margins: Style.space(10)
+                      // Notes (a Secure Note's whole content) stay hidden until
+                      // shown, and are fetched from the helper only then.
+                      text: !root.vault.detailItem ? ""
+                        : (!root.vault.isFieldRevealed("notes")
+                          ? (root.asksMasterPassword(root.vault.detailItem)
+                            ? "Hidden: this item asks for your master password first."
+                            : "Hidden. Use the eye button to show the notes.")
+                          : root.vault.shownSecret("notes", ""))
+                      color: root.fg
+                      font.pixelSize: Style.font.bodySmall
+                      wrapMode: Text.Wrap
+                    }
+                  }
+                }
+
+                // -----------------------------------------------------------
+                // FIELDS: Card
+                // -----------------------------------------------------------
+                // Expiry shown as one value.
+                VaultField {
+                  visible: root.vault.detailIsCard
+                  label: "Cardholder Name"
+                  value: root.vault.detailCard ? root.vault.detailCard.cardholderName : ""
+                  onCopyRequested: root.vault.copyToClipboard(root.vault.detailCard ? root.vault.detailCard.cardholderName : "", "Cardholder name", "", "cardholderName")
+                  copied: root.vault.isCopied("cardholderName")
+                }
+
+                VaultField {
+                  visible: root.vault.detailIsCard
+                  label: "Brand"
+                  value: root.vault.detailCard ? root.vault.detailCard.brand : ""
+                  onCopyRequested: root.vault.copyToClipboard(root.vault.detailCard ? root.vault.detailCard.brand : "", "Brand", "", "brand")
+                  copied: root.vault.isCopied("brand")
+                }
+
+                VaultField {
+                  visible: root.vault.detailIsCard
+                  label: "Card Number"
+                  copyLabel: "Card number"
+                  shortcutHint: "n / Enter"
+                  revealHint: "v"
+                  sensitive: true
+                  revealed: root.vault.isFieldRevealed("cardNumber")
+                  value: root.vault.shownSecret("cardNumber", root.vault.detailCard ? root.vault.detailCard.number : "")
+                  onRevealToggled: root.toggleProtectedReveal("cardNumber")
+                  onCopyRequested: root.copyDetailSecret("cardNumber", "Card number")
+                  copied: root.vault.isCopied("cardNumber")
+                  onLargeTypeRequested: root.showDetailLargeType("cardNumber", "Card number")
+                }
+
+                VaultField {
+                  visible: root.vault.detailIsCard
+                  label: "Expires"
+                  value: root.vault.detailCardExpiry
+                  onCopyRequested: root.vault.copyToClipboard(root.vault.detailCardExpiry, "Expiry", "", "expiry")
+                  copied: root.vault.isCopied("expiry")
+                }
+
+                VaultField {
+                  visible: root.vault.detailIsCard
+                  label: "Security Code"
+                  copyLabel: "Security code"
+                  shortcutHint: "k"
+                  sensitive: true
+                  revealed: root.vault.isFieldRevealed("cardCode")
+                  value: root.vault.shownSecret("cardCode", root.vault.detailCard ? root.vault.detailCard.code : "")
+                  onRevealToggled: root.toggleProtectedReveal("cardCode")
+                  onCopyRequested: root.copyDetailSecret("cardCode", "Security code")
+                  copied: root.vault.isCopied("cardCode")
+                  onLargeTypeRequested: root.showDetailLargeType("cardCode", "Security code")
+                }
+
+                // -----------------------------------------------------------
+                // FIELDS: Identity
+                // -----------------------------------------------------------
+                // Every field is declared; DetailField hides the empty ones.
+                VaultField {
+                  visible: root.vault.detailIsIdentity
+                  label: "Name"
+                  value: root.vault.detailIdentityName
+                  onCopyRequested: root.vault.copyToClipboard(root.vault.detailIdentityName, "Name", "", "name")
+                  copied: root.vault.isCopied("name")
+                }
+
+                VaultField {
+                  visible: root.vault.detailIsIdentity
+                  label: "Username"
+                  shortcutHint: "u"
+                  value: root.vault.detailIdentity ? root.vault.detailIdentity.username : ""
+                  onCopyRequested: root.vault.copyToClipboard(root.vault.detailIdentity ? root.vault.detailIdentity.username : "", "Username", "", "username")
+                  copied: root.vault.isCopied("username")
+                }
+
+                VaultField {
+                  visible: root.vault.detailIsIdentity
+                  label: "Company"
+                  value: root.vault.detailIdentity ? root.vault.detailIdentity.company : ""
+                  onCopyRequested: root.vault.copyToClipboard(root.vault.detailIdentity ? root.vault.detailIdentity.company : "", "Company", "", "company")
+                  copied: root.vault.isCopied("company")
+                }
+
+                VaultField {
+                  visible: root.vault.detailIsIdentity
+                  label: "Email"
+                  shortcutHint: "c"
+                  value: root.vault.detailIdentity ? root.vault.detailIdentity.email : ""
+                  onCopyRequested: root.vault.copyToClipboard(root.vault.detailIdentity ? root.vault.detailIdentity.email : "", "Email", "", "email")
+                  copied: root.vault.isCopied("email")
+                }
+
+                VaultField {
+                  visible: root.vault.detailIsIdentity
+                  label: "Phone"
+                  value: root.vault.detailIdentity ? root.vault.detailIdentity.phone : ""
+                  onCopyRequested: root.vault.copyToClipboard(root.vault.detailIdentity ? root.vault.detailIdentity.phone : "", "Phone", "", "phone")
+                  copied: root.vault.isCopied("phone")
+                }
+
+                // Masked like a password (and unlike one, not rotatable).
+                VaultField {
+                  visible: root.vault.detailIsIdentity
+                  label: "Social Security Number"
+                  copyLabel: "SSN"
+                  sensitive: true
+                  revealed: root.vault.isFieldRevealed("ssn")
+                  value: root.vault.shownSecret("ssn", root.vault.detailIdentity ? root.vault.detailIdentity.ssn : "")
+                  onRevealToggled: root.toggleProtectedReveal("ssn")
+                  onCopyRequested: root.copyDetailSecret("ssn", "SSN")
+                  copied: root.vault.isCopied("ssn")
+                  onLargeTypeRequested: root.showDetailLargeType("ssn", "SSN")
+                }
+
+                VaultField {
+                  visible: root.vault.detailIsIdentity
+                  label: "Passport Number"
+                  copyLabel: "Passport number"
+                  sensitive: true
+                  revealed: root.vault.isFieldRevealed("passportNumber")
+                  value: root.vault.shownSecret("passportNumber", root.vault.detailIdentity ? root.vault.detailIdentity.passportNumber : "")
+                  onRevealToggled: root.toggleProtectedReveal("passportNumber")
+                  onCopyRequested: root.copyDetailSecret("passportNumber", "Passport number")
+                  copied: root.vault.isCopied("passportNumber")
+                  onLargeTypeRequested: root.showDetailLargeType("passportNumber", "Passport number")
+                }
+
+                VaultField {
+                  visible: root.vault.detailIsIdentity
+                  label: "Licence Number"
+                  copyLabel: "Licence number"
+                  sensitive: true
+                  revealed: root.vault.isFieldRevealed("licenseNumber")
+                  value: root.vault.shownSecret("licenseNumber", root.vault.detailIdentity ? root.vault.detailIdentity.licenseNumber : "")
+                  onRevealToggled: root.toggleProtectedReveal("licenseNumber")
+                  onCopyRequested: root.copyDetailSecret("licenseNumber", "Licence number")
+                  copied: root.vault.isCopied("licenseNumber")
+                  onLargeTypeRequested: root.showDetailLargeType("licenseNumber", "Licence number")
+                }
+
+                PanelSectionHeader {
+                  visible: root.vault.detailIsIdentity && root.vault.detailIdentityAddress !== ""
+                  text: "ADDRESS"
+                }
+
+                // One block, not seven rows. An address is copied as an address.
+                ValueBox {
+                  visible: root.vault.detailIsIdentity && root.vault.detailIdentityAddress !== ""
+                  width: parent.width
+                  implicitHeight: addressText.implicitHeight + Style.space(16)
+
+                  Row {
+                    anchors.fill: parent
+                    anchors.margins: Style.space(8)
+                    spacing: Style.space(6)
+
+                    PanelText {
+                      id: addressText
+                      anchors.verticalCenter: parent.verticalCenter
+                      text: root.vault.detailIdentityAddress
+                      color: root.fg
+                      font.pixelSize: Style.font.body
+                      wrapMode: Text.Wrap
+                      width: parent.width - copyAddressBtn.width - Style.space(10)
+                    }
+
+                    PanelActionButton {
+                      id: copyAddressBtn
+                      anchors.verticalCenter: parent.verticalCenter
+                      iconText: "󰈙"
+                      tooltipText: "Copy address"
+                      fontFamily: root.fontFamily
+                      onClicked: root.vault.copyToClipboard(root.vault.detailIdentityAddress, "Address")
+                    }
+                  }
+                }
+
+                // -----------------------------------------------------------
+                // FIELDS: Custom
+                // -----------------------------------------------------------
+                // Hidden fields use the same per-field reveal and copy as the
+                // built-in secrets.
+                Column {
+                  id: customFieldsSection
+                  visible: Boolean(root.vault.detailItem && root.vault.detailItem.fields
+                    && root.vault.detailItem.fields.length > 0)
+                  width: parent.width
+                  spacing: Style.space(8)
+
+                  PanelSectionHeader { text: "CUSTOM FIELDS" }
+
+                  Repeater {
+                    id: customFieldRepeater
+                    model: root.vault.detailItem ? root.vault.detailItem.fields : []
+
+                    delegate: VaultField {
+                      required property var modelData
+                      required property int index
+                      // The helper names a field by its place in the item's own list.
+                      readonly property string revealKey: "customField:" + modelData.index
+
+                      label: modelData.name
+                      copyLabel: modelData.name
+                      value: root.vault.shownSecret(revealKey, modelData.value)
+                      sensitive: Boolean(modelData.sensitive)
+                      revealed: root.vault.isFieldRevealed(revealKey)
+                      onRevealToggled: root.toggleProtectedReveal(revealKey)
+                      onLargeTypeRequested: root.showDetailLargeType(revealKey, modelData.name)
+                      // Hidden fields are protected; plain ones are not.
+                      onCopyRequested: {
+                        if (sensitive) root.copyDetailSecret(revealKey, modelData.name)
+                        else root.vault.copyToClipboard(modelData.value, modelData.name, "", revealKey)
+                      }
+                      copied: root.vault.isCopied(revealKey)
+                    }
+                  }
+                }
+
+                // Collapsed to one button until asked for.
+                SecretInjectionSnippets {
+                  panel: root
+                  vault: root.vault
+                }
+              }
+            }
+
+          }
+
+          // An empty list has nothing to preview: the right pane says so.
+          Item {
+            visible: root.splitView && root.vault.activeScreen === "main" && !root.vault.previewing
+            width: root.splitDetailWidth
+            height: vaultListColumn.height
+
+            Column {
+              anchors.centerIn: parent
+              width: parent.width - Style.space(24)
+              spacing: Style.space(8)
+
+              PanelText {
+                anchors.horizontalCenter: parent.horizontalCenter
+                text: "󰞀"
+                color: root.dim
+                font.pixelSize: Style.space(40)
+              }
+
+              PanelText {
+                width: parent.width
+                horizontalAlignment: Text.AlignHCenter
+                text: "No item selected"
+                color: root.fg
+                font.pixelSize: Style.font.body
+                font.bold: true
+              }
+
+              PanelNote {
+                horizontalAlignment: Text.AlignHCenter
+                text: "The highlighted item's details show here."
+                color: root.dim
+                font.pixelSize: Style.font.caption
               }
             }
           }
+        }
+
+        // The filter bar, under both panes when they are side by side.
+        Column {
+          // Wherever the list is drawn. Stated outright: reading the panes'
+          // own `visible` made a binding loop.
+          visible: root.vault.status === "unlocked"
+            && (root.vault.activeScreen === "main" || (root.splitView && root.vault.activeScreen === "detail"))
+          width: parent.width
+          spacing: Style.space(8)
 
           // -----------------------------------------------------------------
           // Bottom filter bar: Folders / Vaults / Types
@@ -3831,7 +5280,6 @@ Panel {
 
           // The open group: a pinned header, then up to five scrolling rows.
           Column {
-            id: filterDrawer
             width: parent.width
             height: root.vault.filterDrawerHeight
             visible: height > 0
@@ -3846,54 +5294,41 @@ Panel {
               height: Style.space(30)
               spacing: Style.space(8)
 
-              Text {
-                textFormat: Text.PlainText
+              PanelText {
                 anchors.verticalCenter: parent.verticalCenter
                 text: root.vault.openFilterGroup === "folders" ? "󰉋"
                     : root.vault.openFilterGroup === "organizations" ? "󰦑"
                     : "󰀻"
                 color: Color.accent
-                font.family: root.fontFamily
                 font.pixelSize: Style.font.bodySmall
               }
 
-              Text {
-                textFormat: Text.PlainText
+              PanelText {
                 anchors.verticalCenter: parent.verticalCenter
                 text: root.vault.openFilterGroup === "folders" ? "FOLDERS"
                     : root.vault.openFilterGroup === "organizations" ? "ORGANIZATIONS"
                     : "TYPES"
                 color: Color.accent
-                font.family: root.fontFamily
                 font.pixelSize: Style.font.caption
                 font.bold: true
               }
 
               Item { width: parent.width - Style.space(190); height: 1 }
 
-              Text {
-                textFormat: Text.PlainText
+              PanelText {
                 anchors.verticalCenter: parent.verticalCenter
                 visible: root.vault.currentFilterOptions.length > root.vault.currentFilterVisibleRows
                 text: root.vault.currentFilterOptions.length + " total"
                 color: root.dim
-                font.family: root.fontFamily
                 font.pixelSize: Style.font.caption
               }
             }
 
-            Flickable {
+            PanelFlick {
               id: filterOptionsList
               width: parent.width
               height: Math.min(root.vault.currentFilterVisibleRows, root.vault.currentFilterOptions.length) * root.vault.filterRowHeight
-              contentWidth: width
               contentHeight: filterOptionsCol.implicitHeight
-              clip: true
-              boundsBehavior: Flickable.StopAtBounds
-              flickableDirection: Flickable.VerticalFlick
-              ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
-
-              WheelScroll { view: filterOptionsList }
 
               // Keep the keyboard cursor in view when it runs past the fold.
               function revealCursor() {
@@ -3946,34 +5381,28 @@ Panel {
                       anchors.rightMargin: Style.space(10)
                       spacing: Style.space(8)
 
-                      Text {
-                        textFormat: Text.PlainText
+                      PanelText {
                         anchors.verticalCenter: parent.verticalCenter
                         text: modelData.icon
                         color: modelData.active ? Color.accent : root.dim
-                        font.family: root.fontFamily
                         font.pixelSize: Style.font.body
                       }
 
-                      Text {
-                        textFormat: Text.PlainText
+                      PanelText {
                         anchors.verticalCenter: parent.verticalCenter
                         width: parent.width - Style.space(50)
                         text: modelData.label
                         color: modelData.active ? Color.accent : root.fg
-                        font.family: root.fontFamily
                         font.pixelSize: Style.font.bodySmall
                         font.bold: modelData.active
                         elide: Text.ElideRight
                       }
 
-                      Text {
-                        textFormat: Text.PlainText
+                      PanelText {
                         anchors.verticalCenter: parent.verticalCenter
                         visible: modelData.active
                         text: "󰄬"
                         color: Color.accent
-                        font.family: root.fontFamily
                         font.pixelSize: Style.font.bodySmall
                       }
                     }
@@ -4023,856 +5452,100 @@ Panel {
               shortcut: "t"
             }
           }
-
         }
 
         // -------------------------------------------------------------------
-        // SCREEN 4: ITEM DETAIL
+        // SCREEN 4b: PASSWORD HISTORY (a sub-screen of the detail)
         // -------------------------------------------------------------------
         Column {
-          visible: root.vault.status === "unlocked" && root.vault.activeScreen === "detail"
+          visible: root.vault.status === "unlocked" && root.vault.activeScreen === "history"
           width: parent.width
           spacing: Style.space(12)
 
-          // Back and actions. A Flow, since the suggestion button appears at
-          // runtime and the panel can be narrower than asked; it wraps rather
-          // than pushing Delete off the edge.
           Flow {
             width: parent.width
             spacing: Style.space(8)
 
-            Button {
-              // Short, like the Sends screen's.
+            PanelButton {
               text: "Back (Esc)"
               iconText: "󰁍"
-              fontFamily: root.fontFamily
               fontSize: Style.font.bodySmall
-              onClicked: root.vault.currentScreen = "main"
-            }
-
-            Button {
-              visible: Boolean(root.vault.detectedContext && root.vault.detectedContext.displayName && root.vault.detailItem && root.vault.detailItem.typeCode !== 5)
-              readonly property bool pinned: Boolean(root.vault.detailItem
-                && Model.isAssociated(root.vault.associations, root.vault.detectedContext, root.vault.detailItem.id))
-              text: pinned ? "Suggested here" : "Suggest here"
-              iconText: pinned ? "󰐾" : "󰐽"
-              selected: pinned
-              accent: Color.accent
-              // Window titles are untrusted; tooltips auto-detect markup.
-              tooltipText: Model.plainLabel((pinned ? "Stop suggesting this for " : "Always suggest this for ")
-                + (root.vault.detectedContext ? root.vault.detectedContext.displayName : ""))
-              fontFamily: root.fontFamily
-              fontSize: Style.font.bodySmall
-              onClicked: root.vault.toggleAssociation(root.vault.detailItem)
-            }
-
-            Button {
-              visible: Boolean(root.vault.detailItem && root.vault.detailItem.typeCode !== 5)
-              text: "Edit"
-              iconText: "󰏫"
-              fontFamily: root.fontFamily
-              fontSize: Style.font.bodySmall
-              onClicked: root.editDetailItem()
-            }
-
-            Button {
-              visible: Boolean(root.vault.detailItem && root.vault.detailItem.typeCode !== 5)
-              text: "Delete"
-              iconText: "󰆴"
-              accent: Color.urgent
-              fontFamily: root.fontFamily
-              fontSize: Style.font.bodySmall
-              onClicked: root.vault.showDeleteConfirm = true
+              onClicked: root.vault.closeHistory()
             }
           }
 
-          // Delete Confirmation Banner
-          BorderSurface {
-            visible: root.vault.showDeleteConfirm
+          PanelText {
             width: parent.width
-            implicitHeight: Style.space(64)
-            color: Util.alpha(Color.urgent, 0.15)
-            radius: Style.cornerRadius
-            borderSpec: Border.surfaceSpec("menu", "border", Color.urgent, 1)
-
-            Row {
-              anchors.centerIn: parent
-              spacing: Style.space(12)
-
-              Text {
-                textFormat: Text.PlainText
-                text: "Permanently delete this item?"
-                color: root.fg
-                font.family: root.fontFamily
-                font.pixelSize: Style.font.bodySmall
-                font.bold: true
-                anchors.verticalCenter: parent.verticalCenter
-              }
-
-              Button {
-                text: "Confirm Delete"
-                iconText: "󰆴"
-                selected: true
-                accent: Color.urgent
-                fontFamily: root.fontFamily
-                fontSize: Style.font.caption
-                onClicked: root.vault.deleteCurrentItem()
-              }
-
-              Button {
-                text: "Cancel"
-                fontFamily: root.fontFamily
-                fontSize: Style.font.caption
-                onClicked: root.vault.showDeleteConfirm = false
-              }
-            }
+            text: root.vault.detailItem ? "Password history: " + root.vault.detailItem.name : "Password history"
+            color: root.fg
+            font.pixelSize: Style.font.body
+            font.bold: true
+            elide: Text.ElideRight
           }
 
           PanelSeparator { width: parent.width }
 
-          Flickable {
-            id: detailFlickable
+          // Bitwarden keeps at most five, so it needs no scrolling.
+          Column {
+            id: historyColumn
             width: parent.width
-            height: Math.min(Style.space(380), detailContentColumn.implicitHeight)
-            contentWidth: width
-            contentHeight: detailContentColumn.implicitHeight
-            clip: true
-            boundsBehavior: Flickable.StopAtBounds
-            flickableDirection: Flickable.VerticalFlick
-            ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
+            spacing: Style.space(8)
 
-            WheelScroll { view: detailFlickable }
+            Repeater {
+              model: root.vault.detailItem && root.vault.detailItem.passwordHistory ? root.vault.detailItem.passwordHistory : []
 
-            Column {
-              id: detailContentColumn
-              width: detailFlickable.width - root.scrollGutter
-              spacing: Style.space(12)
-
-              // Item Header
-              Row {
-                width: parent.width
-                spacing: Style.space(10)
-
-                Text {
-                  textFormat: Text.PlainText
-                  anchors.verticalCenter: parent.verticalCenter
-                  text: root.vault.detailItem ? Model.itemTypeGlyph(root.vault.detailItem.typeCode) : "󰌋"
-                  color: (root.vault.detailItem && root.vault.detailItem.favorite) ? Color.accent : root.fg
-                  font.family: root.fontFamily
-                  font.pixelSize: Style.space(26)
-                }
-
-                Column {
-                  anchors.verticalCenter: parent.verticalCenter
-                  width: parent.width - Style.space(40)
-                  spacing: Style.space(2)
-
-                  Row {
-                    spacing: Style.space(6)
-                    width: parent.width
-
-                    Text {
-                      textFormat: Text.PlainText
-                      text: root.vault.detailItem ? root.vault.detailItem.name : "Loading..."
-                      color: root.fg
-                      font.family: root.fontFamily
-                      font.pixelSize: Style.font.title
-                      font.bold: true
-                      elide: Text.ElideRight
-                      width: Math.min(implicitWidth, parent.width - Style.space(20)
-                        - (root.asksMasterPassword(root.vault.detailItem) ? Style.space(20) : 0))
-                    }
-
-                    Text {
-                      textFormat: Text.PlainText
-                      visible: Boolean(root.vault.detailItem && root.vault.detailItem.favorite)
-                      text: "★"
-                      color: Color.accent
-                      font.pixelSize: Style.font.body
-                    }
-
-                    Text {
-                      textFormat: Text.PlainText
-                      visible: root.asksMasterPassword(root.vault.detailItem)
-                      text: "\u{F033E}"
-                      color: root.dim
-                      font.family: root.fontFamily
-                      font.pixelSize: Style.font.body
-                    }
-                  }
-
-                  Row {
-                    spacing: Style.space(6)
-                    Text {
-                      textFormat: Text.PlainText
-                      text: root.vault.detailItem ? Model.itemTypeLabel(root.vault.detailItem.typeCode) : ""
-                      color: root.dim
-                      font.family: root.fontFamily
-                      font.pixelSize: Style.font.caption
-                    }
-                    Text {
-                      textFormat: Text.PlainText
-                      visible: Boolean(root.vault.detailItem && root.vault.detailItem.organizationId)
-                      text: "• Shared Organization"
-                      color: Color.accent
-                      font.family: root.fontFamily
-                      font.pixelSize: Style.font.caption
-                    }
-                    Text {
-                      textFormat: Text.PlainText
-                      visible: Boolean(root.vault.detailItem && root.vault.detailItem.folderId)
-                      text: root.vault.detailItem
-                        ? "• 󰉋 " + Model.folderName(root.vault.folders, root.vault.detailItem.folderId)
-                        : ""
-                      color: root.dim
-                      font.family: root.fontFamily
-                      font.pixelSize: Style.font.caption
-                    }
-                  }
-                }
-              }
-
-              // FIELD: Public SSH key (type 5 is deliberately read-only)
               Column {
-                visible: Boolean(root.vault.detailItem && root.vault.detailItem.typeCode === 5)
-                width: parent.width
-                spacing: Style.space(4)
-                PanelSectionHeader { text: "PUBLIC KEY" }
-                BorderSurface {
-                  width: parent.width
-                  implicitHeight: Math.max(Style.space(54), sshPublicKeyText.implicitHeight + Style.space(20))
-                  radius: Style.cornerRadius
-                  color: Style.hoverFillFor(root.fg, Color.accent)
-                  borderSpec: Border.controlSpec("normal", root.fg, Color.accent)
-                  Text {
-                    id: sshPublicKeyText
-                    textFormat: Text.PlainText
-                    anchors.fill: parent
-                    anchors.margins: Style.space(10)
-                    text: root.vault.detailItem ? (root.vault.detailItem.publicKey || "No public key") : ""
-                    color: root.fg
-                    font.family: root.fontFamily
-                    font.pixelSize: Style.font.caption
-                    wrapMode: Text.WrapAnywhere
-                  }
-                }
-                Text {
-                  textFormat: Text.PlainText
-                  visible: Boolean(root.vault.detailItem && root.vault.detailItem.fingerprint)
-                  text: "Fingerprint: " + (root.vault.detailItem ? root.vault.detailItem.fingerprint : "")
-                  color: root.dim
-                  font.family: root.fontFamily
-                  font.pixelSize: Style.font.caption
-                  wrapMode: Text.WrapAnywhere
-                }
-              }
-
-              // FIELD: Username
-              DetailField {
-                visible: root.vault.detailIsLoginLike && Boolean(root.vault.detailItem) && root.vault.detailItem.username !== ""
-                label: "Username / Email"
-                copyLabel: "Username"
-                shortcutHint: "u"
-                copyIcon: ""
-                value: root.vault.detailItem ? root.vault.detailItem.username : ""
-                foreground: root.fg
-                fontFamily: root.fontFamily
-                onCopyRequested: root.vault.copyToClipboard(root.vault.detailItem ? root.vault.detailItem.username : "", "Username")
-              }
-
-              // FIELD: Password
-              Column {
-                visible: root.vault.detailIsLoginLike && Boolean(root.vault.detailItem) && (root.vault.detailPassword !== "" || root.vault.detailItem.hasPassword)
-                width: parent.width
+                id: historyEntry
+                required property var modelData
+                readonly property string revealKey: "passwordHistory:" + modelData.index
+                width: historyColumn.width
                 spacing: Style.space(4)
 
-                PanelSectionHeader { text: "PASSWORD" }
+                PanelSectionHeader { text: Model.formatHistoryDate(modelData.date).toUpperCase() }
 
-                BorderSurface {
+                ValueBox {
                   width: parent.width
                   implicitHeight: Style.space(34)
-                  radius: Style.cornerRadius
-                  color: Style.hoverFillFor(root.fg, Color.accent)
-                  borderSpec: Border.controlSpec("normal", root.fg, Color.accent)
 
                   Row {
                     anchors.fill: parent
                     anchors.leftMargin: Style.space(10)
                     anchors.rightMargin: Style.space(6)
 
-                    Text {
-                      textFormat: Text.PlainText
+                    PanelText {
                       anchors.verticalCenter: parent.verticalCenter
-                      text: root.vault.isFieldRevealed("password")
-                        ? root.vault.shownSecret("password", "") : Model.maskString(root.vault.detailPassword || "password")
+                      text: root.vault.isFieldRevealed(historyEntry.revealKey)
+                        ? root.vault.shownSecret(historyEntry.revealKey, "") : Model.maskString(historyEntry.modelData.password || "password")
                       color: root.fg
-                      font.family: root.fontFamily
                       font.pixelSize: Style.font.body
                       elide: Text.ElideRight
-                      width: parent.width - passActions.width - Style.space(10)
+                      width: parent.width - historyActions.width - Style.space(10)
                     }
 
                     Row {
-                      id: passActions
+                      id: historyActions
                       anchors.verticalCenter: parent.verticalCenter
                       spacing: Style.space(4)
 
                       PanelActionButton {
-                        iconText: root.vault.isFieldRevealed("password") ? "󰈉" : "󰈈"
-                        tooltipText: root.vault.isFieldRevealed("password") ? "Hide password (v)" : "Reveal password (v)"
+                        iconText: root.vault.isFieldRevealed(historyEntry.revealKey) ? "󰈉" : "󰈈"
+                        tooltipText: root.vault.isFieldRevealed(historyEntry.revealKey) ? "Hide password" : "Reveal password"
                         fontFamily: root.fontFamily
-                        onClicked: root.toggleProtectedReveal("password")
+                        onClicked: root.toggleProtectedReveal(historyEntry.revealKey)
                       }
 
                       PanelActionButton {
                         iconText: "󰌆"
-                        tooltipText: "Copy password (y / Enter)"
+                        tooltipText: "Copy password"
                         fontFamily: root.fontFamily
-                        onClicked: root.copyDetailSecret("password", "Password")
+                        onClicked: root.copyDetailSecret(historyEntry.revealKey, "Previous password")
                       }
                     }
                   }
                 }
               }
-
-              // FIELD: TOTP (2FA Code)
-              Column {
-                visible: root.vault.detailIsLoginLike && Boolean(root.vault.detailItem) && root.vault.detailItem.hasTotp
-                width: parent.width
-                spacing: Style.space(4)
-
-                RowLayout {
-                  width: parent.width
-                  PanelSectionHeader { text: "VERIFICATION CODE (TOTP)" }
-                  Item { Layout.fillWidth: true }
-                  Text {
-                    textFormat: Text.PlainText
-                    text: root.vault.totpSecRemaining + "s"
-                    color: Color.accent
-                    font.family: root.fontFamily
-                    font.pixelSize: Style.font.caption
-                    font.bold: true
-                    Layout.alignment: Qt.AlignVCenter
-                  }
-                }
-
-                BorderSurface {
-                  width: parent.width
-                  implicitHeight: Style.space(44)
-                  radius: Style.cornerRadius
-                  color: Style.hoverFillFor(root.fg, Color.accent)
-                  borderSpec: Border.controlSpec("normal", root.fg, Color.accent)
-
-                  Rectangle {
-                    anchors.left: parent.left
-                    anchors.bottom: parent.bottom
-                    height: Style.space(3)
-                    radius: Style.cornerRadius
-                    width: parent.width * (root.vault.totpSecRemaining / 30.0)
-                    color: Color.accent
-                  }
-
-                  Row {
-                    anchors.fill: parent
-                    anchors.leftMargin: Style.space(12)
-                    anchors.rightMargin: Style.space(6)
-
-                    Text {
-                      textFormat: Text.PlainText
-                      anchors.verticalCenter: parent.verticalCenter
-                      // A flagged item's code stays hidden until revealed.
-                      text: root.asksMasterPassword(root.vault.detailItem) && !root.vault.isFieldRevealed("totp")
-                        ? "\u2022\u2022\u2022 \u2022\u2022\u2022"
-                        : (root.vault.liveTotp ? (root.vault.liveTotp.length === 6 ? root.vault.liveTotp.slice(0, 3) + " " + root.vault.liveTotp.slice(3) : root.vault.liveTotp) : "Loading...")
-                      color: Color.accent
-                      font.family: root.fontFamily
-                      font.pixelSize: Style.font.title
-                      font.bold: true
-                      font.letterSpacing: 2.0
-                      width: parent.width - totpActions.width - Style.space(10)
-                    }
-
-                    Row {
-                      id: totpActions
-                      anchors.verticalCenter: parent.verticalCenter
-                      spacing: Style.space(4)
-
-                      PanelActionButton {
-                        visible: root.asksMasterPassword(root.vault.detailItem)
-                        iconText: root.vault.isFieldRevealed("totp") ? "󰈉" : "󰈈"
-                        tooltipText: root.vault.isFieldRevealed("totp") ? "Hide code" : "Reveal code"
-                        fontFamily: root.fontFamily
-                        onClicked: root.toggleProtectedReveal("totp")
-                      }
-
-                      PanelActionButton {
-                        id: copyTotpBtn
-                        iconText: "󰥔"
-                        tooltipText: "Copy TOTP code (m)"
-                        fontFamily: root.fontFamily
-                        // A flagged item's code comes after the prompt.
-                        enabled: root.vault.liveTotp !== "" || root.asksMasterPassword(root.vault.detailItem)
-                        onClicked: root.vault.copyDetailTotp()
-                      }
-                    }
-                  }
-                }
-              }
-
-              // FIELD: Website / URIs
-              Column {
-                visible: root.vault.detailIsLoginLike && Boolean(root.vault.detailItem) && root.vault.detailItem.uris && root.vault.detailItem.uris.length > 0
-                width: parent.width
-                spacing: Style.space(4)
-
-                PanelSectionHeader { text: "WEBSITE" }
-
-                Repeater {
-                  model: root.vault.detailItem ? root.vault.detailItem.uris : []
-                  delegate: BorderSurface {
-                    width: detailContentColumn.width
-                    implicitHeight: Style.space(34)
-                    radius: Style.cornerRadius
-                    color: Style.hoverFillFor(root.fg, Color.accent)
-                    borderSpec: Border.controlSpec("normal", root.fg, Color.accent)
-
-                    Row {
-                      anchors.fill: parent
-                      anchors.leftMargin: Style.space(10)
-                      anchors.rightMargin: Style.space(6)
-
-                      Text {
-                        textFormat: Text.PlainText
-                        anchors.verticalCenter: parent.verticalCenter
-                        text: modelData
-                        color: root.fg
-                        font.family: root.fontFamily
-                        font.pixelSize: Style.font.bodySmall
-                        elide: Text.ElideRight
-                        width: parent.width - openUriBtn.width - Style.space(10)
-                      }
-
-                      PanelActionButton {
-                        id: openUriBtn
-                        anchors.verticalCenter: parent.verticalCenter
-                        iconText: "󰖟"
-                        tooltipText: "Open in browser (w)"
-                        fontFamily: root.fontFamily
-                        onClicked: root.vault.openUrl(modelData)
-                      }
-                    }
-                  }
-                }
-              }
-
-              // FIELD: Attachments. Listed from the item's metadata; bytes are
-              // fetched on request. Above NOTES, which grows with its text and
-              // would push the files below the fold.
-              Column {
-                visible: Boolean(root.vault.detailItem && root.vault.detailItem.typeCode !== 5 && root.vault.detailItem.hasAttachments)
-                width: parent.width
-                spacing: Style.space(4)
-
-                RowLayout {
-                  width: parent.width
-                  spacing: Style.space(6)
-                  PanelSectionHeader { text: "ATTACHMENTS" }
-                  Item { Layout.fillWidth: true }
-                  PanelActionButton {
-                    visible: Boolean(root.vault.detailItem && root.vault.detailItem.attachments
-                      && root.vault.detailItem.attachments.length > 1)
-                    iconText: "󰇚"
-                    tooltipText: "Save all attachments (a)"
-                    size: Style.space(20)
-                    fontFamily: root.fontFamily
-                    onClicked: root.protect(root.vault.detailItem, function() { root.vault.saveAllAttachments() })
-                  }
-                }
-
-                Repeater {
-                  model: root.vault.detailItem ? root.vault.detailItem.attachments : []
-                  delegate: BorderSurface {
-                    readonly property string savedPath: root.vault.attachmentSavedPath(modelData.id)
-                    readonly property bool busy: root.vault.attachmentBusyId === modelData.id
-                    readonly property bool queued: root.vault.isAttachmentQueued(modelData.id)
-
-                    width: detailContentColumn.width
-                    implicitHeight: Style.space(34)
-                    radius: Style.cornerRadius
-                    color: Style.hoverFillFor(root.fg, Color.accent)
-                    borderSpec: Border.controlSpec("normal", root.fg, Color.accent)
-
-                    Row {
-                      anchors.fill: parent
-                      anchors.leftMargin: Style.space(10)
-                      anchors.rightMargin: Style.space(6)
-                      spacing: Style.space(6)
-
-                      Text {
-                        id: attachmentGlyph
-                        textFormat: Text.PlainText
-                        anchors.verticalCenter: parent.verticalCenter
-                        text: "󰈔"
-                        color: root.dim
-                        font.family: root.fontFamily
-                        font.pixelSize: Style.font.bodySmall
-                      }
-
-                      // The file name is vault text, so it is drawn as text.
-                      Text {
-                        textFormat: Text.PlainText
-                        anchors.verticalCenter: parent.verticalCenter
-                        text: modelData.fileName
-                        color: root.fg
-                        font.family: root.fontFamily
-                        font.pixelSize: Style.font.bodySmall
-                        elide: Text.ElideRight
-                        width: Math.max(0, parent.width - attachmentGlyph.width
-                          - attachmentStatus.width - attachmentActions.width - Style.space(34))
-                      }
-
-                      Text {
-                        id: attachmentStatus
-                        textFormat: Text.PlainText
-                        anchors.verticalCenter: parent.verticalCenter
-                        text: busy ? "Saving..." : queued ? "Queued" : modelData.sizeName
-                        color: root.dim
-                        font.family: root.fontFamily
-                        font.pixelSize: Style.font.caption
-                      }
-
-                      Row {
-                        id: attachmentActions
-                        anchors.verticalCenter: parent.verticalCenter
-                        spacing: Style.space(2)
-
-                        PanelActionButton {
-                          visible: savedPath === ""
-                          enabled: !busy && !queued
-                          iconText: "󰇚"
-                          tooltipText: "Save to your download folder"
-                          fontFamily: root.fontFamily
-                          onClicked: {
-                            var attachment = modelData
-                            root.protect(root.vault.detailItem, function() { root.vault.queueAttachment(attachment) })
-                          }
-                        }
-
-                        PanelActionButton {
-                          visible: savedPath !== ""
-                          iconText: "󰏌"
-                          tooltipText: "Open the saved file"
-                          fontFamily: root.fontFamily
-                          onClicked: root.vault.openSavedAttachment(modelData.id)
-                        }
-
-                        PanelActionButton {
-                          visible: savedPath !== ""
-                          iconText: "󰝰"
-                          // Our own path, still drawn as text.
-                          tooltipText: Model.plainLabel("Show in " + Model.parentDirectory(savedPath))
-                          fontFamily: root.fontFamily
-                          onClicked: root.vault.revealSavedAttachment(modelData.id)
-                        }
-                      }
-                    }
-                  }
-                }
-              }
-
-              // FIELD: Notes
-              Column {
-                visible: Boolean(root.vault.detailItem && root.vault.detailItem.typeCode !== 5
-                  && (root.vault.detailItem.notes !== "" || root.vault.detailItem.hasNotes))
-                width: parent.width
-                spacing: Style.space(4)
-
-                RowLayout {
-                  width: parent.width
-                  PanelSectionHeader { text: "NOTES" }
-                  Item { Layout.fillWidth: true }
-                  PanelActionButton {
-                    iconText: root.vault.isFieldRevealed("notes") ? "󰈉" : "󰈈"
-                    tooltipText: root.vault.isFieldRevealed("notes") ? "Hide notes" : "Show notes"
-                    size: Style.space(20)
-                    fontFamily: root.fontFamily
-                    onClicked: root.toggleProtectedReveal("notes")
-                  }
-                  PanelActionButton {
-                    iconText: "󰈙"
-                    tooltipText: "Copy notes"
-                    size: Style.space(20)
-                    fontFamily: root.fontFamily
-                    onClicked: root.copyDetailSecret("notes", "Notes")
-                  }
-                }
-
-                BorderSurface {
-                  width: parent.width
-                  implicitHeight: notesText.implicitHeight + Style.space(16)
-                  radius: Style.cornerRadius
-                  color: Style.hoverFillFor(root.fg, Color.accent)
-                  borderSpec: Border.controlSpec("normal", root.fg, Color.accent)
-
-                  Text {
-                    id: notesText
-                    textFormat: Text.PlainText
-                    anchors.fill: parent
-                    anchors.margins: Style.space(10)
-                    // Notes (a Secure Note's whole content) stay hidden until
-                    // shown, and are fetched from the helper only then.
-                    text: !root.vault.detailItem ? ""
-                      : (!root.vault.isFieldRevealed("notes")
-                        ? (root.asksMasterPassword(root.vault.detailItem)
-                          ? "Hidden: this item asks for your master password first."
-                          : "Hidden. Use the eye button to show the notes.")
-                        : root.vault.shownSecret("notes", ""))
-                    color: root.fg
-                    font.family: root.fontFamily
-                    font.pixelSize: Style.font.bodySmall
-                    wrapMode: Text.Wrap
-                  }
-                }
-              }
-
-              // -----------------------------------------------------------
-              // FIELDS: Card
-              // -----------------------------------------------------------
-              // Expiry shown as one value.
-              DetailField {
-                visible: root.vault.detailIsCard
-                label: "Cardholder Name"
-                value: root.vault.detailCard ? root.vault.detailCard.cardholderName : ""
-                foreground: root.fg
-                fontFamily: root.fontFamily
-                onCopyRequested: root.vault.copyToClipboard(root.vault.detailCard ? root.vault.detailCard.cardholderName : "", "Cardholder name")
-              }
-
-              DetailField {
-                visible: root.vault.detailIsCard
-                label: "Brand"
-                value: root.vault.detailCard ? root.vault.detailCard.brand : ""
-                foreground: root.fg
-                fontFamily: root.fontFamily
-                onCopyRequested: root.vault.copyToClipboard(root.vault.detailCard ? root.vault.detailCard.brand : "", "Brand")
-              }
-
-              DetailField {
-                visible: root.vault.detailIsCard
-                label: "Card Number"
-                copyLabel: "Card number"
-                shortcutHint: "n / Enter"
-                revealHint: "v"
-                sensitive: true
-                revealed: root.vault.isFieldRevealed("cardNumber")
-                value: root.vault.shownSecret("cardNumber", root.vault.detailCard ? root.vault.detailCard.number : "")
-                foreground: root.fg
-                fontFamily: root.fontFamily
-                onRevealToggled: root.toggleProtectedReveal("cardNumber")
-                onCopyRequested: root.copyDetailSecret("cardNumber", "Card number")
-              }
-
-              DetailField {
-                visible: root.vault.detailIsCard
-                label: "Expires"
-                value: root.vault.detailCardExpiry
-                foreground: root.fg
-                fontFamily: root.fontFamily
-                onCopyRequested: root.vault.copyToClipboard(root.vault.detailCardExpiry, "Expiry")
-              }
-
-              DetailField {
-                visible: root.vault.detailIsCard
-                label: "Security Code"
-                copyLabel: "Security code"
-                shortcutHint: "k"
-                sensitive: true
-                revealed: root.vault.isFieldRevealed("cardCode")
-                value: root.vault.shownSecret("cardCode", root.vault.detailCard ? root.vault.detailCard.code : "")
-                foreground: root.fg
-                fontFamily: root.fontFamily
-                onRevealToggled: root.toggleProtectedReveal("cardCode")
-                onCopyRequested: root.copyDetailSecret("cardCode", "Security code")
-              }
-
-              // -----------------------------------------------------------
-              // FIELDS: Identity
-              // -----------------------------------------------------------
-              // Every field is declared; DetailField hides the empty ones.
-              DetailField {
-                visible: root.vault.detailIsIdentity
-                label: "Name"
-                value: root.vault.detailIdentityName
-                foreground: root.fg
-                fontFamily: root.fontFamily
-                onCopyRequested: root.vault.copyToClipboard(root.vault.detailIdentityName, "Name")
-              }
-
-              DetailField {
-                visible: root.vault.detailIsIdentity
-                label: "Username"
-                shortcutHint: "u"
-                value: root.vault.detailIdentity ? root.vault.detailIdentity.username : ""
-                foreground: root.fg
-                fontFamily: root.fontFamily
-                onCopyRequested: root.vault.copyToClipboard(root.vault.detailIdentity ? root.vault.detailIdentity.username : "", "Username")
-              }
-
-              DetailField {
-                visible: root.vault.detailIsIdentity
-                label: "Company"
-                value: root.vault.detailIdentity ? root.vault.detailIdentity.company : ""
-                foreground: root.fg
-                fontFamily: root.fontFamily
-                onCopyRequested: root.vault.copyToClipboard(root.vault.detailIdentity ? root.vault.detailIdentity.company : "", "Company")
-              }
-
-              DetailField {
-                visible: root.vault.detailIsIdentity
-                label: "Email"
-                shortcutHint: "c"
-                value: root.vault.detailIdentity ? root.vault.detailIdentity.email : ""
-                foreground: root.fg
-                fontFamily: root.fontFamily
-                onCopyRequested: root.vault.copyToClipboard(root.vault.detailIdentity ? root.vault.detailIdentity.email : "", "Email")
-              }
-
-              DetailField {
-                visible: root.vault.detailIsIdentity
-                label: "Phone"
-                value: root.vault.detailIdentity ? root.vault.detailIdentity.phone : ""
-                foreground: root.fg
-                fontFamily: root.fontFamily
-                onCopyRequested: root.vault.copyToClipboard(root.vault.detailIdentity ? root.vault.detailIdentity.phone : "", "Phone")
-              }
-
-              // Masked like a password (and unlike one, not rotatable).
-              DetailField {
-                visible: root.vault.detailIsIdentity
-                label: "Social Security Number"
-                copyLabel: "SSN"
-                sensitive: true
-                revealed: root.vault.isFieldRevealed("ssn")
-                value: root.vault.shownSecret("ssn", root.vault.detailIdentity ? root.vault.detailIdentity.ssn : "")
-                foreground: root.fg
-                fontFamily: root.fontFamily
-                onRevealToggled: root.toggleProtectedReveal("ssn")
-                onCopyRequested: root.copyDetailSecret("ssn", "SSN")
-              }
-
-              DetailField {
-                visible: root.vault.detailIsIdentity
-                label: "Passport Number"
-                copyLabel: "Passport number"
-                sensitive: true
-                revealed: root.vault.isFieldRevealed("passportNumber")
-                value: root.vault.shownSecret("passportNumber", root.vault.detailIdentity ? root.vault.detailIdentity.passportNumber : "")
-                foreground: root.fg
-                fontFamily: root.fontFamily
-                onRevealToggled: root.toggleProtectedReveal("passportNumber")
-                onCopyRequested: root.copyDetailSecret("passportNumber", "Passport number")
-              }
-
-              DetailField {
-                visible: root.vault.detailIsIdentity
-                label: "Licence Number"
-                copyLabel: "Licence number"
-                sensitive: true
-                revealed: root.vault.isFieldRevealed("licenseNumber")
-                value: root.vault.shownSecret("licenseNumber", root.vault.detailIdentity ? root.vault.detailIdentity.licenseNumber : "")
-                foreground: root.fg
-                fontFamily: root.fontFamily
-                onRevealToggled: root.toggleProtectedReveal("licenseNumber")
-                onCopyRequested: root.copyDetailSecret("licenseNumber", "Licence number")
-              }
-
-              PanelSectionHeader {
-                visible: root.vault.detailIsIdentity && root.vault.detailIdentityAddress !== ""
-                text: "ADDRESS"
-              }
-
-              // One block, not seven rows. An address is copied as an address.
-              BorderSurface {
-                visible: root.vault.detailIsIdentity && root.vault.detailIdentityAddress !== ""
-                width: parent.width
-                implicitHeight: addressText.implicitHeight + Style.space(16)
-                radius: Style.cornerRadius
-                color: Style.hoverFillFor(root.fg, Color.accent)
-                borderSpec: Border.controlSpec("normal", root.fg, Color.accent)
-
-                Row {
-                  anchors.fill: parent
-                  anchors.margins: Style.space(8)
-                  spacing: Style.space(6)
-
-                  Text {
-                    id: addressText
-                    textFormat: Text.PlainText
-                    anchors.verticalCenter: parent.verticalCenter
-                    text: root.vault.detailIdentityAddress
-                    color: root.fg
-                    font.family: root.fontFamily
-                    font.pixelSize: Style.font.body
-                    wrapMode: Text.Wrap
-                    width: parent.width - copyAddressBtn.width - Style.space(10)
-                  }
-
-                  PanelActionButton {
-                    id: copyAddressBtn
-                    anchors.verticalCenter: parent.verticalCenter
-                    iconText: "󰈙"
-                    tooltipText: "Copy address"
-                    fontFamily: root.fontFamily
-                    onClicked: root.vault.copyToClipboard(root.vault.detailIdentityAddress, "Address")
-                  }
-                }
-              }
-
-              // -----------------------------------------------------------
-              // FIELDS: Custom
-              // -----------------------------------------------------------
-              // Hidden fields use the same per-field reveal and copy as the
-              // built-in secrets.
-              Column {
-                id: customFieldsSection
-                visible: Boolean(root.vault.detailItem && root.vault.detailItem.fields
-                  && root.vault.detailItem.fields.length > 0)
-                width: parent.width
-                spacing: Style.space(8)
-
-                PanelSectionHeader { text: "CUSTOM FIELDS" }
-
-                Repeater {
-                  id: customFieldRepeater
-                  model: root.vault.detailItem ? root.vault.detailItem.fields : []
-
-                  delegate: DetailField {
-                    required property var modelData
-                    required property int index
-                    // The helper names a field by its place in the item's own list.
-                    readonly property string revealKey: "customField:" + modelData.index
-
-                    label: modelData.name
-                    copyLabel: modelData.name
-                    value: root.vault.shownSecret(revealKey, modelData.value)
-                    sensitive: Boolean(modelData.sensitive)
-                    revealed: root.vault.isFieldRevealed(revealKey)
-                    foreground: root.fg
-                    fontFamily: root.fontFamily
-                    onRevealToggled: root.toggleProtectedReveal(revealKey)
-                    // Hidden fields are protected; plain ones are not.
-                    onCopyRequested: {
-                      if (sensitive) root.copyDetailSecret(revealKey, modelData.name)
-                      else root.vault.copyToClipboard(modelData.value, modelData.name)
-                    }
-                  }
-                }
-              }
-
-
             }
           }
-
         }
 
         // -------------------------------------------------------------------
@@ -4887,22 +5560,19 @@ Panel {
             width: parent.width
             spacing: Style.space(8)
 
-            Button {
+            PanelButton {
               text: "Cancel (Esc)"
               iconText: "󰁍"
-              fontFamily: root.fontFamily
               fontSize: Style.font.bodySmall
               onClicked: root.vault.currentScreen = root.vault.formIsEditing ? "detail" : "main"
             }
 
             Item { Layout.fillWidth: true }
 
-            Text {
-              textFormat: Text.PlainText
+            PanelText {
               Layout.alignment: Qt.AlignVCenter
               text: root.vault.formIsEditing ? "Edit Item" : "New Vault Item"
               color: root.fg
-              font.family: root.fontFamily
               font.pixelSize: Style.font.title
               font.bold: true
             }
@@ -4910,18 +5580,11 @@ Panel {
 
           PanelSeparator { width: parent.width }
 
-          Flickable {
+          PanelFlick {
             id: editFlickable
             width: parent.width
             height: Math.min(Style.space(420), editFormCol.implicitHeight)
-            contentWidth: width
             contentHeight: editFormCol.implicitHeight
-            clip: true
-            boundsBehavior: Flickable.StopAtBounds
-            flickableDirection: Flickable.VerticalFlick
-            ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
-
-            WheelScroll { view: editFlickable }
 
             Column {
               id: editFormCol
@@ -4941,37 +5604,33 @@ Panel {
                 visible: !root.vault.formIsEditing
                 spacing: Style.space(8)
 
-                Button {
+                PanelButton {
                   text: "Login"
                   iconText: "󰌋"
                   selected: root.vault.formTypeCode === 1
-                  fontFamily: root.fontFamily
                   fontSize: Style.font.caption
                   onClicked: root.vault.changeFormType(1)
                 }
 
-                Button {
+                PanelButton {
                   text: "Secure Note"
                   iconText: "󰈙"
                   selected: root.vault.formTypeCode === 2
-                  fontFamily: root.fontFamily
                   fontSize: Style.font.caption
                   onClicked: root.vault.changeFormType(2)
                 }
-                Button {
+                PanelButton {
                   text: "Card"
                   iconText: "󰿯"
                   selected: root.vault.formTypeCode === 3
-                  fontFamily: root.fontFamily
                   fontSize: Style.font.caption
                   onClicked: root.vault.changeFormType(3)
                 }
 
-                Button {
+                PanelButton {
                   text: "Identity"
                   iconText: ""
                   selected: root.vault.formTypeCode === 4
-                  fontFamily: root.fontFamily
                   fontSize: Style.font.caption
                   onClicked: root.vault.changeFormType(4)
                 }
@@ -4997,41 +5656,31 @@ Panel {
                 spacing: Style.space(3)
                 Text { textFormat: Text.PlainText; text: "FOLDER"; color: root.dim; font.family: root.fontFamily; font.pixelSize: Style.font.caption; font.bold: true }
 
-                Button {
+                PanelButton {
                   width: parent.width
                   text: Model.plainLabel(root.vault.formFolderLabel())
                   iconText: root.vault.formPicker === "folder" ? "\u{F0140}" : "\u{F024B}"
                   selected: root.vault.formPicker === "folder"
                   accent: Color.accent
-                  fontFamily: root.fontFamily
                   fontSize: Style.font.bodySmall
                   leftAlign: true
                   onClicked: root.vault.toggleFormPicker("folder")
                 }
 
-                Flickable {
+                PanelFlick {
                   id: folderPickList
                   visible: root.vault.formPicker === "folder"
                   width: parent.width
                   height: visible ? Math.min(Style.space(150), folderPickCol.implicitHeight) : 0
-                  contentWidth: width
                   contentHeight: folderPickCol.implicitHeight
-                  clip: true
-                  boundsBehavior: Flickable.StopAtBounds
-                  flickableDirection: Flickable.VerticalFlick
-                  ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
-
-                  WheelScroll { view: folderPickList }
 
                   Column {
                     id: folderPickCol
                     width: folderPickList.width - root.scrollGutter
                     spacing: Style.space(2)
 
-                    FormPickerRow {
+                    PickerRow {
                       width: parent.width
-                      foreground: root.fg
-                      fontFamily: root.fontFamily
                       label: "No Folder"
                       glyph: "\u{F0256}"
                       picked: !root.vault.formFolderId
@@ -5040,11 +5689,9 @@ Panel {
 
                     Repeater {
                       model: root.vault.folders
-                      delegate: FormPickerRow {
+                      delegate: PickerRow {
                         required property var modelData
                         width: parent.width
-                        foreground: root.fg
-                        fontFamily: root.fontFamily
                         label: modelData.name
                         glyph: "\u{F024B}"
                         picked: root.vault.formFolderId === modelData.id
@@ -5070,11 +5717,10 @@ Panel {
                     enabled: !root.vault.creatingFolder
                   }
 
-                  Button {
+                  PanelButton {
                     text: root.vault.creatingFolder ? "Adding..." : "Add"
                     iconText: root.vault.creatingFolder ? "\u{F0450}" : "\u{F0415}"
                     iconSpinning: root.vault.creatingFolder
-                    fontFamily: root.fontFamily
                     fontSize: Style.font.caption
                     enabled: !root.vault.creatingFolder && root.vault.newFolderName.trim() !== ""
                     onClicked: root.vault.submitNewFolder()
@@ -5089,41 +5735,31 @@ Panel {
                 spacing: Style.space(3)
                 Text { textFormat: Text.PlainText; text: "ORGANIZATION"; color: root.dim; font.family: root.fontFamily; font.pixelSize: Style.font.caption; font.bold: true }
 
-                Button {
+                PanelButton {
                   width: parent.width
                   text: Model.plainLabel(root.vault.formOrgLabel())
                   iconText: root.vault.formPicker === "organization" ? "\u{F0140}" : "\u{F0991}"
                   selected: root.vault.formPicker === "organization"
                   accent: Color.accent
-                  fontFamily: root.fontFamily
                   fontSize: Style.font.bodySmall
                   leftAlign: true
                   onClicked: root.vault.toggleFormPicker("organization")
                 }
 
-                Flickable {
+                PanelFlick {
                   id: orgPickList
                   visible: root.vault.formPicker === "organization"
                   width: parent.width
                   height: visible ? Math.min(Style.space(150), orgPickCol.implicitHeight) : 0
-                  contentWidth: width
                   contentHeight: orgPickCol.implicitHeight
-                  clip: true
-                  boundsBehavior: Flickable.StopAtBounds
-                  flickableDirection: Flickable.VerticalFlick
-                  ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
-
-                  WheelScroll { view: orgPickList }
 
                   Column {
                     id: orgPickCol
                     width: orgPickList.width - root.scrollGutter
                     spacing: Style.space(2)
 
-                    FormPickerRow {
+                    PickerRow {
                       width: parent.width
-                      foreground: root.fg
-                      fontFamily: root.fontFamily
                       label: "My Vault"
                       glyph: "\u{F0004}"
                       picked: !root.vault.formOrgId || root.vault.formOrgId === "personal"
@@ -5132,11 +5768,9 @@ Panel {
 
                     Repeater {
                       model: root.vault.organizations
-                      delegate: FormPickerRow {
+                      delegate: PickerRow {
                         required property var modelData
                         width: parent.width
-                        foreground: root.fg
-                        fontFamily: root.fontFamily
                         label: modelData.name
                         glyph: "\u{F0991}"
                         picked: root.vault.formOrgId === modelData.id
@@ -5157,63 +5791,46 @@ Panel {
                   Row {
                     width: parent.width
                     spacing: Style.space(6)
-                    Text {
-                      textFormat: Text.PlainText
+                    PanelText {
                       text: "COLLECTIONS"
                       color: root.vault.formCollectionIds.length === 0 ? root.urgent : root.dim
-                      font.family: root.fontFamily
                       font.pixelSize: Style.font.caption
                       font.bold: true
                     }
-                    Text {
-                      textFormat: Text.PlainText
+                    PanelText {
                       text: root.vault.formCollectionsLoading
                         ? "loading..."
                         : (root.vault.formCollectionIds.length === 0
                             ? "pick at least one"
                             : root.vault.formCollectionIds.length + " selected")
                       color: root.vault.formCollectionIds.length === 0 ? root.urgent : root.dim
-                      font.family: root.fontFamily
                       font.pixelSize: Style.font.caption
                     }
                   }
 
-                  Flickable {
+                  PanelFlick {
                     id: collectionList
                     width: parent.width
                     height: Math.min(Style.space(150), collectionCol.implicitHeight)
-                    contentWidth: width
                     contentHeight: collectionCol.implicitHeight
-                    clip: true
-                    boundsBehavior: Flickable.StopAtBounds
-                    flickableDirection: Flickable.VerticalFlick
-                    ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
-
-                    WheelScroll { view: collectionList }
 
                     Column {
                       id: collectionCol
                       width: collectionList.width - root.scrollGutter
                       spacing: Style.space(2)
 
-                      Text {
-                        textFormat: Text.PlainText
+                      PanelNote {
                         visible: !root.vault.formCollectionsLoading && root.vault.formCollections.length === 0
-                        width: parent.width
                         text: "No collections available in this organization."
                         color: root.dim
-                        font.family: root.fontFamily
                         font.pixelSize: Style.font.caption
-                        wrapMode: Text.WordWrap
                       }
 
                       Repeater {
                         model: root.vault.formCollections
-                        delegate: FormPickerRow {
+                        delegate: PickerRow {
                           required property var modelData
                           width: parent.width
-                          foreground: root.fg
-                          fontFamily: root.fontFamily
                           label: modelData.name
                           glyph: "\u{F0290}"
                           picked: root.vault.isFormCollectionSelected(modelData.id)
@@ -5228,17 +5845,12 @@ Panel {
               }
 
               // FIELD: Username (Login only)
-              Column {
+              FormLine {
                 visible: root.vault.formTypeCode === 1
-                width: parent.width
-                spacing: Style.space(3)
-                Text { textFormat: Text.PlainText; text: "USERNAME / EMAIL"; color: root.dim; font.family: root.fontFamily; font.pixelSize: Style.font.caption; font.bold: true }
-                LineField {
-                  width: parent.width
-                  placeholderText: "username or email address..."
-                  text: root.vault.formUsername
-                  onTextChanged: root.vault.formUsername = text
-                }
+                label: "USERNAME / EMAIL"
+                placeholderText: "username or email address..."
+                text: root.vault.formUsername
+                onTextChanged: root.vault.formUsername = text
               }
 
               // FIELD: Password with Generator (Login only)
@@ -5251,10 +5863,9 @@ Panel {
                   Text { textFormat: Text.PlainText; text: "PASSWORD"; color: root.dim; font.family: root.fontFamily; font.pixelSize: Style.font.caption; font.bold: true }
                   Item { Layout.fillWidth: true }
                   // Opens the generator, which fills this field and returns.
-                  Button {
+                  PanelButton {
                     text: "Generate..."
                     iconText: "󰌆"
-                    fontFamily: root.fontFamily
                     fontSize: Style.font.caption
                     onClicked: root.vault.openGenerator()
                   }
@@ -5271,345 +5882,192 @@ Panel {
                     text: root.vault.formPassword
                     onTextChanged: root.vault.formPassword = text
                   }
-                  Button {
+                  PanelButton {
                     id: eyeBtnForm
                     iconText: root.vault.formPasswordRevealed ? "󰈉" : "󰈈"
                     tooltipText: root.vault.formPasswordRevealed ? "Hide password" : "Show password"
-                    fontFamily: root.fontFamily
                     onClicked: root.vault.formPasswordRevealed = !root.vault.formPasswordRevealed
                   }
                 }
               }
 
               // FIELD: TOTP Authenticator Key (Login only)
-              Column {
+              FormSecret {
                 visible: root.vault.formTypeCode === 1
-                width: parent.width
-                spacing: Style.space(3)
-                Text { textFormat: Text.PlainText; text: "AUTHENTICATOR KEY (TOTP SECRET)"; color: root.dim; font.family: root.fontFamily; font.pixelSize: Style.font.caption; font.bold: true }
-                SecretField {
-                  width: parent.width
-                  placeholderText: "e.g. JBSWY3DPEHPK3PXP (optional)..."
-                  text: root.vault.formTotp
-                  onTextChanged: root.vault.formTotp = text
-                  iconFontFamily: root.fontFamily
-                }
+                label: "AUTHENTICATOR KEY (TOTP SECRET)"
+                placeholderText: "e.g. JBSWY3DPEHPK3PXP (optional)..."
+                text: root.vault.formTotp
+                onTextChanged: root.vault.formTotp = text
               }
 
               // FIELD: Website URL (Login only)
-              Column {
+              FormLine {
                 visible: root.vault.formTypeCode === 1
-                width: parent.width
-                spacing: Style.space(3)
-                Text { textFormat: Text.PlainText; text: "WEBSITE URL"; color: root.dim; font.family: root.fontFamily; font.pixelSize: Style.font.caption; font.bold: true }
-                LineField {
-                  width: parent.width
-                  placeholderText: "https://example.com/login..."
-                  text: root.vault.formUri
-                  onTextChanged: root.vault.formUri = text
-                }
+                label: "WEBSITE URL"
+                placeholderText: "https://example.com/login..."
+                text: root.vault.formUri
+                onTextChanged: root.vault.formUri = text
               }
 
               // -----------------------------------------------------------
               // FORM FIELDS: Card
               // -----------------------------------------------------------
               // Expiry as two boxes here: the vault stores two values.
-              Column {
+              FormLine {
                 visible: root.vault.formTypeCode === 3
-                width: parent.width
-                spacing: Style.space(3)
-                Text { textFormat: Text.PlainText; text: "CARDHOLDER NAME"; color: root.dim; font.family: root.fontFamily; font.pixelSize: Style.font.caption; font.bold: true }
-                LineField {
-                  width: parent.width
-                  placeholderText: "Name as printed on the card"
-                  text: root.vault.formCardholderName
-                  onTextChanged: root.vault.formCardholderName = text
-                }
+                label: "CARDHOLDER NAME"
+                placeholderText: "Name as printed on the card"
+                text: root.vault.formCardholderName
+                onTextChanged: root.vault.formCardholderName = text
               }
-              Column {
+              FormLine {
                 visible: root.vault.formTypeCode === 3
-                width: parent.width
-                spacing: Style.space(3)
-                Text { textFormat: Text.PlainText; text: "BRAND"; color: root.dim; font.family: root.fontFamily; font.pixelSize: Style.font.caption; font.bold: true }
-                LineField {
-                  width: parent.width
-                  placeholderText: "Visa, Mastercard, Amex..."
-                  text: root.vault.formCardBrand
-                  onTextChanged: root.vault.formCardBrand = text
-                }
+                label: "BRAND"
+                placeholderText: "Visa, Mastercard, Amex..."
+                text: root.vault.formCardBrand
+                onTextChanged: root.vault.formCardBrand = text
               }
-              Column {
+              FormSecret {
                 visible: root.vault.formTypeCode === 3
-                width: parent.width
-                spacing: Style.space(3)
-                Text { textFormat: Text.PlainText; text: "CARD NUMBER"; color: root.dim; font.family: root.fontFamily; font.pixelSize: Style.font.caption; font.bold: true }
-                SecretField {
-                  width: parent.width
-                  placeholderText: "1234 5678 9012 3456"
-                  text: root.vault.formCardNumber
-                  onTextChanged: root.vault.formCardNumber = text
-                  iconFontFamily: root.fontFamily
-                }
+                label: "CARD NUMBER"
+                placeholderText: "1234 5678 9012 3456"
+                text: root.vault.formCardNumber
+                onTextChanged: root.vault.formCardNumber = text
               }
-              Column {
+              FormLine {
                 visible: root.vault.formTypeCode === 3
-                width: parent.width
-                spacing: Style.space(3)
-                Text { textFormat: Text.PlainText; text: "EXPIRY MONTH"; color: root.dim; font.family: root.fontFamily; font.pixelSize: Style.font.caption; font.bold: true }
-                LineField {
-                  width: parent.width
-                  placeholderText: "MM"
-                  text: root.vault.formCardExpMonth
-                  onTextChanged: root.vault.formCardExpMonth = text
-                }
+                label: "EXPIRY MONTH"
+                placeholderText: "MM"
+                text: root.vault.formCardExpMonth
+                onTextChanged: root.vault.formCardExpMonth = text
               }
-              Column {
+              FormLine {
                 visible: root.vault.formTypeCode === 3
-                width: parent.width
-                spacing: Style.space(3)
-                Text { textFormat: Text.PlainText; text: "EXPIRY YEAR"; color: root.dim; font.family: root.fontFamily; font.pixelSize: Style.font.caption; font.bold: true }
-                LineField {
-                  width: parent.width
-                  placeholderText: "YYYY"
-                  text: root.vault.formCardExpYear
-                  onTextChanged: root.vault.formCardExpYear = text
-                }
+                label: "EXPIRY YEAR"
+                placeholderText: "YYYY"
+                text: root.vault.formCardExpYear
+                onTextChanged: root.vault.formCardExpYear = text
               }
-              Column {
+              FormSecret {
                 visible: root.vault.formTypeCode === 3
-                width: parent.width
-                spacing: Style.space(3)
-                Text { textFormat: Text.PlainText; text: "SECURITY CODE"; color: root.dim; font.family: root.fontFamily; font.pixelSize: Style.font.caption; font.bold: true }
-                SecretField {
-                  width: parent.width
-                  placeholderText: "CVV / CVC"
-                  text: root.vault.formCardCode
-                  onTextChanged: root.vault.formCardCode = text
-                  iconFontFamily: root.fontFamily
-                }
+                label: "SECURITY CODE"
+                placeholderText: "CVV / CVC"
+                text: root.vault.formCardCode
+                onTextChanged: root.vault.formCardCode = text
               }
 
               // -----------------------------------------------------------
               // FORM FIELDS: Identity
               // -----------------------------------------------------------
-              Column {
+              FormLine {
                 visible: root.vault.formTypeCode === 4
-                width: parent.width
-                spacing: Style.space(3)
-                Text { textFormat: Text.PlainText; text: "TITLE"; color: root.dim; font.family: root.fontFamily; font.pixelSize: Style.font.caption; font.bold: true }
-                LineField {
-                  width: parent.width
-                  placeholderText: "Mr, Ms, Dr..."
-                  text: root.vault.formIdTitle
-                  onTextChanged: root.vault.formIdTitle = text
-                }
+                label: "TITLE"
+                placeholderText: "Mr, Ms, Dr..."
+                text: root.vault.formIdTitle
+                onTextChanged: root.vault.formIdTitle = text
               }
-              Column {
+              FormLine {
                 visible: root.vault.formTypeCode === 4
-                width: parent.width
-                spacing: Style.space(3)
-                Text { textFormat: Text.PlainText; text: "FIRST NAME"; color: root.dim; font.family: root.fontFamily; font.pixelSize: Style.font.caption; font.bold: true }
-                LineField {
-                  width: parent.width
-                  placeholderText: ""
-                  text: root.vault.formIdFirstName
-                  onTextChanged: root.vault.formIdFirstName = text
-                }
+                label: "FIRST NAME"
+                text: root.vault.formIdFirstName
+                onTextChanged: root.vault.formIdFirstName = text
               }
-              Column {
+              FormLine {
                 visible: root.vault.formTypeCode === 4
-                width: parent.width
-                spacing: Style.space(3)
-                Text { textFormat: Text.PlainText; text: "MIDDLE NAME"; color: root.dim; font.family: root.fontFamily; font.pixelSize: Style.font.caption; font.bold: true }
-                LineField {
-                  width: parent.width
-                  placeholderText: ""
-                  text: root.vault.formIdMiddleName
-                  onTextChanged: root.vault.formIdMiddleName = text
-                }
+                label: "MIDDLE NAME"
+                text: root.vault.formIdMiddleName
+                onTextChanged: root.vault.formIdMiddleName = text
               }
-              Column {
+              FormLine {
                 visible: root.vault.formTypeCode === 4
-                width: parent.width
-                spacing: Style.space(3)
-                Text { textFormat: Text.PlainText; text: "LAST NAME"; color: root.dim; font.family: root.fontFamily; font.pixelSize: Style.font.caption; font.bold: true }
-                LineField {
-                  width: parent.width
-                  placeholderText: ""
-                  text: root.vault.formIdLastName
-                  onTextChanged: root.vault.formIdLastName = text
-                }
+                label: "LAST NAME"
+                text: root.vault.formIdLastName
+                onTextChanged: root.vault.formIdLastName = text
               }
-              Column {
+              FormLine {
                 visible: root.vault.formTypeCode === 4
-                width: parent.width
-                spacing: Style.space(3)
-                Text { textFormat: Text.PlainText; text: "USERNAME"; color: root.dim; font.family: root.fontFamily; font.pixelSize: Style.font.caption; font.bold: true }
-                LineField {
-                  width: parent.width
-                  placeholderText: ""
-                  text: root.vault.formIdUsername
-                  onTextChanged: root.vault.formIdUsername = text
-                }
+                label: "USERNAME"
+                text: root.vault.formIdUsername
+                onTextChanged: root.vault.formIdUsername = text
               }
-              Column {
+              FormLine {
                 visible: root.vault.formTypeCode === 4
-                width: parent.width
-                spacing: Style.space(3)
-                Text { textFormat: Text.PlainText; text: "COMPANY"; color: root.dim; font.family: root.fontFamily; font.pixelSize: Style.font.caption; font.bold: true }
-                LineField {
-                  width: parent.width
-                  placeholderText: ""
-                  text: root.vault.formIdCompany
-                  onTextChanged: root.vault.formIdCompany = text
-                }
+                label: "COMPANY"
+                text: root.vault.formIdCompany
+                onTextChanged: root.vault.formIdCompany = text
               }
-              Column {
+              FormLine {
                 visible: root.vault.formTypeCode === 4
-                width: parent.width
-                spacing: Style.space(3)
-                Text { textFormat: Text.PlainText; text: "EMAIL"; color: root.dim; font.family: root.fontFamily; font.pixelSize: Style.font.caption; font.bold: true }
-                LineField {
-                  width: parent.width
-                  placeholderText: "name@example.com"
-                  text: root.vault.formIdEmail
-                  onTextChanged: root.vault.formIdEmail = text
-                }
+                label: "EMAIL"
+                placeholderText: "name@example.com"
+                text: root.vault.formIdEmail
+                onTextChanged: root.vault.formIdEmail = text
               }
-              Column {
+              FormLine {
                 visible: root.vault.formTypeCode === 4
-                width: parent.width
-                spacing: Style.space(3)
-                Text { textFormat: Text.PlainText; text: "PHONE"; color: root.dim; font.family: root.fontFamily; font.pixelSize: Style.font.caption; font.bold: true }
-                LineField {
-                  width: parent.width
-                  placeholderText: ""
-                  text: root.vault.formIdPhone
-                  onTextChanged: root.vault.formIdPhone = text
-                }
+                label: "PHONE"
+                text: root.vault.formIdPhone
+                onTextChanged: root.vault.formIdPhone = text
               }
-              Column {
+              FormSecret {
                 visible: root.vault.formTypeCode === 4
-                width: parent.width
-                spacing: Style.space(3)
-                Text { textFormat: Text.PlainText; text: "SOCIAL SECURITY NUMBER"; color: root.dim; font.family: root.fontFamily; font.pixelSize: Style.font.caption; font.bold: true }
-                SecretField {
-                  width: parent.width
-                  placeholderText: ""
-                  text: root.vault.formIdSsn
-                  onTextChanged: root.vault.formIdSsn = text
-                  iconFontFamily: root.fontFamily
-                }
+                label: "SOCIAL SECURITY NUMBER"
+                text: root.vault.formIdSsn
+                onTextChanged: root.vault.formIdSsn = text
               }
-              Column {
+              FormSecret {
                 visible: root.vault.formTypeCode === 4
-                width: parent.width
-                spacing: Style.space(3)
-                Text { textFormat: Text.PlainText; text: "PASSPORT NUMBER"; color: root.dim; font.family: root.fontFamily; font.pixelSize: Style.font.caption; font.bold: true }
-                SecretField {
-                  width: parent.width
-                  placeholderText: ""
-                  text: root.vault.formIdPassport
-                  onTextChanged: root.vault.formIdPassport = text
-                  iconFontFamily: root.fontFamily
-                }
+                label: "PASSPORT NUMBER"
+                text: root.vault.formIdPassport
+                onTextChanged: root.vault.formIdPassport = text
               }
-              Column {
+              FormSecret {
                 visible: root.vault.formTypeCode === 4
-                width: parent.width
-                spacing: Style.space(3)
-                Text { textFormat: Text.PlainText; text: "LICENCE NUMBER"; color: root.dim; font.family: root.fontFamily; font.pixelSize: Style.font.caption; font.bold: true }
-                SecretField {
-                  width: parent.width
-                  placeholderText: ""
-                  text: root.vault.formIdLicense
-                  onTextChanged: root.vault.formIdLicense = text
-                  iconFontFamily: root.fontFamily
-                }
+                label: "LICENCE NUMBER"
+                text: root.vault.formIdLicense
+                onTextChanged: root.vault.formIdLicense = text
               }
-              Column {
+              FormLine {
                 visible: root.vault.formTypeCode === 4
-                width: parent.width
-                spacing: Style.space(3)
-                Text { textFormat: Text.PlainText; text: "ADDRESS LINE 1"; color: root.dim; font.family: root.fontFamily; font.pixelSize: Style.font.caption; font.bold: true }
-                LineField {
-                  width: parent.width
-                  placeholderText: ""
-                  text: root.vault.formIdAddress1
-                  onTextChanged: root.vault.formIdAddress1 = text
-                }
+                label: "ADDRESS LINE 1"
+                text: root.vault.formIdAddress1
+                onTextChanged: root.vault.formIdAddress1 = text
               }
-              Column {
+              FormLine {
                 visible: root.vault.formTypeCode === 4
-                width: parent.width
-                spacing: Style.space(3)
-                Text { textFormat: Text.PlainText; text: "ADDRESS LINE 2"; color: root.dim; font.family: root.fontFamily; font.pixelSize: Style.font.caption; font.bold: true }
-                LineField {
-                  width: parent.width
-                  placeholderText: ""
-                  text: root.vault.formIdAddress2
-                  onTextChanged: root.vault.formIdAddress2 = text
-                }
+                label: "ADDRESS LINE 2"
+                text: root.vault.formIdAddress2
+                onTextChanged: root.vault.formIdAddress2 = text
               }
-              Column {
+              FormLine {
                 visible: root.vault.formTypeCode === 4
-                width: parent.width
-                spacing: Style.space(3)
-                Text { textFormat: Text.PlainText; text: "ADDRESS LINE 3"; color: root.dim; font.family: root.fontFamily; font.pixelSize: Style.font.caption; font.bold: true }
-                LineField {
-                  width: parent.width
-                  placeholderText: ""
-                  text: root.vault.formIdAddress3
-                  onTextChanged: root.vault.formIdAddress3 = text
-                }
+                label: "ADDRESS LINE 3"
+                text: root.vault.formIdAddress3
+                onTextChanged: root.vault.formIdAddress3 = text
               }
-              Column {
+              FormLine {
                 visible: root.vault.formTypeCode === 4
-                width: parent.width
-                spacing: Style.space(3)
-                Text { textFormat: Text.PlainText; text: "CITY / TOWN"; color: root.dim; font.family: root.fontFamily; font.pixelSize: Style.font.caption; font.bold: true }
-                LineField {
-                  width: parent.width
-                  placeholderText: ""
-                  text: root.vault.formIdCity
-                  onTextChanged: root.vault.formIdCity = text
-                }
+                label: "CITY / TOWN"
+                text: root.vault.formIdCity
+                onTextChanged: root.vault.formIdCity = text
               }
-              Column {
+              FormLine {
                 visible: root.vault.formTypeCode === 4
-                width: parent.width
-                spacing: Style.space(3)
-                Text { textFormat: Text.PlainText; text: "STATE / COUNTY"; color: root.dim; font.family: root.fontFamily; font.pixelSize: Style.font.caption; font.bold: true }
-                LineField {
-                  width: parent.width
-                  placeholderText: ""
-                  text: root.vault.formIdState
-                  onTextChanged: root.vault.formIdState = text
-                }
+                label: "STATE / COUNTY"
+                text: root.vault.formIdState
+                onTextChanged: root.vault.formIdState = text
               }
-              Column {
+              FormLine {
                 visible: root.vault.formTypeCode === 4
-                width: parent.width
-                spacing: Style.space(3)
-                Text { textFormat: Text.PlainText; text: "POSTAL CODE"; color: root.dim; font.family: root.fontFamily; font.pixelSize: Style.font.caption; font.bold: true }
-                LineField {
-                  width: parent.width
-                  placeholderText: ""
-                  text: root.vault.formIdPostalCode
-                  onTextChanged: root.vault.formIdPostalCode = text
-                }
+                label: "POSTAL CODE"
+                text: root.vault.formIdPostalCode
+                onTextChanged: root.vault.formIdPostalCode = text
               }
-              Column {
+              FormLine {
                 visible: root.vault.formTypeCode === 4
-                width: parent.width
-                spacing: Style.space(3)
-                Text { textFormat: Text.PlainText; text: "COUNTRY"; color: root.dim; font.family: root.fontFamily; font.pixelSize: Style.font.caption; font.bold: true }
-                LineField {
-                  width: parent.width
-                  placeholderText: ""
-                  text: root.vault.formIdCountry
-                  onTextChanged: root.vault.formIdCountry = text
-                }
+                label: "COUNTRY"
+                text: root.vault.formIdCountry
+                onTextChanged: root.vault.formIdCountry = text
               }
 
               CustomFieldsEditor {
@@ -5619,35 +6077,28 @@ Panel {
               }
 
               // FIELD: Notes
-              Column {
-                width: parent.width
-                spacing: Style.space(3)
-                Text { textFormat: Text.PlainText; text: "NOTES"; color: root.dim; font.family: root.fontFamily; font.pixelSize: Style.font.caption; font.bold: true }
-                LineField {
-                  width: parent.width
-                  placeholderText: "Additional secure notes..."
-                  text: root.vault.formNotes
-                  onTextChanged: root.vault.formNotes = text
-                }
+              FormLine {
+                label: "NOTES"
+                placeholderText: "Additional secure notes..."
+                text: root.vault.formNotes
+                onTextChanged: root.vault.formNotes = text
               }
 
               // Favorite Star Toggle
               Row {
                 spacing: Style.space(8)
-                Button {
+                PanelButton {
                   text: root.vault.formFavorite ? "★ In Favorites" : "☆ Add to Favorites"
                   selected: root.vault.formFavorite
                   accent: Color.accent
-                  fontFamily: root.fontFamily
                   fontSize: Style.font.bodySmall
                   onClicked: root.vault.formFavorite = !root.vault.formFavorite
                 }
               }
 
               // Enter saves from anywhere in the form, except while a picker
-              // has it. An editable text field claims Return before any
-              // Shortcut and calls submitForm() itself; this covers the rest
-              // (a masked field, or focus on no field).
+              // has it. An editable field claims Return before any Shortcut and
+              // calls submitForm() itself; this covers a masked field, or none.
               Shortcut {
                 sequences: ["Return", "Enter"]
                 enabled: root.vault.activeScreen === "edit" && root.vault.formPicker === "" && !root.vault.isLoading
@@ -5655,7 +6106,7 @@ Panel {
               }
 
               // Save Action Button
-              Button {
+              PanelButton {
                 width: parent.width
                 text: root.vault.isLoading
                   ? "Saving..."
@@ -5664,7 +6115,6 @@ Panel {
                 iconSpinning: root.vault.isLoading
                 selected: true
                 accent: Color.accent
-                fontFamily: root.fontFamily
                 enabled: !root.vault.isLoading && root.vault.formPicker === ""
                 onClicked: root.vault.saveItemForm()
               }
@@ -5672,6 +6122,12 @@ Panel {
               Item { height: Style.space(12); width: 1 }
             }
           }
+        }
+
+        SyncStatusFooter {
+          id: syncFooter
+          panel: root
+          vault: root.vault
         }
       }
 
@@ -5683,10 +6139,239 @@ Panel {
         vault: root.vault
       }
 
+      // Ctrl+K: a searchable list of what the highlighted row or open item
+      // can do (Model.itemActions()), each with its letter. Escape returns to
+      // where the key was pressed. Overlaid with a scrim, like the re-prompt.
+      Item {
+        id: actionPalette
+        anchors.fill: parent
+        z: 25
+        visible: shown
+
+        property bool shown: false
+        property string query: ""
+        property int cursor: 0
+        // Where Ctrl+K was pressed: the screen, and whether from the search box.
+        property string fromScreen: "main"
+        property bool fromSearch: false
+        // The item Ctrl+K was pressed on. Actions run on this id, not the
+        // cursor's row: a sync can reorder the list while the palette is open.
+        property string itemId: ""
+        property var all: []
+        readonly property var actions: shown ? Model.filterActions(all, query) : []
+        readonly property real rowHeight: Style.space(30)
+        readonly property int visibleRows: 8
+
+        onQueryChanged: cursor = 0
+
+        function openFor() {
+          var v = root.vault
+          if (actionPalette.shown || repromptConfirm.shown || v.status !== "unlocked") return
+          var screen = v.currentScreen
+          var item = screen === "detail" ? v.detailItem : (screen === "main" ? v.getSelectedItem() : null)
+          if (!item) return
+          actionPalette.fromScreen = screen
+          actionPalette.itemId = String(item.id || "")
+          actionPalette.fromSearch = searchField.activeFocus
+          actionPalette.all = Model.itemActions(item, {
+            screen: screen,
+            autoType: v.autoTypeEnabled,
+            revealed: v.primaryRevealKey !== "" && v.isFieldRevealed(v.primaryRevealKey)
+          })
+          if (v.secretInjectionEnabled) {
+            actionPalette.all = actionPalette.all.concat(Model.secretReferenceActions(item, v.items))
+          }
+          actionPalette.query = ""
+          actionPalette.cursor = 0
+          actionPalette.shown = true
+          Qt.callLater(function() { if (actionPalette.shown) paletteField.forceActiveFocus() })
+        }
+
+        // Back to where it was opened.
+        function close() {
+          if (!actionPalette.shown) return
+          actionPalette.shown = false
+          actionPalette.all = []
+          actionPalette.itemId = ""
+          if (actionPalette.fromScreen === "main" && actionPalette.fromSearch) searchField.forceActiveFocus()
+          else keyCatcher.forceActiveFocus()
+        }
+
+        function move(delta) {
+          if (actions.length === 0) return
+          cursor = (cursor + delta + actions.length) % actions.length
+          var y = cursor * rowHeight
+          if (y < paletteList.contentY) paletteList.contentY = y
+          else if (y + rowHeight > paletteList.contentY + paletteList.height) {
+            paletteList.contentY = y + rowHeight - paletteList.height
+          }
+        }
+
+        function runAt(index) {
+          if (index < 0 || index >= actions.length) return
+          var action = actions[index]
+          var screen = actionPalette.fromScreen
+          var itemId = actionPalette.itemId
+          // Closed first: an action may open a screen, a prompt or a form
+          // that takes the keyboard itself.
+          actionPalette.close()
+          root.runPaletteAction(action, screen, itemId)
+        }
+
+        // Closed when the vault locks or the screen changes underneath it.
+        Connections {
+          target: root.vault
+          function onStatusChanged() { if (root.vault.status !== "unlocked") actionPalette.close() }
+          function onCurrentScreenChanged() { if (root.vault.currentScreen !== actionPalette.fromScreen) actionPalette.close() }
+          // The open item was replaced (a new item's saved copy, a browse):
+          // its actions were listed for the item before.
+          function onDetailItemChanged() {
+            if (!actionPalette.shown || actionPalette.fromScreen !== "detail") return
+            var detail = root.vault.detailItem
+            if (!detail || String(detail.id) !== actionPalette.itemId) actionPalette.close()
+          }
+        }
+
+        Rectangle {
+          anchors.fill: parent
+          color: Color.menu.scrim
+        }
+
+        // Nothing underneath is reachable while it is open; a click outside
+        // the card closes it.
+        MouseArea {
+          anchors.fill: parent
+          acceptedButtons: Qt.AllButtons
+          hoverEnabled: true
+          onClicked: actionPalette.close()
+        }
+
+        BorderSurface {
+          anchors.horizontalCenter: parent.horizontalCenter
+          y: Style.space(56)
+          width: Math.min(parent.width - Style.space(24), Style.space(380))
+          implicitHeight: paletteContent.implicitHeight + Style.space(24)
+          radius: Style.cornerRadius
+          color: Color.popups.background
+          borderSpec: Border.surfaceSpec("popups", "border", Color.accent, 1)
+
+          MouseArea { anchors.fill: parent }
+
+          Column {
+            id: paletteContent
+            anchors.centerIn: parent
+            width: parent.width - Style.space(24)
+            spacing: Style.space(8)
+
+            PanelText {
+              text: "\u{F0AE7}  Actions"
+              color: Color.accent
+              font.pixelSize: Style.font.body
+              font.bold: true
+            }
+
+            LineField {
+              id: paletteField
+              width: parent.width
+              placeholderText: "Type to filter actions..."
+              text: actionPalette.query
+              onTextChanged: actionPalette.query = text
+              onAccepted: actionPalette.runAt(actionPalette.cursor)
+              Keys.onUpPressed: function(event) { actionPalette.move(-1); event.accepted = true }
+              Keys.onDownPressed: function(event) { actionPalette.move(1); event.accepted = true }
+              // Taken here: the panel's own Escape would leave the screen.
+              Keys.onEscapePressed: function(event) {
+                event.accepted = true
+                actionPalette.close()
+              }
+            }
+
+            PanelText {
+              visible: actionPalette.actions.length === 0
+              width: parent.width
+              text: actionPalette.all.length === 0 ? "This item has no actions." : "No matching action."
+              color: root.dim
+              font.pixelSize: Style.font.bodySmall
+            }
+
+            PanelFlick {
+              id: paletteList
+              visible: actionPalette.actions.length > 0
+              width: parent.width
+              height: Math.min(actionPalette.visibleRows, actionPalette.actions.length) * actionPalette.rowHeight
+              contentHeight: paletteRows.implicitHeight
+
+              Column {
+                id: paletteRows
+                width: paletteList.width - root.scrollGutter
+                spacing: 0
+
+                Repeater {
+                  model: actionPalette.actions
+
+                  delegate: BorderSurface {
+                    required property var modelData
+                    required property int index
+                    width: paletteRows.width
+                    implicitHeight: actionPalette.rowHeight
+                    radius: Style.cornerRadius
+                    readonly property bool cursored: index === actionPalette.cursor
+                    color: (cursored || rowMouse.containsMouse) ? Style.hoverFillFor(root.fg, Color.accent) : "transparent"
+                    borderSpec: Border.surfaceSpec("menu", "border",
+                      cursored ? Color.accent : "transparent", cursored ? 1 : 0)
+
+                    MouseArea {
+                      id: rowMouse
+                      anchors.fill: parent
+                      hoverEnabled: true
+                      cursorShape: Qt.PointingHandCursor
+                      onEntered: actionPalette.cursor = index
+                      onClicked: actionPalette.runAt(index)
+                    }
+
+                    PanelText {
+                      anchors.verticalCenter: parent.verticalCenter
+                      anchors.left: parent.left
+                      anchors.leftMargin: Style.space(10)
+                      anchors.right: keyHint.left
+                      anchors.rightMargin: Style.space(8)
+                      text: modelData.label
+                      color: cursored ? Color.accent : root.fg
+                      font.pixelSize: Style.font.bodySmall
+                      font.bold: cursored
+                      elide: Text.ElideRight
+                    }
+
+                    PanelText {
+                      id: keyHint
+                      anchors.verticalCenter: parent.verticalCenter
+                      anchors.right: parent.right
+                      anchors.rightMargin: Style.space(10)
+                      text: modelData.key
+                      color: root.dim
+                      font.pixelSize: Style.font.caption
+                    }
+                  }
+                }
+              }
+            }
+
+            PanelText {
+              width: parent.width
+              text: "Enter runs  ·  ↑↓ moves  ·  Esc closes"
+              color: root.dim
+              font.pixelSize: Style.font.caption
+            }
+          }
+        }
+      }
+
       // Overlaid beside mainColumn, outside the layout, so messages never
       // shift the active screen.
       StatusNotice {
         id: statusNotice
+        // Above the footer, which an error that stays up would otherwise hide.
+        anchors.bottomMargin: Style.space(10) + (syncFooter.shown ? syncFooter.height : 0)
         statusMessage: root.vault.flashMessage
         errorMessage: root.vault.errorMessage
         statusSuppressed: root.vault.totpFollowupActive

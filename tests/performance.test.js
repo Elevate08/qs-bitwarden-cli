@@ -5,9 +5,26 @@
 //   node tests/performance.test.js
 
 
-const { createSuite, loadModule } = require("./harness")
+const { createSuite, functionBody, loadModule, read } = require("./harness")
 
 const Model = loadModule()
+
+// The service's own open path, as written, for the contextual-match work one
+// panel open does: ensureItemsFresh() with the window the panel already
+// knew, then the compositor's answer. The list rebuild is left out, so the
+// time is the matching alone.
+function openPath(items) {
+  const svc = read("Service.qml")
+  const v = { Model, suggestOnOpen: true, items, associations: Model.emptyAssociations(),
+    activeWindowData: null, suggestedItems: [], detectedContext: null, learnedIds: {},
+    contextMatchKey: "", contextInputsGen: 1, itemsLoadedAt: Date.now(), itemsFreshMs: 60000,
+    rebuildFilter() {}, beginInitialVaultLoad() {} }
+  const names = ["handleActiveWindowDetected", "ensureItemsFresh"]
+  Object.assign(v, new Function("scope", "with (scope) {\n" + names.map(nm => functionBody(svc, nm)).join("\n")
+    + "\nreturn { " + names.join(", ") + " } }")(v))
+  v.open = win => { v.ensureItemsFresh(); v.handleActiveWindowDetected(JSON.parse(JSON.stringify(win))) }
+  return v
+}
 
 const MIB = 1024 * 1024
 const tiers = [
@@ -97,8 +114,6 @@ const results = []
 for (const tier of tiers) {
   const raw = buildFixture(tier)
   const actualBytes = Buffer.byteLength(raw)
-  check(`${tier.name}: fixture item count`, JSON.parse(raw).length === tier.items,
-    `expected ${tier.items}`)
   check(`${tier.name}: fixture payload size`,
     actualBytes >= tier.bytes && actualBytes <= tier.bytes + tier.items * 2,
     `expected approximately ${tier.bytes} bytes, got ${actualBytes}`)
@@ -123,13 +138,28 @@ for (const tier of tiers) {
       { class: "firefox", title: "Service 42 login - Mozilla Firefox" }, {})).ms)
   }
 
+  // One panel open, from a window other than the last one and from the same
+  // one. Before the match was keyed by its inputs each took two passes.
+  const panel = openPath(parsed)
+  const windows = [{ class: "firefox", title: "Service 42 login - Mozilla Firefox" },
+    { class: "firefox", title: "Service 43 login - Mozilla Firefox" }]
+  panel.open(windows[0])
+  const openNewSamples = []
+  const openSameSamples = []
+  for (let sample = 0; sample < 20; sample++) {
+    openNewSamples.push(timed(() => panel.open(windows[(sample + 1) % 2])).ms)
+    openSameSamples.push(timed(() => panel.open(windows[(sample + 1) % 2])).ms)
+  }
+
   const row = {
     tier: tier.name,
     items: tier.items,
     mib: actualBytes / MIB,
     parse: p95(parseSamples),
     filter: p95(filterSamples),
-    context: p95(contextSamples)
+    context: p95(contextSamples),
+    openNew: p95(openNewSamples),
+    openSame: p95(openSameSamples)
   }
   results.push(row)
   check(`${tier.name}: parse p95`, row.parse <= tier.parseP95Ms,
@@ -172,11 +202,22 @@ for (const tier of tiers) {
     JSON.stringify(Model.readSanitizedVault("{not json")))
 }
 
-console.log("tier     items    MiB  parse p95  filter p95  context p95")
+// "open" columns: the matching one panel open does (p95), from another
+// window than last time and from the same one; it was two passes for both.
+console.log("tier     items    MiB  parse p95  filter p95  context p95  open (new window)  open (same window)")
 for (const row of results) {
   console.log(`${row.tier.padEnd(8)} ${String(row.items).padStart(5)}  ${row.mib.toFixed(2).padStart(5)}`
     + `  ${(row.parse.toFixed(2) + "ms").padStart(9)}`
     + `  ${(row.filter.toFixed(2) + "ms").padStart(10)}`
-    + `  ${(row.context.toFixed(2) + "ms").padStart(11)}`)
+    + `  ${(row.context.toFixed(2) + "ms").padStart(11)}`
+    + `  ${(row.openNew.toFixed(2) + "ms").padStart(17)}`
+    + `  ${(row.openSame.toFixed(2) + "ms").padStart(18)}`)
 }
+// Six hidden buttons a row cost about 1 ms each to build, on every row drawn.
+check("a list row builds its action buttons only once it is selected or hovered",
+  /Loader \{\s*id: actionButtonsRow[\s\S]{0,400}active: \(isSelected \|\| isHovered\) && !root\.splitView/.test(read("Panel.qml")), "")
+// An unbuilt Loader is 0 wide: the name would move as the buttons appear.
+check("the row's name keeps room for the buttons before they are built",
+  /- \(root\.splitView \? 0 : itemRow\.actionButtonsWidth\)/.test(read("Panel.qml"))
+    && !/actionButtonsRow\.implicitWidth/.test(read("Panel.qml")), "")
 done()

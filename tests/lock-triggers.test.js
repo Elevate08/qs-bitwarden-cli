@@ -55,14 +55,10 @@ check("screen lock poll is a sane interval",
 
 const sleepScript = Model.sleepMonitorCommand().at(-1)
 
-check("suspend is taken from logind's PrepareForSleep",
-  sleepScript.includes("PrepareForSleep") && sleepScript.includes("org.freedesktop.login1"),
-  sleepScript)
-
 // Without a delay inhibitor logind announces the sleep and suspends without
 // waiting, so the lock would be racing the freeze.
-check("a delay inhibitor is held so the lock lands before the freeze",
-  sleepScript.includes("--what=sleep") && sleepScript.includes("--mode=delay"),
+check("suspend is taken from logind, under a delay inhibitor so the lock lands before the freeze",
+  sleepScript.includes("--dest org.freedesktop.login1") && sleepScript.includes("--what=sleep") && sleepScript.includes("--mode=delay"),
   sleepScript)
 
 // sed quits on the match, but the monitor would then keep the pipeline open
@@ -182,23 +178,23 @@ const suspendChecks = (async () => {
     // No ack at all: the cap releases it, well inside logind's
     // InhibitDelayMaxSec (5 s by default), so a stuck lock cannot hold up the
     // suspend, and the loop still comes round.
-    const unacked = await runMonitor(Model.sleepAckTimeoutS() * 1000 + 1500, null)
+    const unacked = await runMonitor(Model.SLEEP_ACK_TIMEOUT_S * 1000 + 1500, null)
     const capHolds = held(unacked.entries)
     check("without an ack the inhibitor is released at the cap",
-      capHolds.length >= 1 && capHolds[0] >= Model.sleepAckTimeoutS() * 1000 - 200
-        && capHolds[0] < Model.sleepAckTimeoutS() * 1000 + 1500,
+      capHolds.length >= 1 && capHolds[0] >= Model.SLEEP_ACK_TIMEOUT_S * 1000 - 200
+        && capHolds[0] < Model.SLEEP_ACK_TIMEOUT_S * 1000 + 1500,
       `${capHolds.join(", ")}ms`)
     check("the cap stays inside logind's default delay limit",
-      Model.sleepAckTimeoutS() < 5, String(Model.sleepAckTimeoutS()))
+      Model.SLEEP_ACK_TIMEOUT_S < 5, String(Model.SLEEP_ACK_TIMEOUT_S))
 
     // An ack left over from an earlier cycle cannot release the next one
     // early: it is drained before the token goes out. The first cycle gets
     // two acks, the second none, so the second must run to the cap.
-    const stale = await runMonitor(Model.sleepAckTimeoutS() * 1000 + 2500, 100, n => n === 0 ? 2 : 0)
+    const stale = await runMonitor(Model.SLEEP_ACK_TIMEOUT_S * 1000 + 2500, 100, n => n === 0 ? 2 : 0)
     const staleHolds = held(stale.entries)
     check("a spare ack from one cycle does not release the next",
       staleHolds.length >= 2 && staleHolds[0] < 2000
-        && staleHolds[1] >= Model.sleepAckTimeoutS() * 1000 - 200,
+        && staleHolds[1] >= Model.SLEEP_ACK_TIMEOUT_S * 1000 - 200,
       `${staleHolds.join(", ")}ms`)
   } finally {
     fs.rmSync(work, { recursive: true, force: true })
@@ -238,20 +234,6 @@ check("a window long enough for a real 2FA login",
 const expecting = Model.sessionHandoffReadCommand(true)[2]
 const discarding = Model.sessionHandoffReadCommand(false)[2]
 
-check("an expected handoff is read out",
-  expecting.includes("head -c"), expecting)
-
-check("an unexpected handoff is not read out",
-  !discarding.includes("head -c"), discarding)
-
-// Not reading it is not the same as leaving it there. A live session key in
-// the runtime directory is the worse of the two outcomes.
-check("an unexpected handoff is still removed",
-  discarding.includes("rm -f"), discarding)
-
-check("an expected handoff is removed once consumed",
-  expecting.includes("rm -f"), expecting)
-
 // Both forms, run for real against a planted file.
 {
   const runtime = fs.mkdtempSync(path.join(os.tmpdir(), "qsbw-handoff-"))
@@ -282,12 +264,10 @@ check("an expected handoff is removed once consumed",
 // Both settings reach the settings screen
 // -------------------------------------------------------------------------
 
-const keys = Model.groupedSettings().map(e => e.key)
 for (const k of ["lockOnScreenLock", "lockOnSuspend"]) {
-  check(`${k} appears in the settings screen`, keys.includes(k), keys.join(", "))
-  const entry = Model.groupedSettings().find(e => e.key === k)
-  check(`${k} is a toggle in the Security group`,
-    entry.type === "bool" && entry.group === "security", JSON.stringify(entry))
+  const entry = Model.SETTINGS_SCHEMA.find(e => e.key === k)
+  check(`${k} is a toggle on the Lock & clipboard page of the settings screen`,
+    !!entry && entry.type === "bool" && entry.group === "locking", JSON.stringify(entry))
 }
 
 // The manifest is what the shell reads defaults from, so the two have to agree.

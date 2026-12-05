@@ -41,7 +41,7 @@ function makeVault() {
   const v = {
     repromptPending: false, repromptItemId: "", repromptItemName: "", repromptError: "", repromptBusy: false,
     repromptCallback: null, repromptEpoch: -1, repromptVerifiedId: "", repromptActionId: "",
-    detailItem: null, status: "unlocked", vaultEpoch: 7, vaultHelperActive: false,
+    detailItem: null, previewing: false, status: "unlocked", vaultEpoch: 7, vaultHelperActive: false, Model, items: [],
     checks: [], answer: null,
     // The password check answers when the test says so.
     verifyMasterPassword(pw, done) { v.checks.push(pw); v.answer = done }
@@ -138,9 +138,6 @@ for (const [fn, now] of [["copyPassword", "copyPasswordNow"], ["copyTotpCode", "
 }
 check("editing goes through it, on the whole item",
   /withRevealedDetail\(item, function\(\) \{[^]*?startEditItemNow\(/.test(body("startEditItem")), body("startEditItem"))
-check("revealing a field goes through it; hiding one does not",
-  /if \(isFieldRevealed\(key\)\) \{[^]*?return\s*\}\s*withReprompt\(item, function\(\) \{ root\.revealField\(item, key\)/.test(body("toggleFieldReveal")),
-  body("toggleFieldReveal"))
 check("the TOTP that follows Enter's copy is not asked for again",
   /totpFollowupActive && totpFollowupItem && totpFollowupItem\.id === item\.id\) \{\s*copyTotpCodeNow\(item\)/.test(body("copyTotpCode"))
     && /root\.copyTotpCodeNow\(root\.totpFollowupItem\)/.test(src.slice(src.indexOf("id: autoTotpTimer"), src.indexOf("id: autoTotpTimer") + 500)),
@@ -148,7 +145,8 @@ check("the TOTP that follows Enter's copy is not asked for again",
 check("a lock forgets it", /clearRepromptGrant\(\)/.test(body("dropVaultSecrets")), body("dropVaultSecrets"))
 check("closing the panel forgets it",
   /clearRepromptGrant\(\)/.test(src.slice(src.indexOf("onOpenedChanged:"), src.indexOf("onOpenedChanged:") + 200)), "")
-const screen = src.slice(src.indexOf("onCurrentScreenChanged:"), src.indexOf("onCurrentScreenChanged:") + 1400)
+const screenStart = src.indexOf("onCurrentScreenChanged:")
+const screen = src.slice(screenStart, src.indexOf("\n  }\n", screenStart) + 4)
 check("leaving the item (detail, its edit form, a generator trip from it) forgets it",
   /if \(!inItem\) \{\s*clearRepromptGrant\(\)/.test(screen) && /if \(repromptPending\) cancelReprompt\(\)/.test(screen), screen)
 check("opening another item forgets it",
@@ -163,7 +161,7 @@ check("the stored copy answers first, silently, with the password in the environ
   /Model\.unlockEnvelopeCheckCommand\(envelopeTool\(\), envelopeAccount\(\)\)/.test(verify)
     && /env\[Model\.keyringSecretEnvVar\(\)\] = pw/.test(verify) && !/secretOutput/.test(verify), verify)
 check("a stale stored copy is not trusted, and anything but a match goes to bw",
-  /!envelopeSummary\.stale/.test(verify) && /if \(code === 0\) \{ done\(true\); return \}\s*root\.verifyWithBw\(pw/.test(verify),
+  /!envelopeSummary\.stale/.test(verify) && /if \(code === 0\) \{ done\(true\); return \}\s*if \(envelopeProc\.refused\) \{ done\(false, true\); return \}\s*root\.verifyWithBw\(pw/.test(verify),
   verify)
 const check0 = Model.unlockEnvelopeCheckCommand("/opt/tool", { id: "u", server: "https://s", slot: "default" })
 check("the check's command holds no secret and prints nothing",

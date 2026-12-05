@@ -81,7 +81,7 @@ for (const file of qmlFiles) {
 const panel = qmlFiles.map(readPluginSource).join("\n")
 const detailField = read("DetailField.qml")
 for (const binding of ["formFolderLabel()", "formOrgLabel()", "Model.clipLabel(value, 20)",
-                       'name + " filter (" + shortcut + "): " + value']) {
+                       '" cycles): " + value']) {
   const line = panel.split("\n").find(l => l.includes(binding) && /^\s*(text|tooltipText):/.test(l))
   check(`the button label built from ${binding} goes through plainLabel`,
     Boolean(line) && line.includes("Model.plainLabel("), String(line))

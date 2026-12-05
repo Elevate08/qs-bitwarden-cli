@@ -6,5 +6,5 @@ cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.."
 node tests/hardware-unlock-lifecycle.test.js
 node tests/desktop-state.test.js
 node tests/desktop/keyring.integration.js --require
-node tests/desktop/hardware.integration.js
+node tests/desktop/hardware.integration.js "$@"
 node tests/desktop/focus.integration.js "$@"

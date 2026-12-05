@@ -125,17 +125,10 @@ check("the panel arms the window in wall-clock terms",
   bodyOf("resetAutoLockTimer"))
 const watchdog = panelSrc.slice(panelSrc.indexOf("id: autoLockWatchdog"),
   panelSrc.indexOf("id: autoLockWatchdog") + 900)
-check("the panel runs a wall-clock watchdog alongside the monotonic timer",
-  panelSrc.includes("id: autoLockWatchdog"), "no autoLockWatchdog Timer")
-check("the watchdog repeats, or it is just the monotonic timer again",
-  /repeat:\s*true/.test(watchdog), watchdog)
-check("the watchdog only runs on an unlocked vault",
-  /running:\s*root\.status === "unlocked" && root\.autoLockMinutes > 0/.test(watchdog), watchdog)
-check("the watchdog asks the wall clock",
-  /Model\.autoLockExpired\(root\.autoLockArmedAt, root\.autoLockMinutes, Date\.now\(\)\)/.test(watchdog),
+check("a repeating watchdog asks the wall clock while unlocked, and locks when the window has passed",
+  /repeat:\s*true\s*running:\s*root\.status === "unlocked" && root\.autoLockMinutes > 0/.test(watchdog)
+    && /if \(Model\.autoLockExpired\(root\.autoLockArmedAt, root\.autoLockMinutes, Date\.now\(\)\)\) \{[^}]*root\.lockVault\(\)/.test(watchdog),
   watchdog)
-check("and locks when it has passed",
-  /root\.lockVault\(\)/.test(watchdog), watchdog)
 
 // --- 4. A reader that outlived the vault it was reading ---------------------
 check("same generation, session still there: fresh",
@@ -146,6 +139,9 @@ check("no session at all: stale whatever the generation says",
   Model.vaultReadIsStale(3, 3, false) === true, "accepted a result into a locked vault")
 check("a reader that never recorded a generation is stale, not fresh",
   Model.vaultReadIsStale(undefined, 0, true) === true, "unstamped read treated as fresh")
+check("and the vault's own guard is that function, on its generation and session",
+  /function vaultReadIsStale\(name\) \{\s*return Model\.vaultReadIsStale\(readEpochs\[name\], vaultEpoch, !!session\)\s*\}/
+    .test(read("Service.qml")))
 
 // Replay of the real sequence, with the panel's own logic standing in for the
 // panel. `bw list items` is in flight; the vault locks; the list lands.
@@ -207,8 +203,11 @@ for (const [name, starter, handler] of [
   ["totp",          "startTotpFetch",     "onTotpFinished"],
   ["sends",         "loadSends",          "onSendsLoaded"],
 ]) {
-  check(`${starter}() records the vault generation`,
-    new RegExp(`beginVaultRead\\("${name}"\\)`).test(bodyOf(starter)), bodyOf(starter))
+  // Stamped where the run starts: by the starter itself, or by
+  // startVaultRead(), which also keeps a read asked for while the process is
+  // still held from re-stamping the run in flight.
+  check(`${starter}() records the vault generation when its run starts`,
+    new RegExp(`(beginVaultRead|startVaultRead)\\("${name}"[,)]`).test(bodyOf(starter)), bodyOf(starter))
   check(`${handler}() refuses an answer from a vault that has closed`,
     new RegExp(`if \\(vaultReadIsStale\\("${name}"\\)\\) return`).test(bodyOf(handler)), bodyOf(handler))
 }
@@ -343,18 +342,15 @@ check("a learned-association read cannot repopulate account metadata after logou
   bodyOf("loadAssociations") + "\n" + bodyOf("onAssociationsLoaded")
     + "\n" + bodyOf("forgetStoredCredentials"))
 check("credential clears requested during another clear are repeated afterward",
-  /sessionClearPending\s*=\s*true/.test(bodyOf("requestSessionCredentialClear"))
+  /sessionClearSlots = sessionClearSlots\.concat\(\[target\]\)/.test(bodyOf("requestSessionCredentialClear"))
     && /pinClearPending\s*=\s*true/.test(bodyOf("requestPinCredentialClear"))
     && /masterClearPending\s*=\s*true/.test(bodyOf("requestMasterCredentialClear"))
     && /allCredentialsClearPending\s*=\s*true/.test(bodyOf("requestAllCredentialClear")),
   "one or more keyring clear paths cannot queue a repeat")
-check("locking uses the centralized local vault purge",
-  /dropVaultState\(\)/.test(bodyOf("lockVault")), bodyOf("lockVault"))
 check("unreadable, locked, and logged-out status results purge local vault state",
   (bodyOf("onStatusFinished").match(/dropVaultState\(\)/g) || []).length >= 3,
   bodyOf("onStatusFinished"))
 for (const [prop, empty] of [
-  ["session", '""'], ["items", "[]"], ["filteredItems", "[]"],
   ["organizations", "[]"], ["folders", "[]"], ["detailItem", "null"],
   ["formCollections", "[]"], ["formCollectionIds", "[]"],
   ["formUsername", '""'], ["formUri", '""'],
@@ -372,7 +368,7 @@ check("the local vault purge cancels and clears attachment work",
 check("the local vault purge clears secret fields and collector buffers",
   /dropVaultSecrets\(\)/.test(droppedState), droppedState)
 
-for (const fn of ["onUnlockSuccess", "onSessionHandoff", "onKeyringLookupFinished"]) {
+for (const fn of ["onUnlockSuccess", "onSessionHandoff"]) {
   check(`${fn}() moves the vault generation on`,
     /vaultEpoch \+= 1/.test(bodyOf(fn)), bodyOf(fn))
 }

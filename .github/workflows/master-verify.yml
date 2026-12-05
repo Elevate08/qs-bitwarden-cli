@@ -1,0 +1,49 @@
+# Read-only check of the committed helpers on master.
+#
+# Master normally receives only merges of release branches that agent-build.yml
+# already gated, but Dependabot opens PRs against master directly, and those
+# get no checks. This rebuilds the helpers in the pinned image and compares
+# them with bin/ after anything lands on master. It reports; it gates nothing,
+# writes nothing and publishes nothing.
+
+name: master helper check
+
+on:
+  push:
+    branches: [master]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: master-helper-check
+  cancel-in-progress: true
+
+jobs:
+  compare:
+    name: tracked helpers match master (${{ matrix.arch }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x86_64
+            runner: ubuntu-24.04
+          - arch: aarch64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # build-agent.sh exports HEAD with `git archive`.
+          fetch-depth: 0
+          persist-credentials: false
+
+      # As agent-build.yml's reviewer rebuild: from the plain runner,
+      # build-agent.sh re-enters the pinned image itself.
+      - name: Rebuild in the pinned image and compare with the tracked helpers
+        env:
+          ARCH: ${{ matrix.arch }}
+        run: scripts/verify-helpers.sh --rebuild --arch "$ARCH"

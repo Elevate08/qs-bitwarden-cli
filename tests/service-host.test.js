@@ -53,9 +53,6 @@ check("the view asks the shell for its own plugin's service",
   "the bar's shell facade must be asked for serviceFor(root.moduleName)")
 check("and lets the model decide between shared, private and waiting",
   /Model\.vaultHostDecision\(/.test(panel), "vaultHostDecision not called")
-check("the lookup is polled, because nothing notifies a binding when the service appears",
-  /id:\s*vaultResolveTimer[\s\S]{0,200}running:\s*root\.resolvedVault === null && root\.vaultHost === "pending"/.test(panel),
-  "vaultResolveTimer must run until a vault is resolved")
 check("`vault` is never null: the view's own standby vault stands in until one is resolved",
   /readonly property var vault: resolvedVault !== null \? resolvedVault : localVault/.test(panel)
     && /Service \{\s*id: localVault\s*privateHost: true\s*\}/.test(panel),
@@ -107,7 +104,7 @@ check("the private host polls for the service and stops once shared",
     && /interval: Model\.vaultHandOverPollMs\(\)/.test(panel)
     && /^\s*if \(root\.vaultHost !== "private"\) return/m.test(handOver),
   "vaultHandOverTimer must run only while private")
-check("the first lookup is untouched by it",
+check("the first lookup is polled until a vault is resolved, and is untouched by the hand-over",
   /function resolveVault\(\) \{\s*if \(root\.resolvedVault\) return/.test(panel)
     && /interval: 50\s*repeat: true\s*running: root\.resolvedVault === null && root\.vaultHost === "pending"/.test(panel),
   "resolveVault and vaultResolveTimer must keep their first-resolution behaviour")
@@ -156,9 +153,6 @@ check("only the presenting view shows the SSH approval popup",
   /readonly property bool presenting: vault\.presenter === panel/.test(popupSrc)
     && /readonly property bool open: presenting && /.test(popupSrc),
   "every monitor's popup would open and take keyboard focus")
-check("vaultHost reports which monitor presents and which popouts are open",
-  /presenter: root\.presenter\.screenName/.test(service) && /screens\.push\(\{ screen: root\.views\[i\]\.screenName, opened:/.test(service),
-  "vaultHost diagnostics missing")
 
 // --- an unattached vault is inert ----------------------------------------------
 //
@@ -212,8 +206,6 @@ check("only a real true counts as open",
 check("the service follows Hyprland's focused monitor",
   /Hyprland\.focusedMonitor/.test(service) && /Model\.presenterIndex\(summaries, focusedScreen\)/.test(service),
   "presenter must be derived from the views and the focused monitor")
-check("each view reports the monitor it is on",
-  /readonly property string screenName:/.test(panel), "screenName missing from the view")
 
 // --- the split ----------------------------------------------------------------
 //
@@ -261,7 +253,11 @@ check("Panel.qml reaches every vault member through root.vault",
   unqualified.length === 0, "reached another way: " + unqualified.join(", "))
 
 for (const file of ["AutoTypeKeybind.qml", "CustomFieldsEditor.qml", "SshAgentSettings.qml", "SshApprovalPopup.qml",
-                    "SshApprovalScreen.qml", "SshUnlockScreen.qml", "UnlockForm.qml", "RepromptConfirm.qml"]) {
+                    "SshApprovalScreen.qml", "SshUnlockScreen.qml", "UnlockForm.qml", "RepromptConfirm.qml",
+                    "LiveStatusStrip.qml", "SshConfigSnippets.qml", "LargeTypeOverlay.qml",
+                    "QuickAccessOverlay.qml", "QuickAccessCard.qml", "WatchtowerScreen.qml",
+                    "SecretApprovalPopup.qml", "SecretInjectionSettings.qml", "SecretInjectionSnippets.qml",
+                    "SyncStatusFooter.qml", "QuickAccessKeybind.qml", "SearchSuggestionBar.qml"]) {
   const src = code(read(file))
   const viaPanel = [...src.matchAll(/\bpanel\.([A-Za-z_]\w*)/g)].map(m => m[1])
     .filter(n => vaultMembers.has(n) && !shared.has(n))
@@ -277,7 +273,16 @@ for (const [file, src, vaultRef] of [["Panel.qml", panel, "root.vault"], ["AutoT
     ["CustomFieldsEditor.qml", read("CustomFieldsEditor.qml"), null],
     ["SshAgentSettings.qml", read("SshAgentSettings.qml"), null], ["SshApprovalPopup.qml", read("SshApprovalPopup.qml"), null],
     ["SshApprovalScreen.qml", read("SshApprovalScreen.qml"), null], ["SshUnlockScreen.qml", read("SshUnlockScreen.qml"), null],
-    ["UnlockForm.qml", read("UnlockForm.qml"), null], ["RepromptConfirm.qml", read("RepromptConfirm.qml"), null]]) {
+    ["UnlockForm.qml", read("UnlockForm.qml"), null], ["RepromptConfirm.qml", read("RepromptConfirm.qml"), null],
+    ["LargeTypeOverlay.qml", read("LargeTypeOverlay.qml"), null],
+    ["QuickAccessOverlay.qml", read("QuickAccessOverlay.qml"), null],
+    ["QuickAccessCard.qml", read("QuickAccessCard.qml"), null],
+    ["WatchtowerScreen.qml", read("WatchtowerScreen.qml"), null],
+    ["SecretApprovalPopup.qml", read("SecretApprovalPopup.qml"), null],
+    ["SecretInjectionSettings.qml", read("SecretInjectionSettings.qml"), null],
+    ["SecretInjectionSnippets.qml", read("SecretInjectionSnippets.qml"), null],
+    ["SyncStatusFooter.qml", read("SyncStatusFooter.qml"), null],
+    ["QuickAccessKeybind.qml", read("QuickAccessKeybind.qml"), null], ["SearchSuggestionBar.qml", read("SearchSuggestionBar.qml"), null]]) {
   for (const m of code(src).matchAll(/Connections \{\s*target: ([\w.]+)([\s\S]*?)\n\s*\}/g)) {
     const listened = [...m[2].matchAll(/function on([A-Z]\w*)Changed\(/g)]
       .map(h => h[1][0].toLowerCase() + h[1].slice(1)).filter(n => vaultMembers.has(n))
@@ -316,7 +321,16 @@ for (const [file, src] of [["Panel.qml", panel], ["AutoTypeKeybind.qml", read("A
     ["CustomFieldsEditor.qml", read("CustomFieldsEditor.qml")],
     ["SshAgentSettings.qml", read("SshAgentSettings.qml")], ["SshApprovalPopup.qml", read("SshApprovalPopup.qml")],
     ["SshApprovalScreen.qml", read("SshApprovalScreen.qml")], ["SshUnlockScreen.qml", read("SshUnlockScreen.qml")],
-    ["UnlockForm.qml", read("UnlockForm.qml")], ["RepromptConfirm.qml", read("RepromptConfirm.qml")]]) {
+    ["UnlockForm.qml", read("UnlockForm.qml")], ["RepromptConfirm.qml", read("RepromptConfirm.qml")],
+    ["LiveStatusStrip.qml", read("LiveStatusStrip.qml")], ["SshConfigSnippets.qml", read("SshConfigSnippets.qml")],
+    ["LargeTypeOverlay.qml", read("LargeTypeOverlay.qml")],
+    ["QuickAccessOverlay.qml", read("QuickAccessOverlay.qml")], ["QuickAccessCard.qml", read("QuickAccessCard.qml")],
+    ["WatchtowerScreen.qml", read("WatchtowerScreen.qml")],
+    ["SecretApprovalPopup.qml", read("SecretApprovalPopup.qml")],
+    ["SecretInjectionSettings.qml", read("SecretInjectionSettings.qml")],
+    ["SecretInjectionSnippets.qml", read("SecretInjectionSnippets.qml")],
+    ["SyncStatusFooter.qml", read("SyncStatusFooter.qml")],
+    ["QuickAccessKeybind.qml", read("QuickAccessKeybind.qml")], ["SearchSuggestionBar.qml", read("SearchSuggestionBar.qml")]]) {
   for (const m of code(src).matchAll(/\bvault\.([A-Za-z_]\w*)/g)) {
     if (!vaultApi.has(m[1])) unreachable.push(`${file}: vault.${m[1]}`)
   }

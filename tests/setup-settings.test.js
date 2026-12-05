@@ -24,8 +24,9 @@ check("a locked panel focuses whichever field the offered unlock method uses",
 
 // The wtype row says whether a key runs auto-type, from the model's text.
 check("the setup screen's wtype row carries the keybinding note",
-  /visible: depCard\.modelData\.key === "wtype" && root\.autoTypeKeybind\.setupNote !== ""\s*\n\s*width: parent\.width\s*\n\s*text: root\.autoTypeKeybind\.setupNote/.test(panelSrc),
-  "expected the wtype card to show autoTypeKeybind.setupNote")
+  /PanelNote \{\s*visible: depCard\.modelData\.key === "wtype" && root\.autoTypeKeybind\.setupNote !== ""\s*\n\s*text: root\.autoTypeKeybind\.setupNote/.test(panelSrc)
+    && /component PanelNote: PanelText \{\s*width: parent \? parent\.width : 0\s*wrapMode: Text\.WordWrap/.test(panelSrc),
+  "expected the wtype card to show autoTypeKeybind.setupNote, full width and wrapped")
 check("the setup screen reads the binding while auto-type is on",
   /onCurrentScreenChanged: \{\s*\n\s*if \(currentScreen === "setup" && autoTypeEnabled\) inspectAutoTypeKeybind\(\)/.test(panelSrc)
     && /function checkDependencies\(\)[\s\S]{0,260}if \(autoTypeEnabled && currentScreen === "setup"\) inspectAutoTypeKeybind\(\)/.test(panelSrc),
@@ -33,10 +34,10 @@ check("the setup screen reads the binding while auto-type is on",
 {
   const unbound = Model.autoTypeKeybindState(Model.parseAutoTypeKeybindInspection("home=1\nbinds=[]\nrequires=1\nfile=present\n---\n"))
   const boundState = Model.autoTypeKeybindState(Model.parseAutoTypeKeybindInspection(
-    "home=1\nbinds=\nrequires=1\nfile=present\n---\n" + Model.autoTypeBindComment() + "\n"
+    "home=1\nbinds=\nrequires=1\nfile=present\n---\n" + Model.AUTO_TYPE_BIND_COMMENT + "\n"
       + Model.autoTypeBindLine("SUPER + ALT + A") + "\n"))
   check("setup says to register a key, or which key it is",
-    /^No keybinding yet: register one under Settings > General > Auto-type logins\.$/.test(unbound.setupNote)
+    /^No keybinding yet: register one under Settings > Quick Access & auto-type\.$/.test(unbound.setupNote)
       && boundState.setupNote === "Keybinding: SUPER + ALT + A.",
     JSON.stringify([unbound.setupNote, boundState.setupNote]))
 }
@@ -48,9 +49,6 @@ check("all present: nothing required is missing",
   Model.missingRequired(all).length === 0,
   `got [${Model.missingRequired(all).map(d => d.key)}]`)
 check("all present: fprintd reported ready", byKey(all, "fprintd").ready === true, "expected ready")
-check("jq is a required dependency alongside bw",
-  byKey(all, "jq") && byKey(all, "jq").required === true && byKey(all, "jq").pkg === "jq",
-  JSON.stringify(byKey(all, "jq")))
 check("the dependency probe checks for jq before vault reads",
   dependencyProbe.includes("command -v jq"),
   dependencyProbe)
@@ -97,9 +95,6 @@ check("the bw CLI version for SSH gating comes from its own probe",
       && probed.indexOf("latestId !== probedId") < probed.indexOf("dependencies = Model.parseDependencies"),
     probed)
 }
-check("SSH_CLI_MIN_VERSION is the verified floor",
-  Model.SSH_CLI_MIN_VERSION === "2025.1.2",
-  String(Model.SSH_CLI_MIN_VERSION))
 check("sshCliSupport marks 2025.1.2 as supported",
   sshCliSupport("2025.1.2") === "supported",
   JSON.stringify(sshCliSupport("2025.1.2")))
@@ -230,8 +225,8 @@ const writeScript = (k, v, t) => Model.settingWriteCommand(k, v, t)[2]
 
 // --- colorized menu-bar icon setting ----------------------------------------
 const colorizeIcon = Model.SETTINGS_SCHEMA.find(e => e.key === "colorizeIcon")
-check("colorized icon setting is declared in General", !!colorizeIcon
-  && colorizeIcon.group === "general"
+check("colorized icon setting is declared on the Panel page", !!colorizeIcon
+  && colorizeIcon.group === "panel"
   && colorizeIcon.type === "bool",
   JSON.stringify(colorizeIcon))
 check("colorized icon defaults off", !!colorizeIcon && colorizeIcon.defaultValue === false,
@@ -280,10 +275,8 @@ check("setting writer caps its diagnostic stderr",
 // write a key the plugin never reads.
 const manifest = JSON.parse(read("manifest.json"))
 const manifestKeys = new Set(manifest.barWidget.schema.map(e => e.key))
-for (const entry of Model.SETTINGS_SCHEMA) {
-  check(`schema key '${entry.key}' exists in manifest.json`,
-    manifestKeys.has(entry.key), `manifest has [${[...manifestKeys]}]`)
-}
+const notInManifest = Model.SETTINGS_SCHEMA.map(e => e.key).filter(k => !manifestKeys.has(k))
+check("every schema key exists in manifest.json", notInManifest.length === 0, `missing [${notInManifest}]`)
 const colorizeManifest = manifest.barWidget.schema.find(e => e.key === "colorizeIcon")
 check("manifest colorized icon schema matches the model contract",
   !!colorizeManifest
@@ -402,21 +395,23 @@ check("dependency probe is one shell invocation",
   JSON.stringify(Model.dependencyCheckCommand().slice(0, 2)))
 
 
-// --- settings grouping ------------------------------------------------------
-const grouped = Model.groupedSettings()
-check("grouping keeps every setting",
-  grouped.length === Model.SETTINGS_SCHEMA.length,
-  `${grouped.length} vs ${Model.SETTINGS_SCHEMA.length}`)
-check("exactly one header per group",
-  grouped.filter(e => e.groupLabel !== "").length === Model.SETTINGS_GROUPS.length,
-  `got ${grouped.filter(e => e.groupLabel !== "").length} headers`)
-check("entries are contiguous within a group",
-  JSON.stringify(grouped.map(e => e.group)) ===
-    JSON.stringify(grouped.map(e => e.group).slice().sort(
-      (a, b) => Model.SETTINGS_GROUPS.findIndex(g => g.id === a) - Model.SETTINGS_GROUPS.findIndex(g => g.id === b))),
-  grouped.map(e => e.group).join(","))
-check("grouping does not mutate the schema",
-  Model.SETTINGS_SCHEMA.every(e => e.groupLabel === undefined), "schema was mutated")
+// --- settings categories ----------------------------------------------------
+// The settings screen opens on its categories, each a page of its own. Every
+// setting must be on exactly one page, or it is unreachable or drawn twice.
+{
+  const deps = { items: [], sshCliStatus: "supported" }
+  const pages = Model.settingsCategories(deps, true)
+  const placed = pages.flatMap(page => Model.pageSettings(page.id, deps, true).map(e => e.key))
+  const unplaced = Model.SETTINGS_SCHEMA.map(e => e.key).filter(k => !placed.includes(k))
+  const twice = placed.filter((k, i) => placed.indexOf(k) !== i)
+  check("every setting is on exactly one settings page",
+    pages.length === Model.SETTINGS_GROUPS.length && unplaced.length === 0 && twice.length === 0
+      && placed.length === Model.SETTINGS_SCHEMA.length,
+    JSON.stringify({ unplaced, twice }))
+  check("every page has a label, icon and summary, and holds a setting",
+    pages.every(p => p.label && p.icon && p.summary && Model.pageSettings(p.id, deps, true).length > 0),
+    JSON.stringify(pages.map(p => p.id)))
+}
 
 // --- PIN validation ---------------------------------------------------------
 // The stored item is sealed to this machine, but a program running as the

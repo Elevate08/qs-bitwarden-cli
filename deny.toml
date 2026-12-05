@@ -16,7 +16,9 @@ all-features = false
 yanked = "deny"
 ignore = [
   # RUSTSEC-2023-0071: Marvin, a timing sidechannel in `rsa`'s private-key
-  # operations. Unpatched upstream -- there is no fixed release to move to.
+  # operations. Fixed upstream in `rsa` 0.10.0 (the advisory lists `>= 0.10.0`
+  # as patched); this crate is still on 0.9, so the exception stays until the
+  # upgrade is made.
   #
   # Accepted for these reasons: the attack needs
   # accurate timing of many private-key operations from the attacker's own
@@ -25,19 +27,20 @@ ignore = [
   # farm timings from it is already a same-UID process on an unlocked desktop,
   # which the threat model does not defend against by design.
   #
-  # The alternatives are worse trades: `rsa` 0.10 is a release candidate, and
-  # binding OpenSSL or `ring` for RSA-only signing adds a native build and more
+  # Until then RSA signatures are blinded (agent/src/signing.rs), which is the
+  # 0.9 mitigation. Moving to 0.10 changes the big-integer backend and the
+  # signing API and needs a rebuilt helper, so it is its own change. Binding
+  # OpenSSL or `ring` for RSA-only signing would add a native build and more
   # attack surface than the advisory retires. Ed25519 keys are unaffected.
   #
-  # Revisit when `rsa` publishes a fix, or if Ed25519-only becomes acceptable.
-  # Last reviewed 2026-09-23; review again by 2027-03-23 either way.
-  { id = "RUSTSEC-2023-0071", reason = "no upstream fix; signing requires human approval or a short grant over a same-UID socket" },
+  # Last reviewed 2026-11-20: 0.10.0 is published; upgrade pending.
+  { id = "RUSTSEC-2023-0071", reason = "fixed in rsa 0.10.0, upgrade pending; RSA signing is blinded and requires human approval or a short grant over a same-UID socket" },
   # RUSTSEC-2026-0620: wrong scalar multiplication on an attacker-chosen point
   # in `curve25519-dalek`'s AVX-512 backend. We have 4.1.3, through
   # `ed25519-dalek` 2.2.0 in the SSH agent. On 4.x that backend is used only
   # when built with a nightly compiler; the helpers build on the stable
-  # toolchain pinned in agent/rust-toolchain.toml, and nothing sets `target-cpu`
-  # or a dalek backend, so the serial/AVX2 backends are what ship. For
+  # toolchain pinned in rust-toolchain.toml, and nothing sets `target-cpu` or
+  # a dalek backend, so the serial/AVX2 backends are what ship. For
   # `ed25519-dalek` the advisory's worst case is a valid signature rejected.
   #
   # Fixed in 5.1.0, which `ed25519-dalek` 2.x cannot use: the upgrade moves
@@ -72,7 +75,11 @@ confidence-threshold = 0.9
 multiple-versions = "warn"
 wildcards = "deny"
 # Nothing here should reach for the network or spawn processes; both would
-# contradict the design's claim that the helper has exactly three inputs.
+# contradict the design: the agent helper takes requests and secrets from
+# three places (the panel's control channel on stdin, the key FIFO and its
+# unix socket). Beside those it reads XDG_RUNTIME_DIR, /proc/<pid> of the
+# connected peer and, since RSA blinding, the kernel's random source: 32
+# bytes of /dev/urandom per RSA signature (agent/src/signing.rs).
 deny = []
 
 [sources]

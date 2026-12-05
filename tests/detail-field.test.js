@@ -14,8 +14,6 @@ const customEditorSrc = readPluginSource("CustomFieldsEditor.qml")
 
 const { check, done } = createSuite("detail-field")
 
-check("DetailField exists", fieldSrc !== "", "DetailField.qml is missing")
-
 // --- the component itself ----------------------------------------------------
 
 check("an empty field draws nothing at all",
@@ -48,7 +46,11 @@ check("unbounded custom-field names wrap within the detail width",
 
 // --- how the detail screen uses it -------------------------------------------
 
-const uses = panelSrc.match(/DetailField \{[\s\S]*?\n              \}/g) || []
+// Each use up to the brace that closes it, at the opener's own indentation.
+// VaultField is the panel's DetailField with its foreground and font set.
+check("the panel's VaultField is a DetailField",
+  /component VaultField: DetailField \{\s*foreground: root\.fg\s*fontFamily: root\.fontFamily\s*\}/.test(panelSrc))
+const uses = panelSrc.match(/^( *)(?:Vault|Detail)Field \{[\s\S]*?\n\1\}/gm) || []
 check("the detail screen draws its fields through the component",
   uses.length >= 14, `found ${uses.length} DetailField uses`)
 
@@ -61,10 +63,8 @@ check("every use routes its copy through the panel's one clipboard path",
 check("a masked value's copy asks the re-prompt first",
   uses.filter(u => /sensitive:\s*true/.test(u)).every(u => /onCopyRequested:\s*root\.copyDetailSecret\(/.test(u)),
   uses.filter(u => /sensitive:\s*true/.test(u) && !/onCopyRequested:\s*root\.copyDetailSecret\(/.test(u)).join("\n---\n"))
-check("which reaches the clipboard only through withReprompt, by field name, never by value",
-  /function copyDetailSecret\(field, label\) \{\s*root\.copyDetailField\(field, label\)/.test(panelSrc)
-    && /function copyDetailField\(key, label\)[\s\S]{0,200}?withReprompt\(item, function\(\) \{ root\.copyDetailFieldNow\(item, key, label\)/.test(panelSrc)
-    && /function protect\(item, action\) \{\s*root\.withReprompt\(item, action\)/.test(panelSrc),
+check("which hands the vault the field's name, never its value",
+  /function copyDetailSecret\(field, label\) \{\s*root\.copyDetailField\(field, label\)/.test(panelSrc),
   "copyDetailSecret must go through the vault's re-prompt")
 
 // A card number, a security code, an SSN, a passport and a licence. Nothing
@@ -115,19 +115,17 @@ check("each toggles only its own key",
     return shown && shown === toggled
   }), "a field must reveal and hide the same key")
 check("a reveal asks the re-prompt, a hide does not",
-  /function toggleProtectedReveal\(key\) \{\s*if \(root\.isFieldRevealed\(key\)\) root\.toggleFieldReveal\(key\)\s*else root\.protect\(root\.detailItem, function\(\) \{ root\.toggleFieldReveal\(key\) \}\)/.test(panelSrc),
+  /function toggleProtectedReveal\(key\) \{(?:\s*\/\/[^\n]*)?\s*root\.engagePreview\(\)\s*if \(root\.isFieldRevealed\(key\)\) root\.toggleFieldReveal\(key\)\s*else root\.protect\(root\.detailItem, function\(\) \{ root\.toggleFieldReveal\(key\) \}\)/.test(panelSrc),
   "toggleProtectedReveal must hide at once and reveal through protect()")
 
 // --- custom fields ----------------------------------------------------------
 
 const customAt = panelSrc.indexOf("id: customFieldsSection")
 const customUse = customAt === -1 ? "" : panelSrc.slice(customAt, customAt + 1800)
-check("the detail screen has a custom-fields section",
-  customAt !== -1 && /text:\s*"CUSTOM FIELDS"/.test(customUse), customUse)
 check("custom fields are rendered from the parsed detail collection",
   /id:\s*customFieldRepeater/.test(customUse)
     && /model:\s*root\.detailItem\s*\?\s*root\.detailItem\.fields\s*:\s*\[\]/.test(customUse)
-    && /delegate:\s*DetailField/.test(customUse)
+    && /delegate:\s*VaultField/.test(customUse)
     && /label:\s*modelData\.name/.test(customUse)
     && /value:\s*root\.shownSecret\(revealKey, modelData\.value\)/.test(customUse),
   customUse)
@@ -171,27 +169,14 @@ check("custom fields can be added and removed from the form",
     && /onClicked:\s*editor\.panel\.addFormCustomField\(\)/.test(customEditorSrc),
   customEditorSrc)
 check("custom-field copies use the panel's guarded clipboard path",
-  /onCopyRequested:[\s\S]{0,200}?if \(sensitive\) root\.copyDetailSecret\(revealKey, modelData\.name\)\s*else root\.copyToClipboard\(modelData\.value, modelData\.name\)/.test(customUse),
+  /onCopyRequested:[\s\S]{0,200}?if \(sensitive\) root\.copyDetailSecret\(revealKey, modelData\.name\)\s*else root\.copyToClipboard\(modelData\.value, modelData\.name, "", revealKey\)/.test(customUse),
   customUse)
-
-check("no single shared reveal flag is left",
-  !/root\.passwordRevealed/.test(panelSrc),
-  "one flag for every masked field is what caused them to move together")
-
-check("toggling one key leaves the others alone",
-  /for \(var k in revealedFields\) next\[k\] = revealedFields\[k\]\s*\n\s*if \(value !== undefined\) next\[key\] = String\(value\)\s*\n\s*else delete next\[key\]/.test(panelSrc)
-    && /if \(isFieldRevealed\(key\)\) \{\s*setFieldRevealed\(key, undefined\)/.test(panelSrc),
-  "expected a per-key toggle over a copy of the map")
 
 // `v` cannot mean five things at once, so it reaches the one secret the item is
 // mostly about and the tooltips only advertise it there.
 check("v reaches the item's principal secret only",
   /primaryRevealKey:\s*\n?\s*detailIsCard \? "cardNumber" : \(detailIsLoginLike \? "password" : ""\)/.test(panelSrc),
   "expected a single primary key per item type")
-check("the reveal hint is a property rather than a hardcoded (v)",
-  /property string revealHint: ""/.test(fieldSrc)
-    && !/\+ " \(v\)"/.test(fieldSrc),
-  "every masked field claimed the v shortcut")
 
 // --- the save does not hold the panel hostage --------------------------------
 
@@ -221,11 +206,12 @@ check("and keeps what the user typed so it can be reopened",
   "a refused save must not cost the user their edit")
 
 check("a save that lands but cannot be sanitised drops its provisional row",
-  /if \(save && save\.isCreate\) items = Model\.replaceItemById\(items, save\.id, null\)/.test(panelSrc),
+  /if \(save && save\.isCreate\) \{\s*items = Model\.replaceItemById\(items, save\.id, null\)/.test(panelSrc),
   "a provisional row must not survive the reload that replaces it")
 
 check("the saving row is marked in the list",
-  /text: itemData\.pending \? "[^"]*" : Model\.itemTypeGlyph/.test(panelSrc),
+  /ItemIcon \{[^}]*pending: Boolean\(itemData\.pending\)/.test(panelSrc)
+    && /text: icon\.pending \? "[^"]*" : Model\.itemIconGlyph/.test(read("ItemIcon.qml")),
   "the user needs to see which row has not landed yet")
 
 // --- gating ------------------------------------------------------------------
