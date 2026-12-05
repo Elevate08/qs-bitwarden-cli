@@ -61,7 +61,7 @@ pub struct SignScope {
 impl SignScope {
     /// Whether approving may open a grant, and a live grant may answer. Never
     /// for forwarded requests (the grant would cover local `ssh`, letting the
-    /// remote host sign), unrecognised data (a grant must say what it covers),
+    /// remote host sign), unrecognized data (a grant must say what it covers),
     /// or a login whose server was not reported (the grant would cover every
     /// other unreported login by that program, to any server).
     pub fn grantable(&self) -> bool {

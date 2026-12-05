@@ -207,7 +207,7 @@ impl Runtime {
     }
 
     /// Wipe whatever sits in the FIFO right now, without waiting. Run when no
-    /// load is reading (a lock cancelled it, or it failed): anything buffered
+    /// load is reading (a lock canceled it, or it failed): anything buffered
     /// then belongs to no load, and it holds private keys. Bounded, so a
     /// writer that keeps writing cannot hold the control loop; what it writes
     /// later is dropped by the next load's filter instead.

@@ -53,7 +53,7 @@ eq("every process that reads or is handed a secret is a VaultProcess",
     "keyringLookupProc", "authPasswordWriterProc", "pinUnlockProc", "keyringLookupMasterProc"]
     .filter(id => !new RegExp(`VaultProcess \\{\\s*id: ${id}\\b`).test(service)).join(), "")
 // A local start deferred behind the previous run's collector clear runs the
-// command it was given, and not at all once cancelled or replaced. Driven
+// command it was given, and not at all once canceled or replaced. Driven
 // with VaultProcess.qml's own functions over a stand-in scope.
 const vaultProcess = read("VaultProcess.qml")
 const deferredStart = () => {
@@ -79,7 +79,7 @@ const deferredStart = () => {
   t.begin(["a"], { NAME: "a" })
   t.scope.running = false
   t.settle()
-  check("a deferred local start never runs once cancelled",
+  check("a deferred local start never runs once canceled",
     t.local.running === false && t.local.command === undefined, JSON.stringify(t.local))
   check("but still ends, as a killed run would, so a caller waiting on exited() moves on",
     t.finished.join() === "143", t.finished.join())

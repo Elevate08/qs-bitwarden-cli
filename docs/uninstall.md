@@ -8,8 +8,8 @@ FIFO and routing file with it, turning secret injection off removes its
 `~/.local/bin/qs-bitwarden-run` link and its shell wrapper files (disconnect
 bash or zsh there first, if you connected them), and the button clears the keyring entries, the
 learned suggestions, the exported public keys and the sign-ins of any accounts
-added beside the first. (If you turned on **Start bw faster with Node's
-compile cache**, its directory of compiled code, which holds no account or
+added beside the first. (If you turned on **Start bw faster (compile
+cache)**, its directory of compiled code, which holds no account or
 vault data, stays; the last command below shows where it is.) Both have to happen before
 the next step, because `omarchy plugin remove` has no uninstall hook -- once
 the folder is gone there is no code left to run.

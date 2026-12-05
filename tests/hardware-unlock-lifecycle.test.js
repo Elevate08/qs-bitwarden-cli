@@ -96,9 +96,9 @@ function fido() {
 }
 {
   const f = fido(); f.scanning = true; f.assertProc.running = true; f.cancelUnlock()
-  eq('cancelling stops assertion', f.assertProc.running, false)
-  check('cancelling records the abandoned request', f.abandonedAtMs > 0, '')
-  f.onAssertExited(0); eq('cancelled FIDO answer is discarded', f.answers.length, 0)
+  eq('canceling stops assertion', f.assertProc.running, false)
+  check('canceling records the abandoned request', f.abandonedAtMs > 0, '')
+  f.onAssertExited(0); eq('canceled FIDO answer is discarded', f.answers.length, 0)
 }
 {
   const f = fido(); f.scanning = true; f.startedAtMs = Date.now(); f.abandonedAtMs = Date.now()

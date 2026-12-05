@@ -71,8 +71,8 @@ const candidates = Model.helperCandidates("/opt/bw", Model.SSH_AGENT_HELPER_SPEC
 eq("both candidates are offered", candidates.length, 2)
 eq("the shipped helper is preferred", candidates[0].path, "/opt/bw/bin/x86_64-linux/qs-bitwarden-ssh-agent")
 eq("the development build is the fallback", candidates[1].path, "/opt/bw/agent/target/debug/qs-bitwarden-ssh-agent")
-eq("the preferred one is labelled", candidates[0].source, "bundled")
-eq("the fallback is labelled", candidates[1].source, "development")
+eq("the preferred one is labeled", candidates[0].source, "bundled")
+eq("the fallback is labeled", candidates[1].source, "development")
 check("every candidate path is absolute",
   candidates.every(c => c.path.charAt(0) === "/"), JSON.stringify(candidates))
 eq("no plugin directory yields no candidates", Model.helperCandidates("", Model.SSH_AGENT_HELPER_SPEC, "x86_64").length, 0)

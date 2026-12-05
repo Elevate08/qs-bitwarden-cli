@@ -379,7 +379,7 @@ Item {
   }
 
   // Which field of the shown item was just copied ("<id>/<field>"), for the
-  // mark beside it. Set only once the copy is under way, so a cancelled
+  // mark beside it. Set only once the copy is under way, so a canceled
   // re-prompt or a refused read marks nothing.
   property string copiedKey: ""
 
@@ -778,7 +778,7 @@ Item {
     var id = repromptItemId
     var epoch = repromptEpoch
     verifyMasterPassword(pw, function(ok, refused) {
-      // Cancelled, replaced or locked meanwhile: nothing to run.
+      // Canceled, replaced or locked meanwhile: nothing to run.
       if (!root.repromptPending || root.repromptItemId !== id || root.repromptEpoch !== epoch
           || root.vaultEpoch !== epoch || root.status !== "unlocked") {
         if (root.repromptItemId === id) root.repromptBusy = false
@@ -1111,7 +1111,7 @@ Item {
   property string listReadError: ""
   // Why a lock happened without the user asking. Outlives the SSH popup's
   // cleanup, which would otherwise wipe it when a request from before the
-  // lock is cancelled afterwards.
+  // lock is canceled afterwards.
   readonly property string vaultHelperLostMessage: "The vault helper stopped, so the vault was locked. Unlock again."
   property string flashMessage: ""
   property bool cursorActive: false
@@ -2868,8 +2868,8 @@ Item {
     if (!(envelopeJob && envelopeJob.unlock)) recheckStatusAfterUnlock()
   }
 
-  // A cancelled password check answers its caller "no", once: after the lock
-  // that cancelled it has gone through, so the caller finds the vault closed
+  // A canceled password check answers its caller "no", once: after the lock
+  // that canceled it has gone through, so the caller finds the vault closed
   // and does not take the answer for a wrong password. Its exit, if it was
   // running, is then nobody's (onEnvelopeJobExited()).
   function refuseVerifyJob(job) {
@@ -4278,7 +4278,7 @@ Item {
       return
     }
     if (message.type === "request_cancelled") {
-      // The request was cancelled by the client, timed out, released on
+      // The request was canceled by the client, timed out, released on
       // unlock, or answered ("granted"): by a grant the user just approved,
       // or by this panel under the id its unlock prompt had while its
       // approval_required was still on the way here.
@@ -4400,7 +4400,7 @@ Item {
     if (root.sshAgentNextLoadId !== "") maybeStartupLoad()
   }
 
-  // Close the load window on success, failure or a cancelling lock. The
+  // Close the load window on success, failure or a canceling lock. The
   // companion publishes nothing until then and discards on failure, so every
   // window must be closed.
   function endSshAgentLoad(ok) {
@@ -4749,7 +4749,7 @@ Item {
     abandonPinSetup()
     abandonFingerprintSetup()
     cancelFingerprintUnlock()
-    // Released, not cancelled: the key's request stays adoptable.
+    // Released, not canceled: the key's request stays adoptable.
     releaseFidoUnlock()
     cancelAttachmentDownloads()
     stopGeneratorServe()
@@ -6951,7 +6951,7 @@ Item {
     genValue = v
   }
 
-  // Every control changes options here: normalise and regenerate.
+  // Every control changes options here: normalize and regenerate.
   function setGenOpt(key, value) {
     restoreGeneratorOptions()
     var next = {}
@@ -7093,7 +7093,7 @@ Item {
   property bool breachStartOwed: false
 
   function startBreachCheck() {
-    // A cancelled fetch still ending would answer for the new one.
+    // A canceled fetch still ending would answer for the new one.
     if (status !== "unlocked" || breachBusy || breachProc.running) return
     breachRunSeq += 1
     var run = breachRunSeq
@@ -7808,7 +7808,7 @@ Item {
   readonly property var missingRequired: Model.missingRequired(dependencies)
   readonly property var installablePackages: Model.missingPackages(dependencies)
   // Whether anything on the setup screen is still waiting on the user. Covers
-  // the setup rows too, so a fingerprint enrolment running in its own terminal
+  // the setup rows too, so a fingerprint enrollment running in its own terminal
   // is watched for the same way an install is.
   readonly property bool setupActionsPending: {
     var rows = Model.applicableDependencies(dependencies)
@@ -8260,7 +8260,7 @@ Item {
       fingerprintError = "Too many fingerprint attempts. Use your master password."
     } else {
       fingerprintMessage = ""
-      fingerprintError = "Fingerprint not recognised. Try again or use your master password."
+      fingerprintError = "Fingerprint not recognized. Try again or use your master password."
     }
   }
 
@@ -8509,7 +8509,7 @@ Item {
   property bool pinentryReturning: false
   // Pinentry was opened for the unlock form on this showing (on its own for a
   // default PIN or password method, or by picking one). Coming back from
-  // pinentry, cancelled or not, does not open it again; a real close of the
+  // pinentry, canceled or not, does not open it again; a real close of the
   // panel, or the end of an SSH unlock request, does.
   property bool pinentryAutoAsked: false
 
@@ -8581,7 +8581,7 @@ Item {
   function onPinentryExited(exitCode, held, stderrText) {
     var run = pinentryRun
     pinentryRun = null
-    // Cancelled meanwhile. cancelPinentry() forgot the name, but pinentry may
+    // Canceled meanwhile. cancelPinentry() forgot the name, but pinentry may
     // have been answering: the helper then kept the answer after that.
     if (!run) {
       if (held) forgetVaultSecret(String(pinentryProc.capture).slice("pinentry:".length))
@@ -10292,7 +10292,7 @@ Item {
       errorMessage = "Vault is locked or session expired. Please unlock your vault."
       return
     }
-    // A cancelled download still holds the process until its exit arrives:
+    // A canceled download still holds the process until its exit arrives:
     // starting now would start nothing, and that run's answer would be taken
     // for this one's. The job waits in the queue; the exit pumps again.
     if (vaultProcBusy(attachmentProc)) return
@@ -10310,7 +10310,7 @@ Item {
     var id = attachmentBusyId
     attachmentBusyId = ""
     attachmentBusyName = ""
-    // The exit of a cancelled download: nobody's answer. One asked for
+    // The exit of a canceled download: nobody's answer. One asked for
     // meanwhile starts now.
     if (id === "") {
       pumpAttachmentQueue()
@@ -10526,7 +10526,7 @@ Item {
       { id: 418, label: "Full name" }, { id: 413, label: "Username" },
       { id: 409, label: "Company" }, { id: 410, label: "Email" },
       { id: 411, label: "Phone" }, { id: 412, label: "Social security number" },
-      { id: 414, label: "Passport number" }, { id: 415, label: "Licence number" },
+      { id: 414, label: "Passport number" }, { id: 415, label: "License number" },
       { id: 402, label: "Address line 1" }, { id: 403, label: "Address line 2" },
       { id: 404, label: "Address line 3" }, { id: 405, label: "City / town" },
       { id: 406, label: "State / county" }, { id: 407, label: "Postal code" },
@@ -10994,7 +10994,7 @@ Item {
     refreshDerivedFromItems()
   }
 
-  // The list sorts favourites first: the cursor stays on its item, not its row.
+  // The list sorts favorites first: the cursor stays on its item, not its row.
   property string reselectId: ""
 
   function keepSelection() {
@@ -11055,7 +11055,7 @@ Item {
     }
 
     // Update the list from the saved item the command printed. If it was not
-    // sanitized (marker) or not recognised (null), reload the full list.
+    // sanitized (marker) or not recognized (null), reload the full list.
     var saved = String(stdoutText).indexOf(Model.savedUnsanitizedMarker()) === 0
       ? null : Model.savedItemOf(stdoutText)
     if (!saved) {
@@ -11802,7 +11802,7 @@ Item {
   }
 
   // Ctrl+C and the row's button: copy a login's password and arm it, both
-  // after any re-prompt, so a cancelled prompt arms nothing, and arm the TOTP
+  // after any re-prompt, so a canceled prompt arms nothing, and arm the TOTP
   // follow-up as Enter's copy does. True when the copy (or its prompt)
   // started.
   function copyPasswordAndArm(item) {
@@ -12123,7 +12123,7 @@ Item {
 
   // Shift+Enter: a login's first website and its password in one step -- armed
   // for auto-type when that is on, else copied. One re-prompt covers both, so
-  // a cancelled one opens nothing. False when the item is not such a login.
+  // a canceled one opens nothing. False when the item is not such a login.
   function openAndArm(item) {
     closeFilterGroup()
     if (status !== "unlocked" || !Model.canOpenAndArm(item)) return false

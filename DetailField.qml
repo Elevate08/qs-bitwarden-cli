@@ -3,7 +3,7 @@ import qs.Commons
 import qs.Ui
 import "BitwardenModel.js" as Model
 
-// One labelled, copyable field on the detail screen. Hidden when the value is
+// One labeled, copyable field on the detail screen. Hidden when the value is
 // empty, so callers can declare every field a type can have.
 Column {
   id: root

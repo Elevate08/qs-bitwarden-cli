@@ -215,7 +215,7 @@ All in `BitwardenModel.js` unless named otherwise.
 
 Not flagged, but of the same kind: `fingerprintSetupCommand`
 (`BitwardenModel.js`) and `fidoSetupCommand` (`FidoModel.js`, run from
-`FidoUnlock.qml`) open Omarchy's own fingerprint and FIDO2 enrolment in a
+`FidoUnlock.qml`) open Omarchy's own fingerprint and FIDO2 enrollment in a
 floating terminal when the user clicks that setup action. Any password prompt
 there comes from Omarchy's script.
 
@@ -260,7 +260,7 @@ choice without building anything; it only runs those probes.
     lock, and goes with the shell process. When the service has no icon
     (a 404) or sends something Qt cannot decode, Qt logs the URL, and so
     the site's name, to the journal and to Quickshell's log. All of this
-    is why the setting is opt-in and says so in its text.
+    is why the setting is opt-in and says so in its details.
   - *The update check* (`checkForUpdates`): one `curl` a day to
     `api.github.com`, HTTPS only also across redirects, a fixed URL, nothing
     of the vault (`updateCheckCommand`).

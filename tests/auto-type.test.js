@@ -38,12 +38,12 @@ check("auto-type is off by default, in the settings screen and the manifest",
 check("the service reads it false-safe",
   /readonly property bool autoTypeEnabled: Model\.boolSetting\("autoTypeEnabled", setting\("autoTypeEnabled", false\)\)/
     .test(service), "")
-for (const [where, text] of [["settings screen", entry.description], ["manifest", listed.description]]) {
+// The row shows one line; the risk is behind its info icon (`details`).
+for (const [where, text] of [["settings screen", entry.details], ["manifest", listed.description]]) {
   check(`the ${where} says what it risks and what it needs`,
     /Off by default/.test(text) && /whatever window has focus/.test(text) && /any program running as you/.test(text)
       && /Needs wtype/.test(text) && text.indexOf(Model.autoTypeArmMs() / 1000 + " seconds") >= 0, text)
 }
-eq("the manifest and the settings screen describe it alike", listed.description, entry.description)
 check("turning it on asks once more", /Press again to turn it on/.test(entry.confirm || ""), String(entry.confirm))
 
 {
@@ -162,7 +162,7 @@ const item = (v, id) => v.items.find(i => i.id === id)
     v.calls.join())
   v.repromptPending = false
   v.repromptCallback = null
-  check("so a cancelled prompt leaves nothing armed and copies nothing", !v.autoTypeArmed() && v.calls.length === 0, "")
+  check("so a canceled prompt leaves nothing armed and copies nothing", !v.autoTypeArmed() && v.calls.length === 0, "")
   const w = makeVault()
   w.copyPasswordAndArm(item(w, "r"))
   w.repromptActionId = "r"

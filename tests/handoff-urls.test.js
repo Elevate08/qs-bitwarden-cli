@@ -34,7 +34,7 @@ check("umask is set before the directory is created, not after",
 check("the read side never follows a symlinked directory or handoff file",
   read.includes('[ ! -L "$d" ]') && read.includes('[ ! -L "$f" ]'), read)
 
-// Actually run the two scripts to prove the behaviour, with `bw` stubbed.
+// Actually run the two scripts to prove the behavior, with `bw` stubbed.
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "qsbw-handoff-"))
 const bin = path.join(tmp, "bin")
 fs.mkdirSync(bin)

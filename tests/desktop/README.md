@@ -40,7 +40,7 @@ A complete physical run needs configured PIN/fingerprint/FIDO2 methods and an
 attached authenticator. CI cannot prove physical presence or compositor focus;
 its lifecycle tests simulate the device boundary, while this local runner
 uses the loaded plugin and real hardware. Actual destructive account cleanup
-and method re-enrolment should use a disposable account and remain separate
+and method re-enrollment should use a disposable account and remain separate
 from this runner.
 
 Logs contain check summaries only. `desktopState` is a read-only diagnostic

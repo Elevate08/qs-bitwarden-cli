@@ -205,11 +205,11 @@ const body = name => functionBody(service, name)
       && v.rotationSaved.name === "Old" && v.rotationSaved.url === Model.normalizeOpenableUrl("old.test").url
       && v.notices.length === 1 && /kept in its history/.test(v.notices[0]), v.forgotten.join())
 
-  // A cancelled re-prompt copies, holds and saves nothing.
+  // A canceled re-prompt copies, holds and saves nothing.
   v.startRotation(v.items[0])
   v.acceptRotationPassword(false)
   v.prompt = null
-  check("a cancelled re-prompt copies, holds and saves nothing", v.log.length === 2 && !v.rotationStageProc.running && v.rotationSaved === null, v.log.join())
+  check("a canceled re-prompt copies, holds and saves nothing", v.log.length === 2 && !v.rotationStageProc.running && v.rotationSaved === null, v.log.join())
 
   // A staging that ends after a lock (which cleared the session) holds nothing.
   v.editItemProc.running = false
@@ -284,7 +284,7 @@ check("a lock, logout or account switch drops the report, the breach check and m
   ["watchtowerReport = null", "watchtowerBreached = ({})", "cancelBreachCheck()", "breachRan = false", "rotationItemId = \"\"",
     "rotationSecretName = \"\"", "rotationStagingName = \"\"", "rotationSaveRef = \"\""].every(t => body("dropVaultSecrets").includes(t))
     && /forgetVault\(\)/.test(body("dropVaultState")) && /dropVaultSecrets\(\)/.test(body("dropVaultState")), body("dropVaultSecrets"))
-check("a cancelled or dropped breach check stops its fetch",
+check("a canceled or dropped breach check stops its fetch",
   /breachProc\.running = false/.test(body("cancelBreachCheck")), body("cancelBreachCheck"))
 check("an older helper is not asked: its error names no request",
   /vaultHelperAudit = vaultHelper\.audit === true/.test(body("onVaultHelperInspected"))

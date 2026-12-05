@@ -71,7 +71,7 @@ check("generic write and private-read commands reject SSH", Model.buildCreatePay
   && Model.buildEditPayload(ssh, "x") === null && Model.getItemCommand("ssh-1", 5).length === 0
   && Model.editItemCommand("ssh-1", 5).length === 0 && Model.deleteItemCommand("ssh-1", 5).length === 0, "guard missing")
 
-// --- the equivalence the optimisation rests on ------------------------------
+// --- the equivalence the optimization rests on ------------------------------
 
 for (const raw of [login, secureNote, card, identity]) {
   const viaGetItem = Model.parseItemDetail(JSON.stringify(raw))
@@ -317,16 +317,16 @@ const created = { object: "item", id: "44444444-4444-4444-4444-444444444444",
 const afterCreate = Model.spliceSavedItem(listed3, envelope(created))
 check("creating an item adds it", afterCreate.length === listed3.length + 1,
   String(afterCreate.length))
-// The login fixture is a favourite, so it sorts above everything; the new
-// item is expected at the head of the non-favourites, not of the whole list.
+// The login fixture is a favorite, so it sorts above everything; the new
+// item is expected at the head of the non-favorites, not of the whole list.
 check("a created item lands in sort order, not at the end",
   afterCreate.filter(i => !i.favorite)[0].name === "AAA First",
   JSON.stringify(afterCreate.map(i => `${i.name}:${i.favorite}`)))
 
-// Favourites sort above everything, so toggling one has to move the row.
+// Favorites sort above everything, so toggling one has to move the row.
 const favourited = { ...card, favorite: true }
 const afterFav = Model.spliceSavedItem(listed3, envelope(favourited))
-check("favouriting an item moves it into the favourites block",
+check("favoriting an item moves it into the favorites block",
   afterFav.filter(i => i.favorite).some(i => i.id === card.id)
     && afterFav.findIndex(i => i.id === card.id) < afterFav.findIndex(i => !i.favorite),
   JSON.stringify(afterFav.map(i => `${i.name}:${i.favorite}`)))
@@ -348,7 +348,7 @@ check("a spliced row is parsed into list shape, not left as a raw cipher",
 
 // --- everything that must fall back to a full reload -------------------------
 
-check("an unrecognised envelope refuses to splice",
+check("an unrecognized envelope refuses to splice",
   Model.spliceSavedItem(listed3, '{"not":"an envelope"}') === null, "expected null")
 check("malformed JSON refuses to splice",
   Model.spliceSavedItem(listed3, "{oops") === null, "expected null")
@@ -393,7 +393,7 @@ check("an optimistic row is built through the same parser as a real one",
     && optimistic.hasPassword === false,
   JSON.stringify(optimistic))
 check("and is marked as still saving", optimistic.pending === true, JSON.stringify(optimistic))
-check("a provisional id is recognisable as one",
+check("a provisional id is recognizable as one",
   Model.isPendingItemId(optimistic.id), optimistic.id)
 check("a real vault id is not mistaken for a provisional one",
   !Model.isPendingItemId(card.id), card.id)
@@ -552,7 +552,7 @@ for (const [typeCode, cp, name, label] of glyphs) {
 }
 // itemTypeName() maps unknown types to "login", so itemTypeGlyph's default
 // shield is unreachable.
-check("an unrecognised type is drawn as a login, not as the unreachable shield",
+check("an unrecognized type is drawn as a login, not as the unreachable shield",
   Model.itemTypeGlyph(99).codePointAt(0) === 0xF030B,
   Model.itemTypeGlyph(99).codePointAt(0).toString(16))
 

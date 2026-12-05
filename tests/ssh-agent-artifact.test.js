@@ -128,7 +128,7 @@ for (const arch of ["x86_64", "aarch64", "arm64"]) {
 
 // CI runs the script inside the image (no container runtime), so "am I
 // pinned" must not mean "can I start a container".
-check("the script recognises being inside the pinned environment",
+check("the script recognizes being inside the pinned environment",
   /in_pinned_environment\(\)/.test(script) && /QSBW_PINNED_BUILD/.test(script),
   "the script cannot tell it is already in the pinned image")
 check("the workflow tells the script it is in the pinned environment",
@@ -428,7 +428,7 @@ check("a failed package index fails the step that fetched it",
   "apt warns and exits 0 on a failed index, so the real error surfaces later and misattributed")
 check("advisories are denied rather than warned about",
   /yanked = "deny"/.test(deny), "yanked crates are tolerated")
-check("only permissive licences are allowed",
+check("only permissive licenses are allowed",
   /allow = \[[\s\S]*?"MIT"/.test(deny) && !/GPL/.test(deny.split("[bans]")[0]),
   "a copyleft dependency would change this plugin's own distribution terms")
 check("only crates.io is permitted as a source",

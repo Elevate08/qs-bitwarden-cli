@@ -1112,7 +1112,7 @@ function sanitizeInteractiveStderr(raw, secret) {
 }
 
 // The shape of a login attempt for the journal, never its content: stdout is
-// counted, stderr is sanitised.
+// counted, stderr is sanitized.
 function loginDiagnostic(stdoutText, stderrText, exitCode, branch) {
   return "exit=" + String(exitCode)
     + " stdout=" + String(stdoutText || "").length + "b"
@@ -1619,7 +1619,7 @@ function autoTypeChordSuggestions() { return AUTO_TYPE_CHORD_SUGGESTIONS.slice()
 
 // The chord grammar o.bind() takes: modifiers from SUPER, SHIFT, CTRL and ALT
 // joined by " + ", then one key name. Case and spacing are forgiven and
-// normalised; anything else is refused with the reason. One of SUPER, CTRL or
+// normalized; anything else is refused with the reason. One of SUPER, CTRL or
 // ALT is required, so plain typing (Shift included) can never set it off.
 function autoTypeChord(raw) { return keybindChord(AUTO_TYPE_KEYBIND, raw) }
 
@@ -1911,7 +1911,7 @@ function keybindState(spec, inspection) {
   return state
 }
 
-// The chord field's verdict: the normalised chord, or why it cannot be used,
+// The chord field's verdict: the normalized chord, or why it cannot be used,
 // a key already taken included (named by its description, and by its command
 // when bindings.lua has it).
 function autoTypeChordCheck(text, state) { return keybindChordCheck(AUTO_TYPE_KEYBIND, text, state) }
@@ -3206,7 +3206,7 @@ function repairedKeyringNoticeCommand() {
 // PIN and FIDO2 ways in included; the next unlock with the master password
 // stores the password again under a new key. An envelope without the wrap is
 // left alone, and a wrap removed for any other reason (a setup that was
-// cancelled as its wrap landed) is a plain `remove`.
+// canceled as its wrap landed) is a plain `remove`.
 
 // The legacy keyring entry each method used before the envelope.
 var LEGACY_ENTRY_FOR_METHOD = { pin: KEYRING_PIN, fingerprint: KEYRING_MASTER, fido: KEYRING_FIDO }
@@ -3781,7 +3781,7 @@ function attachmentDownloadEnv(fileName) {
 // symlink and fails if the name exists, so there is no check-then-write race.
 // Without hard links (some removable/FUSE filesystems) the bytes are copied
 // into the descriptor that O_EXCL created: rename() could replace an entry
-// raced in after the claim. A failed or cancelled copy empties that
+// raced in after the claim. A failed or canceled copy empties that
 // descriptor rather than unlink the name, which by then may be another
 // file, so it leaves an empty file. The signal handlers go in before the
 // claim and act only between copy steps, so no write lands after the
@@ -3920,7 +3920,7 @@ function attachmentDownloadCommand(attachmentId, itemId, declaredSize) {
     "out=$(" + NODE_UNCACHED + " -e " + shellQuote(ATTACHMENT_CLAIM_SCRIPT) + " \"$dir\" \"$tmp\")",
     "printf %s \"$out\" | head -c 4096"
   ].join("\n")
-  // Its own process group, so cancelling on lock reaches bw, timeout and the
+  // Its own process group, so canceling on lock reaches bw, timeout and the
   // cleanup trap.
   return supervisedProcessCommand(script)
 }
@@ -5687,7 +5687,7 @@ function itemActions(item, context) {
     if (identity.phone) push("copyPhone", "Copy phone")
     if (identity.ssn) push("copySsn", "Copy social security number")
     if (identity.passportNumber) push("copyPassport", "Copy passport number")
-    if (identity.licenseNumber) push("copyLicense", "Copy licence number")
+    if (identity.licenseNumber) push("copyLicense", "Copy license number")
     if (nonEmptyParts([identity.address1, identity.address2, identity.address3, identity.city,
       identity.state, identity.postalCode, identity.country]).length > 0) push("copyAddress", "Copy address")
   }
@@ -5721,7 +5721,7 @@ function largeTypePrimary(item) {
 }
 
 // One cell per code point of `text` for the large type view: what to draw,
-// its class (which picks the colour) and its 1-based position. Anything that
+// its class (which picks the color) and its 1-based position. Anything that
 // would be invisible gets a visible stand-in: a mark for a space, tab or line
 // break, the code point in hex for the rest (a no-break space is "U+A0"), so
 // none passes for another. Plain ranges rather than \p{...}, which Qt's
@@ -6094,7 +6094,7 @@ var DEPENDENCIES = [
     // package Zed pulls in, for one. `omarchy install app` answers pacman's
     // "Remove nodejs?" with its default N, so that install cannot succeed.
     provider: "nodejs",
-    purpose: "Reads and writes your vault. The panel installs it for you on first run."
+    purpose: "Reads and writes your vault."
   },
   {
     key: "jq", label: "jq", binary: "jq", pkg: "jq", aur: false,
@@ -6110,12 +6110,12 @@ var DEPENDENCIES = [
     purpose: "Types the armed login into the focused window for auto-type."
   },
   {
-    // Set up by `omarchy setup security fingerprint` (packages, enrolment,
+    // Set up by `omarchy setup security fingerprint` (packages, enrollment,
     // PAM), not a package install: `ready` needs an enrolled finger too.
     key: "fprintd", label: "Fingerprint unlock", binary: "fprintd-list", pkg: "fprintd", aur: false,
     required: false, setup: true,
     // Only shown on a machine with a reader; see `applicable` below.
-    purpose: "Unlock the vault with your finger. Omarchy installs the reader stack and enrols you in one step."
+    purpose: "Unlock the vault with your finger. Omarchy sets up the reader and enrolls you."
   }
 ]
 
@@ -6616,7 +6616,7 @@ function sshAgentLoggedOutLine() {
   return agentControlLine("vault_logged_out")
 }
 
-// UWSM reads env.d fragments at login. The plugin owns one file, recognised by
+// UWSM reads env.d fragments at login. The plugin owns one file, recognized by
 // its exact contents, never by name alone.
 var UWSM_FRAGMENT_REL = ".config/uwsm/env.d/50-qs-bitwarden-ssh-agent"
 
@@ -6771,7 +6771,7 @@ function parseUwsmInspection(raw) {
       + "so it is left untouched. Remove or edit it yourself to change routing."
   }
   var verdict = String(raw === undefined || raw === null ? "" : raw).trim()
-  // An unrecognised verdict reads as a file that is not this plugin's.
+  // An unrecognized verdict reads as a file that is not this plugin's.
   var state = messages.hasOwnProperty(verdict) ? verdict : "foreign"
   return { state: state, removable: state === "managed", message: messages[state] }
 }
@@ -8547,7 +8547,7 @@ var SSH_AGENT_MAX_PATH_CHARS = 512
 
 function sshAgentRequestDeadlineMs() { return SSH_AGENT_REQUEST_DEADLINE_MS }
 
-// Characters that draw as nothing or change how their neighbours are drawn: C0
+// Characters that draw as nothing or change how their neighbors are drawn: C0
 // and C1 controls, line and paragraph separators, zero-width and direction
 // marks, bidi embeddings and isolates, the byte order mark, and the other
 // default-ignorable code points (soft hyphen, combining grapheme joiner,
@@ -8722,7 +8722,7 @@ function sshAgentOperationLabel(operation, detail) {
     return "Signature for \"" + text + "\""
   }
   if (operation === "ssh-auth") return "SSH login as " + text
-  if (operation === "ssh-sign") return "Unrecognised data -- approve only if you expect it"
+  if (operation === "ssh-sign") return "Unrecognized data -- approve only if you expect it"
   return ""
 }
 
@@ -9465,7 +9465,7 @@ function dependencyInstallHint(deps, pkgs) {
     + pkgs.join(" ")
 }
 
-// Omarchy's interactive fingerprint setup (packages, enrolment, PAM stack),
+// Omarchy's interactive fingerprint setup (packages, enrollment, PAM stack),
 // in a floating terminal.
 function fingerprintSetupCommand() {
   return ["omarchy", "launch", "floating", "terminal", "with", "presentation",
@@ -9510,6 +9510,8 @@ var SETTINGS_GROUPS = [
     summary: "Version, updates, dependencies, plugin data" }
 ]
 
+// `description` is the one line a row shows; `details`, when there is more to
+// know (what it costs, what it needs), is behind the row's info icon.
 var SETTINGS_SCHEMA = [
   { key: "autoLockMinutes", group: "locking", type: "int", label: "Auto-lock after", unit: "minutes",
     min: 0, max: 1440, step: 5, zeroLabel: "Never", defaultValue: 15,
@@ -9518,71 +9520,88 @@ var SETTINGS_SCHEMA = [
     min: 0, max: 300, step: 5, zeroLabel: "Never", defaultValue: 30,
     description: "Wipe a copied password or code from the clipboard." },
   { key: "lockOnScreenLock", group: "locking", type: "bool", label: "Lock when the screen locks", defaultValue: true,
-    description: "Lock as soon as the screen locks, rather than waiting out the auto-lock." },
+    description: "Lock with the screen instead of waiting for auto-lock." },
   { key: "lockOnSuspend", group: "locking", type: "bool", label: "Lock when the machine suspends", defaultValue: true,
-    description: "Lock before sleep, so no session key is left in the suspended machine's memory." },
+    description: "Lock before sleep, so no session key stays in memory." },
   { key: "rememberSession", group: "locking", type: "bool", label: "Remember session in keyring", defaultValue: true,
-    description: "Keep the unlocked session in the OS keyring so it survives a shell restart." },
+    description: "Stay unlocked across a shell restart.",
+    details: "The session key is kept in the OS keyring's memory-only session collection, so a reboot always comes back locked." },
   { key: "fingerprintUnlock", group: "unlock", type: "bool", label: "Unlock with fingerprint", defaultValue: false,
     requires: "fprintd", action: "fingerprint",
-    description: "A verified fingerprint opens your master password, stored once, encrypted and sealed to this machine. Turning this off deletes the stored password, so PIN and security-key unlock need setting up again." },
+    description: "Unlock with an enrolled fingerprint.",
+    details: "Your master password is stored once, encrypted and sealed to this machine; a verified fingerprint opens it. A fingerprint releases no secret, so a program running as you could open it too. Turning this off deletes the stored password, so PIN and security-key unlock need setting up again." },
   { key: "fidoUnlock", group: "unlock", type: "bool", label: "Unlock with FIDO2 key", defaultValue: false,
     action: "fido",
-    description: "A FIDO2 key touch opens your master password, stored once, encrypted and sealed to this machine. Requires 'omarchy setup security fido2'; the same registration also serves the system's own authentication prompts." },
+    description: "Unlock with a touch of a FIDO2 security key.",
+    details: "Your master password is stored once, encrypted and sealed to this machine; a key touch opens it. Requires 'omarchy setup security fido2'; the same registration also serves the system's own authentication prompts." },
   { key: "pinUnlock", group: "unlock", type: "bool", label: "Unlock with PIN", defaultValue: false,
     action: "pin",
-    description: "A PIN of 6 digits or more opens your master password, stored once, encrypted and sealed to this machine. A program running as you can copy it and try every 6-digit PIN in about 16 hours, so use 8 or more (about 2 months)." },
+    description: "Unlock with a PIN of 6 digits or more.",
+    details: "Your master password is stored once, encrypted and sealed to this machine; the PIN opens it. A program running as you can copy it and try every 6-digit PIN in about 16 hours, so use 8 or more (about 2 months)." },
   { key: "usePinentry", group: "unlock", type: "bool", label: "Type secrets in a separate prompt", defaultValue: true,
-    description: "Type your master password and PIN into the plugin's own unlock prompt, a card over the focused monitor drawn like the shell's password prompt, instead of the panel, so they never enter the shell. It is a separate, short-lived process under the vault helper and needs quickshell, node and a Wayland display; while the helper is not running, the panel waits for it instead of offering its own field." },
+    description: "Type your password and PIN in a card outside the panel.",
+    details: "The master password and PIN go into the plugin's own unlock prompt, a card over the focused monitor, so they never enter the shell. It is a separate, short-lived process under the vault helper and needs quickshell, node and a Wayland display. While the helper is not running, the panel waits for it instead of offering its own field." },
 
   { key: "sshAgentEnabled", group: "sshAgent", type: "bool", label: "Act as your SSH agent", defaultValue: false,
-    description: "Serve SSH keys from your vault to ssh, Git and signing, while the vault is unlocked. Private keys stay in a separate helper process and are never written to disk." },
+    description: "Serve vault SSH keys to ssh, Git and signing while unlocked.",
+    details: "Private keys stay in a separate helper process and are never written to disk." },
   { key: "sshAgentUnlockOnDemand", group: "sshAgent", type: "bool", label: "Unlock on demand", defaultValue: false,
-    description: "Let an SSH client open the unlock prompt when the vault is locked. Off by default because every ssh connection asks for identities, including ones with nothing to do with your vault." },
+    description: "Let an SSH client open the unlock prompt when locked.",
+    details: "Off by default because every ssh connection asks for identities, including ones with nothing to do with your vault." },
   { key: "sshAgentApprovalPopup", group: "sshAgent", type: "bool", label: "Use centered approval popup", defaultValue: true,
-    description: "Show SSH unlock and signing requests in a transient card in the middle of the screen instead of opening the anchored panel. Disable to show them in the panel." },
+    description: "Show SSH requests on a centered card, not in the panel." },
   { key: "sshAgentNotifyFallback", group: "sshAgent", type: "bool", label: "Notify when a prompt goes unanswered", defaultValue: true,
-    description: "If a signing request is still waiting a few seconds after the card appeared, repeat it as a desktop notification with a Deny button. Approving is done on the card; dismissing or ignoring the notification leaves the request waiting there. Needs notify-send." },
+    description: "Repeat an unanswered signing request as a notification.",
+    details: "Sent when a request is still waiting a few seconds after its card appeared, with a Deny button. Approving is done on the card; dismissing or ignoring the notification leaves the request waiting there. Needs notify-send." },
   { key: "sshAgentTerminalApproval", group: "sshAgent", type: "bool", label: "Allow approving from a terminal", defaultValue: false,
-    description: "Let 'sshReply <id> allow' (omarchy-shell IPC) approve a signing request. Off by default: any program running as you could then approve its own request. Listing requests and denying them is always allowed." },
+    description: "Let the sshReply command approve a signing request.",
+    details: "Run as 'sshReply <id> allow' (omarchy-shell IPC). Off by default: any program running as you could then approve its own request. Listing requests and denying them is always allowed." },
   { key: "sshAgentApprovalWindowSec", group: "sshAgent", type: "int", label: "Approve for this long", unit: "seconds",
     min: 0, max: SSH_AGENT_APPROVAL_WINDOW_MAX_SEC, step: 30, zeroLabel: "Always ask", defaultValue: 120,
-    description: "How long one approval covers further signatures from the same process. Grants live only in the helper's memory and never survive a restart." },
+    description: "How long one approval covers the same process.",
+    details: "Covers further signatures from the same process. Grants live only in the helper's memory and never survive a restart." },
 
   { key: "secretInjectionEnabled", group: "secretInjection", type: "bool", label: "Answer qs-bitwarden-run in terminals", defaultValue: false,
-    description: "Let 'qs-bitwarden-run run', 'read' and 'inject' ask for bw://item/field values while you are signed in (on a locked vault, the request waits for you to unlock it). Each request shows a card naming the program, the command and every item and field; nothing is given until you approve it. The values then sit in that command's environment, output or file, where any program running as you can read them, as with any secret you hand a command." },
+    description: "Give approved vault values to qs-bitwarden-run commands.",
+    details: "'qs-bitwarden-run run', 'read' and 'inject' ask for bw://item/field values while you are signed in; on a locked vault the request waits for you to unlock it. Each request shows a card naming the program, the command and every item and field, and nothing is given until you approve it. A check, not a wall: the values then sit in that command's environment, output or file, where any program running as you can read them. See docs/secret-injection.md." },
   // `shownWith`: drawn only while that setting is on (Service settingsEntries).
   { key: "secretInjectionHeadlessUnlock", group: "secretInjection", type: "bool", shownWith: "secretInjectionEnabled",
-    label: "Unlock and approve from a terminal (headless sessions)", defaultValue: false,
-    description: "Let 'qs-bitwarden-run unlock' and 'qs-bitwarden-run approve' unlock the vault and approve a waiting request when nobody is at the desktop, as over SSH into this signed-in session. Anyone who has seen your PIN can then unlock and approve from a terminal. A PIN may come from a pipe; the master password only when typed at a terminal. After a terminal unlock under a locked screen, any program running as you gets any value it asks for, without a card, until the vault locks (never an item that asks for the master password again). Every approval made without a card, there or from a terminal, is reported as a desktop notification (notify-send)." },
+    label: "Unlock and approve from a terminal", defaultValue: false,
+    description: "Unlock and approve with nobody at the desktop, as over SSH.",
+    details: "Lets 'qs-bitwarden-run unlock' and 'qs-bitwarden-run approve' unlock the vault and approve a waiting request from a terminal in this signed-in session. Anyone who has seen your PIN can then unlock and approve. A PIN may come from a pipe; the master password only when typed at a terminal. After a terminal unlock under a locked screen, any program running as you gets any value it asks for, without a card, until the vault locks (never an item that asks for the master password again). Every approval made without a card is reported as a desktop notification (notify-send)." },
   { key: "secretInjectionApprovalWindowSec", group: "secretInjection", type: "int", label: "Approve for this long", unit: "seconds",
     min: 0, max: SECRET_INJECTION_WINDOW_MAX_SEC, step: 30, zeroLabel: "Always ask", defaultValue: 120,
-    description: "How long one approval covers the same request again from the same program and command. Grants live only in the vault helper's memory and end on lock, sync or exit." },
+    description: "How long one approval covers the same request again.",
+    details: "Covers the same request from the same program and command. Grants live only in the vault helper's memory and end on lock, sync or exit." },
 
   { key: "autoSyncMinutes", group: "sync", type: "int", label: "Automatically sync every", unit: "minutes",
     min: 0, max: 1440, step: 5, zeroLabel: "Off", defaultValue: 15,
-    description: "Sync while the vault is unlocked and idle. If the server is offline, retry at this interval." },
+    description: "Sync while unlocked and idle; also the offline retry interval." },
   { key: "suggestOnOpen", group: "panel", type: "bool", label: "Suggest for active window", defaultValue: true,
     description: "Match the focused window or browser tab against your vault." },
   { key: "closeOnCopy", group: "panel", type: "bool", label: "Close panel on copy", defaultValue: true,
     description: "Return focus to your app as soon as Enter copies a credential." },
   { key: "autoCopyTotpSec", group: "panel", type: "int", label: "Auto-copy TOTP after", unit: "seconds",
     min: 0, max: 30, step: 1, zeroLabel: "Off", defaultValue: 3,
-    description: "Replace the clipboard with the 2FA code this long after the password." },
+    description: "Copy the 2FA code this long after the password." },
   // Asks once more before it goes on (`confirm`, toggleBoolSetting()).
   { key: "autoTypeEnabled", group: "keys", type: "bool", label: "Auto-type logins", defaultValue: false,
     confirm: "Auto-type types your password into whatever window has focus, and any program running as you can trigger it while an entry is armed. Press again to turn it on.",
-    description: "Off by default: whatever window has focus when it types gets your password, and while an entry is armed any program running as you can make it type. With it on, Ctrl+C in the panel copies the highlighted login's password and arms it for 30 seconds; the autoType command, bound to a key, then types its username, Tab and password into the focused window, once. Needs wtype." },
+    description: "Type an armed login into the focused window with a key.",
+    details: "Off by default: whatever window has focus when it types gets your password, and while an entry is armed any program running as you can make it type. Ctrl+C in the panel copies the highlighted login's password and arms it for 30 seconds; the autoType command, bound to a key, then types its username, Tab and password, once. Needs wtype." },
   { key: "showWebsiteIcons", group: "panel", type: "bool", label: "Show website icons", defaultValue: false,
-    description: "Show a login's website icon, and card brand marks, as Bitwarden does. With this on, for each login whose first URI holds a website host name (none is sent for .onion, .i2p or non-ASCII names, nor for private or local addresses: IP addresses, single-label names and .local, .lan, .internal, .home.arpa, .localhost or .test), that host name is sent to the icon service when its icon is shown for a list row or the detail header, or the setting is turned on: Bitwarden's icon service for your region (icons.bitwarden.net or icons.bitwarden.eu), or your own server when self-hosted. The service so learns which sites you have saved, and a site whose icon is missing or unreadable is named in the system journal by Qt. By its published default, Bitwarden's icon service looks the icon up at Google, so the host name can reach Google as well; a self-hosted server has this off by default. Android and Apple app marks are built in and show either way." },
+    description: "Show website icons and card brand marks, as Bitwarden does.",
+    details: "Sends each login's first website host name to the icon service when its icon is shown or this is turned on: icons.bitwarden.net or icons.bitwarden.eu for your region, or your own server when self-hosted. The service so learns which sites you have saved, and a site whose icon is missing or unreadable is named in the system journal by Qt. Bitwarden's service looks icons up at Google by default, so the host name can reach Google as well; a self-hosted server has this off by default. Never sent: .onion, .i2p and non-ASCII names, IP addresses, single-label names and .local, .lan, .internal, .home.arpa, .localhost or .test. Android and Apple app marks are built in and show either way." },
   { key: "sideBySide", group: "panel", type: "bool", label: "Show details beside the list", defaultValue: true,
-    description: "Open items in a pane beside the vault list, as Bitwarden desktop does. Off keeps the compact panel, where an item replaces the list." },
+    description: "Open items in a pane beside the list; off replaces the list." },
   { key: "colorizeIcon", group: "panel", type: "bool", label: "Colorize menu-bar icon", defaultValue: false,
     description: "Use the active Omarchy theme accent for the primary menu-bar icon." },
   { key: "checkForUpdates", group: "about", type: "bool", label: "Check for updates", defaultValue: true,
-    description: "Once a day, ask GitHub for the latest release and say in Settings when a newer one exists. GitHub sees your IP address and that you asked. Off makes no request at all." },
-  { key: "bwCompileCache", group: "sync", type: "bool", label: "Start bw faster with Node's compile cache", defaultValue: false,
-    description: "Off by default. Lets Node keep the compiled form of bw's code in ~/.cache/qs-bitwarden-cli/node-compile-cache (under XDG_CACHE_HOME if that is set), so most bw starts take about a sixth less time. It holds compiled code, nothing of your vault. A program running as you that can write there can run code inside bw, as it already can by editing the plugin's own files; the directory is used only after a check that it is yours alone, and never by a bw that is given your master password (unlock and login). Turning this off stops using the cache and leaves the directory: docs/uninstall.md says where it is." }
+    description: "Ask GitHub once a day for a newer release.",
+    details: "A newer release is announced in Settings. GitHub sees your IP address and that you asked. Off makes no request at all." },
+  { key: "bwCompileCache", group: "sync", type: "bool", label: "Start bw faster (compile cache)", defaultValue: false,
+    description: "Keep bw's compiled code on disk so it starts faster.",
+    details: "Off by default. Node keeps the compiled form of bw's code in ~/.cache/qs-bitwarden-cli/node-compile-cache (under XDG_CACHE_HOME if that is set), so most bw starts take about a sixth less time. It holds compiled code, nothing of your vault. A program running as you that can write there can run code inside bw, as it already can by editing the plugin's own files; the directory is used only after a check that it is yours alone, and never by a bw that is given your master password (unlock and login). Turning this off leaves the directory: docs/uninstall.md says where it is." }
 ]
 
 // Whether a category is offered: SSH agent only once the CLI is known to
@@ -10283,7 +10302,7 @@ function shareSendOptions(item) {
     option("card", "Confirm Share", "cardholder, brand, number, expiry and security code", cardKeys)
   } else if (type === 4 && item.identity) {
     option("identity", "Confirm Share",
-      "name, username, company, email, phone and address (no SSN, passport or licence number)", [])
+      "name, username, company, email, phone and address (no SSN, passport or license number)", [])
   } else if (type === 5) {
     if (item.publicKey || item.fingerprint) {
       option("sshPublic", "Confirm Share", "the public key and fingerprint only", [])

@@ -137,7 +137,7 @@ for (const [why, interrupt] of [
   v.prepareShareViaSend(v.detailItem)
   v.cancelShareViaSend()
   v.confirmShareViaSend("card")
-  check("a cancelled question cannot be confirmed", v.queries.length === 2)
+  check("a canceled question cannot be confirmed", v.queries.length === 2)
 }
 
 {

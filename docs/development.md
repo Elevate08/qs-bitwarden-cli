@@ -52,7 +52,7 @@ view with `root.vault.` folded back to `root.`, and `service-host.test.js` keeps
 that fold exact. `tests/legacy-keyring.js` writes the pre-envelope keyring
 entries that migration tests start from.
 
-Multi-monitor behaviour can be checked on a single screen with a headless
+Multi-monitor behavior can be checked on a single screen with a headless
 output, which gives the shell a second bar and the plugin a second view:
 
 ```bash

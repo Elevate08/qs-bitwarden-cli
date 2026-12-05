@@ -144,7 +144,7 @@ check("* and the palette toggle it",
   check("a re-prompt item opens and copies nothing until confirmed",
     g.repromptPending && g.opens.length === 0 && g.queries.length === 0)
   g.cancelReprompt()
-  check("and nothing once cancelled", g.opens.length === 0 && g.queries.length === 0)
+  check("and nothing once canceled", g.opens.length === 0 && g.queries.length === 0)
   const none = row("ddd", "D", { login: { username: "me", uris: [{ uri: "ssh://host" }] } })
   check("no openable website is not for Shift+Enter", vault([none]).openAndArm(none) === false)
 }

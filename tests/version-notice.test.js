@@ -57,7 +57,7 @@ check("hostile probe values are dropped", hostile.version === "" && !hostile.git
 check("empty probe output is harmless",
   Model.parsePluginVersionProbe("").version === "" && Model.parsePluginVersionProbe(null).git === false)
 
-check("a release build is labelled with branch and commit", Model.versionLabel(release) === "1.13.0 (master @ abc1234)")
+check("a release build is labeled with branch and commit", Model.versionLabel(release) === "1.13.0 (master @ abc1234)")
 check("a feature branch is a dev build",
   Model.versionLabel({ ...release, branch: "feat/x" }) === "dev build (branch feat/x @ abc1234)")
 check("uncommitted changes are named",
@@ -196,11 +196,11 @@ const entry = Model.SETTINGS_SCHEMA.find(e => e.key === "checkForUpdates")
 const inManifest = manifest.barWidget.schema.find(e => e.key === "checkForUpdates")
 check("Check for updates is an About bool, on by default",
   !!entry && entry.group === "about" && entry.type === "bool" && entry.defaultValue === true && entry.label === "Check for updates")
-check("it matches the manifest exactly",
+check("the manifest lists it under the same name",
   !!inManifest && inManifest.type === "boolean" && inManifest.defaultValue === true && inManifest.label === entry.label
-    && inManifest.description === entry.description && manifest.barWidget.defaults.checkForUpdates === true)
+    && manifest.barWidget.defaults.checkForUpdates === true)
 check("it says what it discloses and that off sends nothing",
-  /IP address/.test(entry.description) && /no request/.test(entry.description))
+  [entry.details, inManifest.description].every(d => /IP address/.test(d) && /no request/.test(d)))
 check("the stored check is not a setting, so storing it never reloads the shell",
   !("updateCheck" in manifest.barWidget.defaults) && !manifest.barWidget.schema.some(e => e.key === "updateCheck")
     && !/"updateCheck"/.test(readRepo("Service.qml")))

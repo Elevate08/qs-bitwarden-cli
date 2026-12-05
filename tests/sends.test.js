@@ -52,7 +52,7 @@ const listed = Model.parseSends(JSON.stringify([
 ]))
 check("sends are ordered by how soon they vanish",
   listed.map(s => s.id).join(",") === "a,b", listed.map(s => s.id).join(","))
-check("type 1 is recognised as a file Send",
+check("type 1 is recognized as a file Send",
   listed[0].isFile === true && listed[0].fileName === "f.pdf", JSON.stringify(listed[0]))
 check("passwordSet is carried through as a boolean, and no password is exposed",
   listed[0].passwordSet === true && !("password" in listed[0]), JSON.stringify(listed[0]))
@@ -66,7 +66,7 @@ check("a past deletion date reads as expired",
   Model.sendExpiryLabel(mk("2026-08-20T00:00:00Z"), at("2026-08-21T00:00:00Z")) === "expired", "expected expired")
 check("hours are used under a day",
   Model.sendExpiryLabel(mk("2026-08-21T05:00:00Z"), at("2026-08-21T00:00:00Z")) === "in 5 hours", "expected 'in 5 hours'")
-check("singular day is not pluralised",
+check("singular day is not pluralized",
   Model.sendExpiryLabel(mk("2026-08-22T00:00:00Z"), at("2026-08-21T00:00:00Z")) === "in 1 day", "expected 'in 1 day'")
 check("a missing deletion date yields no label",
   Model.sendExpiryLabel({}, Date.now()) === "", "expected empty")

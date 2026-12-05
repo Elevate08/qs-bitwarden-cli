@@ -776,7 +776,7 @@ const finishSave = (c, code, out) => {
   eq("without an automatic reload owed there is nothing to leave it to", m.runsOf("listProc").length, 2)
 }
 
-// --- an attachment download asked for while a cancelled one still holds the process ---
+// --- an attachment download asked for while a canceled one still holds the process ---
 {
   const c = fixture()
   c.detailItem = { id: "item-1" }
@@ -784,7 +784,7 @@ const finishSave = (c, code, out) => {
   c.cancelAttachmentDownloads()                    // the panel closed: killed, its exit still to come
   c.queueAttachment({ id: "att-b", fileName: "b.txt", size: 1 })
   c.exit("attachmentProc", 0, "/dl/a.txt", "")     // the killed run had finished: it answers with its own file
-  check("a cancelled download's answer is not taken for the next one's, which starts once that run has ended",
+  check("a canceled download's answer is not taken for the next one's, which starts once that run has ended",
     c.attachmentSaved["att-b"] === undefined && c.errorMessage === "" && c.flashes.length === 0
       && c.attachmentBusyId === "att-b" && c.runsOf("attachmentProc").length === 2,
     JSON.stringify([c.attachmentSaved, c.errorMessage, c.attachmentBusyId, c.runsOf("attachmentProc").length]))
@@ -802,10 +802,10 @@ const finishSave = (c, code, out) => {
 }
 
 for (const id of ["listOrgsProc", "listFoldersProc", "orgCollectionsProc", "listSendsProc", "getItemProc"]) {
-  // The scrub is recognised by the process's command, which a waiting read's
+  // The scrub is recognized by the process's command, which a waiting read's
   // start replaces: asked first.
   const body = exitHandler(id)
-  check(`${id}: the scrub is recognised before a waiting read starts`,
+  check(`${id}: the scrub is recognized before a waiting read starts`,
     /var scrub = root\.finishScrubRun\(\w+\)\s*if \(root\.supersededVaultRead\("\w+"\) \|\| scrub\) return/.test(body), body)
 }
 

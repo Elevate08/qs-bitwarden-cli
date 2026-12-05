@@ -4,8 +4,8 @@ import qs.Ui
 import "BitwardenModel.js" as Model
 
 // The end of the Secret Injection settings section: whether the socket is
-// open, the command to run, what the feature does and does not protect, and
-// the live grants. Stateless; reads the vault and calls back into it.
+// open, the command to run, and the live grants (what the feature does not
+// protect is in its setting's details). Stateless; reads the vault and calls back into it.
 Column {
   id: section
 
@@ -109,12 +109,6 @@ Column {
       && section.vault.secretRunHelper.state !== "unknown"
     text: section.vault.secretRunHelper.message
     color: section.panel.urgent
-  }
-
-  SshCaption {
-    panel: section.panel
-    text: "A check, not a wall: an approved value is readable by programs running as you. "
-      + "Read docs/secret-injection.md before relying on it."
   }
 
   Column {

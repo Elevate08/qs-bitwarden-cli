@@ -545,7 +545,7 @@ FocusScope {
     }
 
     // The field's own caret for a masked value: same look as the delegate.
-    // x follows cursorRectangle (padding and hscroll included). y is centred
+    // x follows cursorRectangle (padding and hscroll included). y is centered
     // from the editor's own box: cursorRectangle.y can lag a size change
     // until the next edit.
     Rectangle {

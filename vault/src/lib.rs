@@ -62,7 +62,7 @@ pub fn self_test() -> Result<(), &'static str> {
     // what is held stays.
     let other = r#"{"items":[],"sshKeys":[],"data":[{"login":{"password":"secret-d"}}]}"#;
     if vault.strip_vault(other, true).is_some() || vault.item("x").is_none() {
-        return Err("an unrecognised vault read was not refused");
+        return Err("an unrecognized vault read was not refused");
     }
     let key = r#"{"items":[{"id":"k","sshKey":{"privateKey":"secret-e"}}],"sshKeys":[{"id":"s","privateKey":"secret-f"}]}"#;
     let out = vault

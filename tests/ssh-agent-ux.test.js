@@ -124,7 +124,7 @@ check("only the deny decision denies; anything else leaves the request pending a
   /sshAgentNotifyDecision\(exitCode, stdout\) === "deny"\) denyCurrentSshPrompt\(\)/.test(notifyExit)
   && !/sshCooldown|expireSshRequest|dismissSshApproval|advanceSshPrompt|showSshNotification|sshAgentWrite/.test(notifyExit))
 check("the setting says the notification cannot approve, in the schema and the manifest",
-  [Model.SETTINGS_SCHEMA.find(s => s.key === "sshAgentNotifyFallback").description,
+  [Model.SETTINGS_SCHEMA.find(s => s.key === "sshAgentNotifyFallback").details,
     JSON.parse(readPluginSource("manifest.json")).barWidget.schema.find(s => s.key === "sshAgentNotifyFallback").description]
     .every(d => /Deny button/.test(d) && /Approving is done on the card/.test(d) && !/Allow once/.test(d)))
 check("the notify-send exit is wired to the handler, with its exit code and output",
@@ -362,7 +362,7 @@ for (const c of ignorable) {
 }
 check("a path with a soft hyphen no longer reads as the path without it",
   Model.sshAgentPromptView(Object.assign({}, raw, { processPath: "/usr/bin/s\u00adsh" }), 120).processPath !== view.processPath)
-check("ordinary text is untouched, accents, CJK, emoji and the next plane-14 neighbour included",
+check("ordinary text is untouched, accents, CJK, emoji and the next plane-14 neighbor included",
   ["/usr/bin/ssh", "caf\u00e9 \u4e2d\u6587", "\u{1f511} key", "a\ufff9b\ufffdc", "\u{e1000}", "\u{dffff}", "a\u00acb\u00aec"].every(t =>
     Model.sshAgentPromptView(Object.assign({}, raw, { keyName: t }), 120).keyName === t))
 

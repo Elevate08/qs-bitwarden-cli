@@ -35,7 +35,7 @@ const fixture = [
       fingerprint: "SHA256:public-fingerprint", extra: "not public either" } },
   { object: "item", id: "bank-1", type: 6, name: "Bank",
     bankAccount: { accountNumber: UNKNOWN_MARKER } },
-  { object: "item", id: "licence-1", type: 7, name: "Licence", notes: UNKNOWN_MARKER },
+  { object: "item", id: "license-1", type: 7, name: "License", notes: UNKNOWN_MARKER },
   { object: "item", id: "passport-1", type: 8, name: "Passport", fields: [{ value: UNKNOWN_MARKER }] }
 ]
 

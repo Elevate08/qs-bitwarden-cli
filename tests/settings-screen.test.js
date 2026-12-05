@@ -60,7 +60,7 @@ check("status badges sit inside the icon's bottom-right corner",
   "expected both badges sized from the shield and not pushed outside the icon")
 
 // NativeRendering, like the rest of Omarchy (QtRendering fringed the glyph
-// with colour).
+// with color).
 check("shield renders the way the rest of the bar does",
   shield.includes("renderType: Text.NativeRendering")
     && !shield.includes("renderType: Text.QtRendering"),
@@ -189,6 +189,13 @@ check("bindings that also run for heading rows tolerate the missing fields",
     && /\(modelData\.zeroLabel \|\| ""\)/.test(panelSrc),
   "undefined reaching a QString property is a warning on every frame")
 
+// A row is one short line; what else there is to know (`details`) is behind
+// its info icon.
+const wordy = require("./harness").loadModule().SETTINGS_SCHEMA
+  .filter(e => e.description.length > 70 || e.label.length > 40).map(e => e.key)
+check("every setting is described in one short line, with the rest behind its info icon",
+  wordy.length === 0 && /details: modelData\.details \|\| ""/.test(panelSrc), `too long: [${wordy}]`)
+
 // --- the auto-type keybinding row -----------------------------------------------
 
 const keybindRow = readPluginSource("AutoTypeKeybind.qml")
@@ -230,7 +237,7 @@ check("destructive actions are separated from maintenance ones",
   /text: "MAINTENANCE"/.test(panelSrc) && /text: "DANGER ZONE"/.test(panelSrc),
   "expected both headings")
 
-check("the danger heading is drawn in the urgent colour",
+check("the danger heading is drawn in the urgent color",
   /text: "DANGER ZONE"[\s\S]{0,120}foreground: Color\.urgent/.test(panelSrc),
   "a destructive section should not look like every other heading")
 

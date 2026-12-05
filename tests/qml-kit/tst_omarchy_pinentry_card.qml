@@ -100,8 +100,8 @@ TestCase {
     keyClick(Qt.Key_Escape)
     compare(rejects, 1, "Escape did not cancel")
     compare(accepts, 0)
-    compare(card.field.text, "", "cancelling kept what was typed")
-    compare(card.field.echoMode, TextInput.Password, "cancelling left it shown")
+    compare(card.field.text, "", "canceling kept what was typed")
+    compare(card.field.echoMode, TextInput.Password, "canceling left it shown")
   }
 
   function test_reopening_masks_again() {

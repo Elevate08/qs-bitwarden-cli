@@ -229,7 +229,7 @@ panel hides while it runs so it can take the keyboard, and shows again after.
 
 The helper runs a small script that speaks the pinentry protocol, and keeps
 what it prints, decoded, under a name; the shell only learns whether you
-answered or cancelled. The held password or PIN goes to `bw unlock`, the
+answered or canceled. The held password or PIN goes to `bw unlock`, the
 quick-unlock check or the re-prompt check by name, and is forgotten as soon as
 that has finished. A wrong password or PIN opens pinentry again with the
 reason.
@@ -277,7 +277,7 @@ and purge writes keep their place in the queue. Removing a disabled method
 also clears its legacy entry. A missing entry counts as already removed;
 a keyring error is shown and cleanup gets at most three attempts, after
 which restarting the shell permits another cleanup attempt. Account changes
-settle cancelled purges and restore their attempt budget. Reenabling a method
+settle canceled purges and restore their attempt budget. Reenabling a method
 invalidates its old queued purges, retries and completions across accounts,
 so those cannot remove a newly stored wrap or mark it already removed.
 Envelope lookup errors, including killed lookups, fail cleanup; only a
@@ -290,7 +290,7 @@ protocol to the helper, and for each `GETPIN` it starts a Quickshell of its
 own, separate from the shell, that shows a card over the monitor that was
 focused when the prompt opened, drawn like the shell's polkit prompt: the
 theme's `[polkit]` scrim, a padlock and a masked field in the system font, the
-theme's colours, border and rounding. It quits once it has answered. Both are
+theme's colors, border and rounding. It quits once it has answered. Both are
 children of the helper and have its zero core-file limit; Quickshell's crash
 handler, which would write a dump and its log under `~/.cache/quickshell`, is
 turned off for that process. It needs `quickshell`, `node` (which `bw` needs
@@ -303,7 +303,7 @@ X11 programs could read what is typed.
 The two are your own processes and take no special protection from other
 programs running as you: such a program can already change the plugin's
 files, and can as well take the answer socket's place before the prompt
-connects, or draw a prompt of its own. The frontend honours
+connects, or draw a prompt of its own. The frontend honors
 `QSBW_PINENTRY_TEST_UI` (a program run in place of Quickshell, for the test
 suites) only when `QSBW_PINENTRY_ALLOW_TEST_HOOKS=1` is set as well, which the
 plugin never does; a program that can set both can equally put its own
@@ -319,7 +319,7 @@ each prompt it makes a private directory (mode 0700) under
 `$XDG_RUNTIME_DIR`: the title, description, prompt and error the helper set
 are written there to `prompt.json` (mode 0600), and the answer comes back over
 a Unix socket in the same directory. The directory is removed when the prompt
-answers, is cancelled, times out or fails, and when the frontend is ended by a
+answers, is canceled, times out or fails, and when the frontend is ended by a
 signal; only a frontend killed outright (`SIGKILL`) leaves it behind, and it
 never holds what you typed. A second directory,
 `$XDG_RUNTIME_DIR/qsbw-pinentry-ui-<id>`, holds only the links and the small

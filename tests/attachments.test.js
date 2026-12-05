@@ -101,7 +101,7 @@ for (const raw of traversals) {
     safe[0] !== "." && safe[0] !== "-" && safe[0] !== "/", safe)
 }
 
-check("a NUL is neutralised", Model.safeAttachmentFileName("a\u0000b").indexOf("\u0000") === -1,
+check("a NUL is neutralized", Model.safeAttachmentFileName("a\u0000b").indexOf("\u0000") === -1,
   JSON.stringify(Model.safeAttachmentFileName("a\u0000b")))
 check("so is a newline, which no shell quoting would have caught on its own",
   Model.safeAttachmentFileName("a\nrm -rf ~\n").indexOf("\n") === -1,
@@ -130,7 +130,7 @@ check("the attachment id and item id are quoted, never interpolated bare",
     && script.indexOf("-- 'a1'") !== -1, script)
 check("the decrypted file name never reaches argv, which /proc shows every local user",
   Model.attachmentDownloadCommand.length === 3 && !/codes|name=/.test(cmd.join("\n")), script)
-check("it travels in the environment, already sanitised",
+check("it travels in the environment, already sanitized",
   Model.attachmentDownloadEnv("../../codes.txt")[Model.ATTACHMENT_NAME_ENV] === "codes.txt"
     && Model.ATTACHMENT_NAME_ENV === "QSBW_ATTACHMENT_NAME",
   JSON.stringify(Model.attachmentDownloadEnv("../../codes.txt")))
@@ -182,7 +182,7 @@ const hostile = Model.attachmentDownloadCommand("a'1", "i'd")
 check("a quote in the attachment id cannot break out of its quoting",
   hostile[2].indexOf("bw get attachment --itemid 'i'\\''d'") !== -1
     && hostile[2].indexOf("-- 'a'\\''1'") !== -1, hostile[2])
-check("a traversing name is sanitised before it reaches the environment",
+check("a traversing name is sanitized before it reaches the environment",
   Model.attachmentDownloadEnv("../../.bashrc")[Model.ATTACHMENT_NAME_ENV] === "bashrc",
   JSON.stringify(Model.attachmentDownloadEnv("../../.bashrc")))
 
@@ -434,7 +434,7 @@ check("and a failed copy does not delete or empty the replacement",
   copyFailed !== null && fs.readFileSync(path.join(downloads, "raced-fail.txt"), "utf8") === "theirs\n",
   copyFailed ? fs.readFileSync(path.join(downloads, "raced-fail.txt"), "utf8") : "succeeded")
 
-// A failed or cancelled copy never unlinks by name (that name may by then be
+// A failed or canceled copy never unlinks by name (that name may by then be
 // another file): it empties its own descriptor and says what it left.
 const isEmptyFile = p => fs.existsSync(p) && fs.lstatSync(p).isFile() && fs.statSync(p).size === 0
 const noLinkFaults = path.join(home, "no-link-faults.js")
@@ -477,7 +477,7 @@ check("and when it cannot even empty it, it says part of the attachment may rema
 
 let cancelled = null
 try { run("cancelled.txt", Object.assign({ QSBW_TEST_CANCEL: "1" }, noLinkFaultsEnv)) } catch (e) { cancelled = e }
-check("a copy cancelled mid-write is emptied after that write lands, not before",
+check("a copy canceled mid-write is emptied after that write lands, not before",
   cancelled !== null && isEmptyFile(path.join(downloads, "cancelled.txt")),
   cancelled ? String(fs.statSync(path.join(downloads, "cancelled.txt")).size) : "succeeded")
 

@@ -232,7 +232,7 @@ const leaks = v => MARKERS.filter(m => shellState(v).includes(m))
   v.goTo("edit")
   check("while the form is open the whole item is held", !v.detailItem.secretsWithheld && leaks(v).includes("hunter2"), "")
   v.goTo("detail")
-  check("cancelling (back to the detail) drops it", v.detailItem.secretsWithheld && v.detailPassword === "" && leaks(v).length === 0, shellState(v))
+  check("canceling (back to the detail) drops it", v.detailItem.secretsWithheld && v.detailPassword === "" && leaks(v).length === 0, shellState(v))
   check("and the TOTP code still shows, from the helper", v.queries.length === 1, JSON.stringify(v.queries))
   check("the edit form is reset when its screen is left", v.formResets >= 1, "")
 }

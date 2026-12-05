@@ -212,7 +212,7 @@ check("a method that stops being offered takes its device with it",
   /onMethodChanged:[\s\S]{0,300}?releaseFidoUnlock\(\)[\s\S]{0,120}?cancelFingerprintUnlock\(\)/
     .test(read("UnlockForm.qml")),
   "an unplugged key or a shut lid must not leave a reader waiting behind the next screen")
-check("a closing panel steps back from the key (keeping its request) instead of cancelling it",
+check("a closing panel steps back from the key (keeping its request) instead of canceling it",
   /onOpenedChanged[\s\S]{0,400}?fidoUnlocker\.releaseSurface\(\)/.test(rawService)
     && !/onOpenedChanged[\s\S]{0,400}?cancelFidoUnlock\(\)/.test(rawService),
   "aborting buys nothing -- the key holds the request either way -- and loses the touch")
@@ -282,7 +282,7 @@ const cancelSites = [
   ["dropping the vault state on lock", /function dropVaultState\(\)[\s\S]*?cancelFingerprintUnlock\(\)\s*cancelFidoUnlock\(\)/],
 ]
 for (const [where, re] of cancelSites) {
-  check(`the FIDO2 attempt is cancelled when ${where}`,
+  check(`the FIDO2 attempt is canceled when ${where}`,
     re.test(serviceSrc),
     "a conversation left waiting holds the authenticator and breaks the next one")
 }
