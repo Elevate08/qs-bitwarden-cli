@@ -1,5 +1,6 @@
 import QtQuick
 import qs.Commons
+import qs.Commons as Commons
 import qs.Ui
 import "BitwardenModel.js" as Model
 
@@ -40,7 +41,7 @@ Column {
       textFormat: Text.PlainText
       anchors.verticalCenter: parent.verticalCenter
       text: section.keybind.bound ? "󰄬" : "󰌌"
-      color: section.keybind.bound && section.keybind.live !== false ? Color.accent : section.panel.dim
+      color: section.keybind.bound && section.keybind.live !== false ? Commons.Color.accent : section.panel.dim
       font.family: section.panel.fontFamily
       font.pixelSize: Style.font.body
     }

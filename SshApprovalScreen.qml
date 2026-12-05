@@ -1,5 +1,6 @@
 import QtQuick
 import qs.Commons
+import qs.Commons as Commons
 import qs.Ui
 import "BitwardenModel.js" as Model
 
@@ -97,7 +98,7 @@ Column {
       textFormat: Text.PlainText
       anchors.verticalCenter: parent.verticalCenter
       text: "󰌆"
-      color: Color.accent
+      color: Commons.Color.accent
       font.family: panel.fontFamily
       font.pixelSize: Style.font.body
     }
@@ -118,7 +119,7 @@ Column {
       visible: vault.sshPendingCount > 1
       anchors.verticalCenter: parent.verticalCenter
       text: "1 of " + vault.sshPendingCount
-      color: Color.accent
+      color: Commons.Color.accent
       font.family: panel.fontFamily
       font.pixelSize: Style.font.caption
       font.bold: true

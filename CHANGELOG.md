@@ -13,6 +13,14 @@
 - **Moving through settings no longer shifts the text.** The selected
   category or setting kept its accent bar but also moved its text right;
   every row now leaves room for the bar, so only the bar moves.
+- **The marketplace's security scan can read the plugin again.** It refuses
+  any file over 512 KiB, and `Service.qml` had grown past that. The service is
+  now `Service.qml` on top of `ServiceCore.qml`, with no change in behavior,
+  and a test keeps every scanned file under the limit.
+- **Theme colors are read the way Qt 6.12 expects.** The plugin's views now use
+  `Commons.Color`, like Omarchy's built-in plugins, so Qt 6.12's own `Color`
+  type cannot shadow the theme palette. This also clears the marketplace's
+  `qt612-unqualified-color` warning.
 
 ## [2.0.0] - 2026-12-05
 

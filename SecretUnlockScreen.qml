@@ -1,5 +1,6 @@
 import QtQuick
 import qs.Commons
+import qs.Commons as Commons
 import qs.Ui
 
 // The step before a qs-bitwarden-run card when the vault is locked: the
@@ -125,7 +126,7 @@ Column {
         width: parent.width
         height: loadingText.implicitHeight + Style.space(20)
         radius: Style.cornerRadius
-        color: Util.alpha(Color.popups.text, 0.06)
+        color: Util.alpha(Commons.Color.popups.text, 0.06)
 
         Text {
           id: loadingText
@@ -175,7 +176,7 @@ Column {
       visible: screen.vault.secretUnlockHeld > 1
       anchors.verticalCenter: parent.verticalCenter
       text: screen.vault.secretUnlockHeld + " waiting"
-      color: Color.accent
+      color: Commons.Color.accent
       font.family: screen.panel.fontFamily
       font.pixelSize: Style.font.caption
       font.bold: true

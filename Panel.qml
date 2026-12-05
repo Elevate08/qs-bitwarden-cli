@@ -3,6 +3,7 @@ import QtQuick.Controls
 import QtQuick.Layouts
 import Quickshell
 import qs.Commons
+import qs.Commons as Commons
 import qs.Ui
 import "BitwardenModel.js" as Model
 
@@ -418,15 +419,15 @@ Panel {
   }
 
   // Visual styles
-  readonly property color fg: bar ? bar.foreground : Color.foreground
-  readonly property color urgent: bar ? bar.urgent : Color.urgent
-  readonly property color accent: Color.accent
+  readonly property color fg: bar ? bar.foreground : Commons.Color.foreground
+  readonly property color urgent: bar ? bar.urgent : Commons.Color.urgent
+  readonly property color accent: Commons.Color.accent
   readonly property color dim: Qt.darker(fg, 1.5)
   readonly property color barIconColor: {
-    var base = bar ? bar.barForeground : Color.foreground
-    if (root.vault.status === "unlocked") return Color.accent
+    var base = bar ? bar.barForeground : Commons.Color.foreground
+    if (root.vault.status === "unlocked") return Commons.Color.accent
     if (root.vault.status === "locked" || root.vault.status === "checking") return base
-    return bar ? bar.urgent : Color.urgent
+    return bar ? bar.urgent : Commons.Color.urgent
   }
   readonly property string fontFamily: bar ? bar.fontFamily : Style.font.family
 
@@ -614,8 +615,8 @@ Panel {
   // The box a value of the open item or a generated one is shown in.
   component ValueBox: BorderSurface {
     radius: Style.cornerRadius
-    color: Style.hoverFillFor(root.fg, Color.accent)
-    borderSpec: Border.controlSpec("normal", root.fg, Color.accent)
+    color: Style.hoverFillFor(root.fg, Commons.Color.accent)
+    borderSpec: Border.controlSpec("normal", root.fg, Commons.Color.accent)
   }
 
   // An item-form caption.
@@ -682,7 +683,7 @@ Panel {
       to: numberRow.to
       stepSize: 1
       foreground: root.fg
-      accent: Color.accent
+      accent: Commons.Color.accent
       fontFamily: root.fontFamily
       onModified: function(v) { numberRow.modified(v) }
     }
@@ -702,7 +703,7 @@ Panel {
     text: Model.plainLabel(name + ": " + Model.clipLabel(value, 20))
     iconText: root.vault.openFilterGroup === group ? "󰅀" : glyph
     selected: root.vault.openFilterGroup === group
-    accent: Color.accent
+    accent: Commons.Color.accent
     fontFamily: root.fontFamily
     fontSize: Style.font.caption
     horizontalPadding: Style.space(10)
@@ -752,7 +753,7 @@ Panel {
         y: -(shieldGlyph.baselineOffset + shieldIcon.ink.y)
         text: "󰞀"
         font.pixelSize: Style.bar.iconFont
-        color: root.vault.colorizeIcon ? Color.accent : (bar ? bar.barForeground : Color.foreground)
+        color: root.vault.colorizeIcon ? Commons.Color.accent : (bar ? bar.barForeground : Commons.Color.foreground)
         // NativeRendering, like Omarchy's own glyphs; QtRendering fringed the
         // edges with color.
         renderType: Text.NativeRendering
@@ -769,14 +770,14 @@ Panel {
         Rectangle {
           anchors.fill: parent
           radius: width / 2
-          color: bar ? bar.background : Color.background
+          color: bar ? bar.background : Commons.Color.background
         }
 
         PanelText {
           anchors.centerIn: parent
           text: "󰐕"
           font.pixelSize: Math.round(shieldIcon.badgeSize * 0.8)
-          color: bar ? bar.urgent : Color.urgent
+          color: bar ? bar.urgent : Commons.Color.urgent
           renderType: Text.NativeRendering
         }
       }
@@ -792,14 +793,14 @@ Panel {
         Rectangle {
           anchors.fill: parent
           radius: width / 2
-          color: bar ? bar.background : Color.background
+          color: bar ? bar.background : Commons.Color.background
         }
 
         PanelText {
           anchors.centerIn: parent
           text: "󰌾"
           font.pixelSize: Math.round(shieldIcon.badgeSize * 0.8)
-          color: bar ? bar.barForeground : Color.foreground
+          color: bar ? bar.barForeground : Commons.Color.foreground
           renderType: Text.NativeRendering
         }
       }
@@ -1329,9 +1330,9 @@ Panel {
           visible: root.vault.totpFollowupActive && root.vault.totpFollowupItem !== null
           width: parent.width
           implicitHeight: Style.space(42)
-          color: Util.alpha(Color.accent, 0.2)
+          color: Util.alpha(Commons.Color.accent, 0.2)
           radius: Style.cornerRadius
-          borderSpec: Border.surfaceSpec("menu", "border", Color.accent, 1)
+          borderSpec: Border.surfaceSpec("menu", "border", Commons.Color.accent, 1)
 
           Row {
             anchors.fill: parent
@@ -1342,7 +1343,7 @@ Panel {
             PanelText {
               anchors.verticalCenter: parent.verticalCenter
               text: "󰄬"
-              color: Color.accent
+              color: Commons.Color.accent
               font.pixelSize: Style.font.body
             }
 
@@ -1360,7 +1361,7 @@ Panel {
 
               PanelText {
                 text: root.vault.totpFollowupCode ? ("Code: " + root.vault.totpFollowupCode + " (expires in " + root.vault.totpSecRemaining + "s)") : "Fetching 2FA code..."
-                color: Color.accent
+                color: Commons.Color.accent
                 font.pixelSize: Style.font.caption
               }
             }
@@ -1370,7 +1371,7 @@ Panel {
               anchors.verticalCenter: parent.verticalCenter
               text: "Copy TOTP (Enter)"
               selected: true
-              accent: Color.accent
+              accent: Commons.Color.accent
               fontSize: Style.font.caption
               onClicked: {
                 var item = root.vault.totpFollowupItem
@@ -1393,9 +1394,9 @@ Panel {
           visible: root.vault.status === "unlocked" && (root.vault.rotationActive || saved !== null)
           width: parent.width
           implicitHeight: rotationBannerRow.implicitHeight + Style.space(12)
-          color: Util.alpha(Color.accent, 0.2)
+          color: Util.alpha(Commons.Color.accent, 0.2)
           radius: Style.cornerRadius
-          borderSpec: Border.surfaceSpec("menu", "border", Color.accent, 1)
+          borderSpec: Border.surfaceSpec("menu", "border", Commons.Color.accent, 1)
 
           Row {
             id: rotationBannerRow
@@ -1428,7 +1429,7 @@ Panel {
                   : root.vault.rotationStaged
                   ? "Not saved yet. It is still in the clipboard: Retry save, or Discard. Locking first discards it."
                   : "Generate a password and accept it: it is copied and saved to the vault, the old one kept in history."
-                color: Color.accent
+                color: Commons.Color.accent
                 font.pixelSize: Style.font.caption
                 wrapMode: Text.WordWrap
               }
@@ -1441,7 +1442,7 @@ Panel {
               anchors.verticalCenter: parent.verticalCenter
               text: "Retry save"
               selected: true
-              accent: Color.accent
+              accent: Commons.Color.accent
               fontSize: Style.font.caption
               onClicked: root.vault.saveRotation()
             }
@@ -1453,7 +1454,7 @@ Panel {
               text: "Open Site"
               iconText: "󰏌"
               selected: true
-              accent: Color.accent
+              accent: Commons.Color.accent
               fontSize: Style.font.caption
               onClicked: root.vault.openUrl(rotationBanner.saved.url)
             }
@@ -1477,9 +1478,9 @@ Panel {
           visible: root.vault.sshAgentHelper.source === "development" && root.vault.activeScreen !== "settings"
           width: parent.width
           implicitHeight: sshDevHelperText.implicitHeight + Style.space(12)
-          color: Util.alpha(Color.urgent, 0.15)
+          color: Util.alpha(Commons.Color.urgent, 0.15)
           radius: Style.cornerRadius
-          borderSpec: Border.surfaceSpec("menu", "border", Color.urgent, 1)
+          borderSpec: Border.surfaceSpec("menu", "border", Commons.Color.urgent, 1)
 
           Row {
             anchors.centerIn: parent
@@ -1487,7 +1488,7 @@ Panel {
             spacing: Style.space(8)
             PanelText {
               text: "󰀪"
-              color: Color.urgent
+              color: Commons.Color.urgent
               font.pixelSize: Style.font.body
             }
             PanelText {
@@ -1511,9 +1512,9 @@ Panel {
           visible: root.vault.vaultHelperWarning !== "" && root.vault.activeScreen !== "settings"
           width: parent.width
           implicitHeight: vaultHelperText.implicitHeight + Style.space(12)
-          color: Util.alpha(Color.urgent, 0.15)
+          color: Util.alpha(Commons.Color.urgent, 0.15)
           radius: Style.cornerRadius
-          borderSpec: Border.surfaceSpec("menu", "border", Color.urgent, 1)
+          borderSpec: Border.surfaceSpec("menu", "border", Commons.Color.urgent, 1)
 
           // A helper left stopped (Service.qml stopVaultHelper(), or one that
           // could not be used at start) can be tried again.
@@ -1530,7 +1531,7 @@ Panel {
             spacing: Style.space(8)
             PanelText {
               text: "󰀪"
-              color: Color.urgent
+              color: Commons.Color.urgent
               font.pixelSize: Style.font.body
             }
             PanelText {
@@ -1553,9 +1554,9 @@ Panel {
           visible: root.vault.sshCooldownStatus.active
           width: parent.width
           implicitHeight: sshCooldownBannerBody.implicitHeight + Style.space(12)
-          color: Util.alpha(Color.urgent, 0.15)
+          color: Util.alpha(Commons.Color.urgent, 0.15)
           radius: Style.cornerRadius
-          borderSpec: Border.surfaceSpec("menu", "border", Color.urgent, 1)
+          borderSpec: Border.surfaceSpec("menu", "border", Commons.Color.urgent, 1)
 
           Row {
             anchors.centerIn: parent
@@ -1563,7 +1564,7 @@ Panel {
             spacing: Style.space(8)
             PanelText {
               text: "󰀪"
-              color: Color.urgent
+              color: Commons.Color.urgent
               font.pixelSize: Style.font.body
             }
             Column {
@@ -1626,7 +1627,7 @@ Panel {
                 text: "New Send"
                 iconText: "󰐕"
                 selected: true
-                accent: Color.accent
+                accent: Commons.Color.accent
                 fontSize: Style.font.bodySmall
                 onClicked: root.vault.beginCreateSend()
               }
@@ -1678,9 +1679,9 @@ Panel {
                   implicitHeight: sendRowCol.implicitHeight + Style.space(16)
                   radius: Style.cornerRadius
                   readonly property bool cursored: index === root.vault.sendIndex
-                  color: cursored ? Style.hoverFillFor(root.fg, Color.accent) : "transparent"
+                  color: cursored ? Style.hoverFillFor(root.fg, Commons.Color.accent) : "transparent"
                   borderSpec: Border.surfaceSpec("menu", "border",
-                    cursored ? Color.accent : Qt.rgba(root.fg.r, root.fg.g, root.fg.b, 0.18), 1)
+                    cursored ? Commons.Color.accent : Qt.rgba(root.fg.r, root.fg.g, root.fg.b, 0.18), 1)
 
                   MouseArea {
                     anchors.fill: parent
@@ -1696,7 +1697,7 @@ Panel {
                     PanelText {
                       anchors.verticalCenter: parent.verticalCenter
                       text: modelData.isFile ? "󰈤" : "󰈙"
-                      color: Color.accent
+                      color: Commons.Color.accent
                       font.pixelSize: Style.font.subtitle
                     }
 
@@ -1730,7 +1731,7 @@ Panel {
                         PanelText {
                           visible: modelData.passwordSet
                           text: "\u00b7 󰌾 password"
-                          color: Color.accent
+                          color: Commons.Color.accent
                           font.pixelSize: Style.font.caption
                         }
                       }
@@ -1793,7 +1794,7 @@ Panel {
                   text: "Hide text by default"
                   tooltipText: "The recipient must click to reveal it"
                   selected: root.vault.sendFormHidden
-                  accent: Color.accent
+                  accent: Commons.Color.accent
                   fontSize: Style.font.caption
                   onClicked: root.vault.sendFormHidden = !root.vault.sendFormHidden
                 }
@@ -1835,7 +1836,7 @@ Panel {
                 iconText: root.vault.sendBusy ? "󰑐" : "󰒗"
                 iconSpinning: root.vault.sendBusy
                 selected: true
-                accent: Color.accent
+                accent: Commons.Color.accent
                 enabled: !root.vault.sendBusy
                 onClicked: root.vault.submitCreateSend()
               }
@@ -1870,7 +1871,7 @@ Panel {
               text: modelData.label + (modelData.active ? "  (current)" : "")
               iconText: modelData.active ? "󰄬" : "󰀄"
               selected: root.vault.accountIndex === index
-              accent: Color.accent
+              accent: Commons.Color.accent
               fontFamily: root.fontFamily
               enabled: root.vault.canChangeAccount()
               onClicked: root.vault.switchAccount(modelData.slot)
@@ -1892,7 +1893,7 @@ Panel {
               text: "Add Account"
               iconText: "󰐕"
               selected: root.vault.accountIndex === root.vault.accountRows.length
-              accent: Color.accent
+              accent: Commons.Color.accent
               enabled: root.vault.canChangeAccount() && !root.vault.accountsFull
               onClicked: root.vault.beginAddAccount()
             }
@@ -1969,7 +1970,7 @@ Panel {
                   iconText: root.vault.fpBusy ? "󰑐" : "󰈷"
                   iconSpinning: root.vault.fpBusy
                   selected: true
-                  accent: Color.accent
+                  accent: Commons.Color.accent
                   enabled: !root.vault.fpBusy
                   onClicked: root.vault.submitFingerprintSetup()
                 }
@@ -2031,7 +2032,7 @@ Panel {
                 iconText: "󰏌"
                 fontSize: Style.font.bodySmall
                 selected: true
-                accent: Color.accent
+                accent: Commons.Color.accent
                 enabled: !root.vault.genBusy && root.vault.genValue !== "" && !root.vault.rotationSaving && !root.vault.rotationStaged
                 onClicked: root.vault.acceptRotationPassword(true)
               }
@@ -2060,7 +2061,7 @@ Panel {
                 iconText: "󰄬"
                 fontSize: Style.font.bodySmall
                 selected: true
-                accent: Color.accent
+                accent: Commons.Color.accent
                 enabled: !root.vault.genBusy && root.vault.genValue !== ""
                 onClicked: root.vault.useGeneratedPassword()
               }
@@ -2081,7 +2082,7 @@ Panel {
                   anchors.verticalCenter: parent.verticalCenter
                   width: parent.width - Style.space(90)
                   text: root.vault.genBusy ? "Generating..." : (root.vault.genValue || "-")
-                  color: Color.accent
+                  color: Commons.Color.accent
                   font.pixelSize: Style.font.subtitle
                   font.bold: true
                   wrapMode: Text.WrapAnywhere
@@ -2120,7 +2121,7 @@ Panel {
                 width: parent.width
                 PanelText {
                   text: parent.parent.strength.label
-                  color: Color.accent
+                  color: Commons.Color.accent
                   font.pixelSize: Style.font.caption
                   font.bold: true
                 }
@@ -2142,7 +2143,7 @@ Panel {
                   width: parent.width * parent.parent.strength.fraction
                   height: parent.height
                   radius: height / 2
-                  color: Color.accent
+                  color: Commons.Color.accent
                 }
               }
             }
@@ -2158,7 +2159,7 @@ Panel {
                 text: "Password"
                 iconText: "󰌆"
                 selected: root.vault.genOpts.type === "password"
-                accent: Color.accent
+                accent: Commons.Color.accent
                 fontSize: Style.font.bodySmall
                 onClicked: root.vault.setGenOpt("type", "password")
               }
@@ -2167,7 +2168,7 @@ Panel {
                 text: "Passphrase"
                 iconText: "󰈚"
                 selected: root.vault.genOpts.type === "passphrase"
-                accent: Color.accent
+                accent: Commons.Color.accent
                 fontSize: Style.font.bodySmall
                 onClicked: root.vault.setGenOpt("type", "passphrase")
               }
@@ -2194,28 +2195,28 @@ Panel {
                 PanelButton {
                   text: "A-Z"
                   selected: root.vault.genOpts.uppercase
-                  accent: Color.accent
+                  accent: Commons.Color.accent
                   fontSize: Style.font.bodySmall
                   onClicked: root.vault.setGenOpt("uppercase", !root.vault.genOpts.uppercase)
                 }
                 PanelButton {
                   text: "a-z"
                   selected: root.vault.genOpts.lowercase
-                  accent: Color.accent
+                  accent: Commons.Color.accent
                   fontSize: Style.font.bodySmall
                   onClicked: root.vault.setGenOpt("lowercase", !root.vault.genOpts.lowercase)
                 }
                 PanelButton {
                   text: "0-9"
                   selected: root.vault.genOpts.numbers
-                  accent: Color.accent
+                  accent: Commons.Color.accent
                   fontSize: Style.font.bodySmall
                   onClicked: root.vault.setGenOpt("numbers", !root.vault.genOpts.numbers)
                 }
                 PanelButton {
                   text: "!@#$%^&*"
                   selected: root.vault.genOpts.special
-                  accent: Color.accent
+                  accent: Commons.Color.accent
                   fontSize: Style.font.bodySmall
                   onClicked: root.vault.setGenOpt("special", !root.vault.genOpts.special)
                 }
@@ -2223,7 +2224,7 @@ Panel {
                   text: "Avoid ambiguous"
                   tooltipText: "Exclude characters that are easy to confuse, such as l, 1, I, O and 0"
                   selected: root.vault.genOpts.ambiguous
-                  accent: Color.accent
+                  accent: Commons.Color.accent
                   fontSize: Style.font.bodySmall
                   onClicked: root.vault.setGenOpt("ambiguous", !root.vault.genOpts.ambiguous)
                 }
@@ -2287,14 +2288,14 @@ Panel {
                 PanelButton {
                   text: "Capitalize"
                   selected: root.vault.genOpts.capitalize
-                  accent: Color.accent
+                  accent: Commons.Color.accent
                   fontSize: Style.font.bodySmall
                   onClicked: root.vault.setGenOpt("capitalize", !root.vault.genOpts.capitalize)
                 }
                 PanelButton {
                   text: "Include number"
                   selected: root.vault.genOpts.includeNumber
-                  accent: Color.accent
+                  accent: Commons.Color.accent
                   fontSize: Style.font.bodySmall
                   onClicked: root.vault.setGenOpt("includeNumber", !root.vault.genOpts.includeNumber)
                 }
@@ -2362,7 +2363,7 @@ Panel {
               onTextChanged: root.vault.pinSetupPin = text.replace(/[^0-9]/g, "")
               enabled: !root.vault.pinBusy
               // A short PIN is allowed but flagged in red.
-              accent: root.vault.pinSetupWeak ? root.urgent : Color.accent
+              accent: root.vault.pinSetupWeak ? root.urgent : Commons.Color.accent
               foreground: root.vault.pinSetupWeak ? root.urgent : root.fg
             }
 
@@ -2401,7 +2402,7 @@ Panel {
                 iconText: root.vault.pinBusy ? "󰑐" : "󰄬"
                 iconSpinning: root.vault.pinBusy
                 selected: true
-                accent: Color.accent
+                accent: Commons.Color.accent
                 enabled: !root.vault.pinBusy
                 onClicked: root.vault.submitPinSetup()
               }
@@ -2455,7 +2456,7 @@ Panel {
               radius: Style.cornerRadius
               color: modelData.ready ? "transparent" : Util.alpha(root.urgent, 0.12)
               borderSpec: Border.surfaceSpec("menu", "border",
-                modelData.ready ? Color.accent : root.urgent, 1)
+                modelData.ready ? Commons.Color.accent : root.urgent, 1)
 
               Row {
                 id: depRow
@@ -2466,7 +2467,7 @@ Panel {
                 PanelText {
                   anchors.verticalCenter: parent.verticalCenter
                   text: modelData.ready ? "󰄬" : (modelData.required ? "󰅖" : "󰋗")
-                  color: modelData.ready ? Color.accent : (modelData.required ? root.urgent : root.dim)
+                  color: modelData.ready ? Commons.Color.accent : (modelData.required ? root.urgent : root.dim)
                   font.pixelSize: Style.font.subtitle
                 }
 
@@ -2555,7 +2556,7 @@ Panel {
               text: root.vault.installablePackages.length > 1 ? "Install all missing" : "Install"
               iconText: "󰐕"
               selected: true
-              accent: Color.accent
+              accent: Commons.Color.accent
               tooltipText: root.vault.installHint(root.vault.installablePackages)
               fontSize: Style.font.bodySmall
               onClicked: root.vault.installMissing()
@@ -2616,7 +2617,7 @@ Panel {
                 anchors.verticalCenter: parent.verticalCenter
                 visible: root.vault.settingsFlash !== ""
                 text: "󰄬 " + root.vault.settingsFlash
-                color: Color.accent
+                color: Commons.Color.accent
                 font.pixelSize: Style.font.caption
               }
 
@@ -2703,7 +2704,7 @@ Panel {
                     width: Style.space(3)
                     height: parent.height - Style.space(6)
                     radius: width / 2
-                    color: Color.accent
+                    color: Commons.Color.accent
                     visible: categoryDelegate.cursored
                   }
 
@@ -2715,7 +2716,7 @@ Panel {
                     anchors.verticalCenter: parent.verticalCenter
                     width: Style.space(22)
                     text: categoryDelegate.modelData.icon
-                    color: categoryDelegate.cursored ? Color.accent : root.dim
+                    color: categoryDelegate.cursored ? Commons.Color.accent : root.dim
                     font.family: root.fontFamily
                     font.pixelSize: Style.font.title
                   }
@@ -2754,14 +2755,14 @@ Panel {
                       anchors.verticalCenter: parent.verticalCenter
                       visible: categoryDelegate.status !== ""
                       text: categoryDelegate.status
-                      color: categoryDelegate.modelData.id === "about" ? Color.accent : root.dim
+                      color: categoryDelegate.modelData.id === "about" ? Commons.Color.accent : root.dim
                       font.pixelSize: Style.font.caption
                     }
 
                     PanelText {
                       anchors.verticalCenter: parent.verticalCenter
                       text: "󰅂"
-                      color: categoryDelegate.cursored ? Color.accent : root.dim
+                      color: categoryDelegate.cursored ? Commons.Color.accent : root.dim
                       font.pixelSize: Style.font.body
                     }
                   }
@@ -2808,7 +2809,7 @@ Panel {
               PanelNote {
                 visible: root.vault.updateAvailableVersion !== ""
                 text: "Update available: " + root.vault.updateAvailableVersion
-                color: Color.accent
+                color: Commons.Color.accent
                 font.pixelSize: Style.font.bodySmall
                 font.bold: true
               }
@@ -2863,7 +2864,7 @@ Panel {
                     width: Style.space(3)
                     height: parent.height - Style.space(6)
                     radius: width / 2
-                    color: Color.accent
+                    color: Commons.Color.accent
                     visible: cursored
                   }
 
@@ -2935,7 +2936,7 @@ Panel {
                       checked: modelData.type === "bool" && root.vault.settingValue(modelData)
                       interactive: !blocked
                       foreground: root.fg
-                      accent: Color.accent
+                      accent: Commons.Color.accent
                       onToggled: {
                         if (blocked) return
                         // A PIN must be chosen, with the master password.
@@ -2974,7 +2975,7 @@ Panel {
                       to: modelData.max || 100
                       stepSize: modelData.step || 1
                       foreground: root.fg
-                      accent: Color.accent
+                      accent: Commons.Color.accent
                       fontFamily: root.fontFamily
                       onModified: function(v) { root.vault.writeSetting(modelData.key, v, "int") }
                     }
@@ -3080,7 +3081,7 @@ Panel {
               PanelSectionHeader {
                 textFormat: Text.PlainText
                 text: "DANGER ZONE"
-                foreground: Color.urgent
+                foreground: Commons.Color.urgent
                 fontFamily: root.fontFamily
               }
 
@@ -3158,7 +3159,7 @@ Panel {
           PanelText {
             width: parent.width
             text: "󰌆  An SSH key is needed"
-            color: Color.accent
+            color: Commons.Color.accent
             font.pixelSize: Style.font.body
           }
 
@@ -3404,7 +3405,7 @@ Panel {
 
               PanelText {
                 text: "NEW DEVICE VERIFICATION"
-                color: Color.accent
+                color: Commons.Color.accent
                 font.pixelSize: Style.font.caption
                 font.bold: true
               }
@@ -3431,7 +3432,7 @@ Panel {
                 iconText: root.vault.isLoading ? "󰑐" : "󰌋"
                 iconSpinning: root.vault.isLoading
                 selected: true
-                accent: Color.accent
+                accent: Commons.Color.accent
                 enabled: !root.vault.isLoading
                 onClicked: root.vault.submitDeviceVerification()
               }
@@ -3466,7 +3467,7 @@ Panel {
 
               PanelText {
                 text: "TWO-STEP METHOD"
-                color: Color.accent
+                color: Commons.Color.accent
                 font.pixelSize: Style.font.caption
                 font.bold: true
               }
@@ -3519,7 +3520,7 @@ Panel {
                 text: root.vault.login2faMethodLabel
                   ? "TWO-STEP CODE (" + root.vault.login2faMethodLabel.toUpperCase() + ")"
                   : "TWO-STEP VERIFICATION CODE (2FA)"
-                color: Color.accent
+                color: Commons.Color.accent
                 font.pixelSize: Style.font.caption
                 font.bold: true
               }
@@ -3568,7 +3569,7 @@ Panel {
               iconText: root.vault.logoutCleanupFailed ? "󰑐" : ((root.vault.logoutPending || root.vault.isLoading) ? "󰑐" : "󰌋")
               iconSpinning: !root.vault.logoutCleanupFailed && (root.vault.logoutPending || root.vault.isLoading)
               selected: true
-              accent: Color.accent
+              accent: Commons.Color.accent
               enabled: root.vault.logoutCleanupFailed || (!root.vault.logoutPending && !root.vault.isLoading)
               onClicked: root.vault.logoutCleanupFailed ? root.vault.retryLogoutCleanup() : root.vault.submitLogin()
             }
@@ -3630,7 +3631,7 @@ Panel {
               iconText: root.vault.logoutCleanupFailed ? "󰑐" : ((root.vault.logoutPending || root.vault.isLoading) ? "󰑐" : "󰌋")
               iconSpinning: !root.vault.logoutCleanupFailed && (root.vault.logoutPending || root.vault.isLoading)
               selected: true
-              accent: Color.accent
+              accent: Commons.Color.accent
               enabled: root.vault.logoutCleanupFailed || (!root.vault.logoutPending && !root.vault.isLoading)
               onClicked: root.vault.logoutCleanupFailed ? root.vault.retryLogoutCleanup() : root.vault.submitLogin()
             }
@@ -3644,7 +3645,7 @@ Panel {
               text: root.vault.loginDeviceVerification
                 ? "Device verification needs a terminal:"
                 : "Prefer interactive TTY login?"
-              color: root.vault.loginDeviceVerification ? Color.accent : root.dim
+              color: root.vault.loginDeviceVerification ? Commons.Color.accent : root.dim
               font.pixelSize: Style.font.caption
               font.bold: root.vault.loginDeviceVerification
               anchors.verticalCenter: parent.verticalCenter
@@ -3653,7 +3654,7 @@ Panel {
               text: root.vault.loginDeviceVerification ? "Finish in Terminal" : "Launch Terminal"
               iconText: "󰞷"
               selected: root.vault.loginDeviceVerification
-              accent: Color.accent
+              accent: Commons.Color.accent
               fontSize: Style.font.caption
               onClicked: root.vault.launchTerminalLogin()
             }
@@ -3831,14 +3832,14 @@ Panel {
                 implicitWidth: searchChipText.implicitWidth + Style.space(16)
                 implicitHeight: Style.space(22)
                 radius: height / 2
-                color: searchChipMouse.containsMouse ? Style.hoverFillFor(root.fg, Color.accent) : Style.selectedFillFor(root.fg, Color.accent)
-                borderSpec: Border.controlSpec("normal", Color.accent, Color.accent)
+                color: searchChipMouse.containsMouse ? Style.hoverFillFor(root.fg, Commons.Color.accent) : Style.selectedFillFor(root.fg, Commons.Color.accent)
+                borderSpec: Border.controlSpec("normal", Commons.Color.accent, Commons.Color.accent)
 
                 PanelText {
                   id: searchChipText
                   anchors.centerIn: parent
                   text: modelData.label + "  \u00D7"
-                  color: Color.accent
+                  color: Commons.Color.accent
                   font.pixelSize: Style.font.caption
                   font.bold: true
                 }
@@ -3866,8 +3867,8 @@ Panel {
             width: parent.width
             implicitHeight: Style.space(28)
             radius: Style.cornerRadius
-            color: Style.selectedFillFor(root.fg, Color.accent)
-            borderSpec: Border.controlSpec("normal", Color.accent, Color.accent)
+            color: Style.selectedFillFor(root.fg, Commons.Color.accent)
+            borderSpec: Border.controlSpec("normal", Commons.Color.accent, Commons.Color.accent)
 
             // A RowLayout, so the label (a window title) takes whatever width
             // is left.
@@ -3880,7 +3881,7 @@ Panel {
               PanelText {
                 Layout.alignment: Qt.AlignVCenter
                 text: "󰌠"
-                color: Color.accent
+                color: Commons.Color.accent
                 font.pixelSize: Style.font.bodySmall
               }
 
@@ -3890,7 +3891,7 @@ Panel {
                 // "Title", not "site": a page writes its own title, so this
                 // names what the title says, never a verified address.
                 text: "Matches window title: " + (root.vault.detectedContext ? root.vault.detectedContext.displayName : "active window")
-                color: Color.accent
+                color: Commons.Color.accent
                 font.pixelSize: Style.font.caption
                 font.bold: true
                 elide: Text.ElideRight
@@ -3987,10 +3988,10 @@ Panel {
                   implicitHeight: Style.space(46)
                   radius: Style.cornerRadius
                   color: isSelected
-                    ? Style.selectedFillFor(root.fg, Color.accent)
-                    : (isHovered ? Style.hoverFillFor(root.fg, Color.accent) : "transparent")
+                    ? Style.selectedFillFor(root.fg, Commons.Color.accent)
+                    : (isHovered ? Style.hoverFillFor(root.fg, Commons.Color.accent) : "transparent")
                   borderSpec: isSelected
-                    ? Border.controlSpec("selected", root.fg, Color.accent)
+                    ? Border.controlSpec("selected", root.fg, Commons.Color.accent)
                     : Border.none()
 
                   Row {
@@ -4007,7 +4008,7 @@ Panel {
                       pending: Boolean(itemData.pending)
                       showWebsiteIcons: root.vault.showWebsiteIcons
                       serverUrl: root.vault.accountServer
-                      color: itemData.favorite ? Color.accent : root.fg
+                      color: itemData.favorite ? Commons.Color.accent : root.fg
                       pendingColor: root.dim
                       fontFamily: root.fontFamily
                       size: Style.space(24)
@@ -4043,7 +4044,7 @@ Panel {
                           textFormat: Text.PlainText
                           visible: itemData.favorite
                           text: "★"
-                          color: Color.accent
+                          color: Commons.Color.accent
                           font.pixelSize: Style.font.bodySmall
                           anchors.verticalCenter: parent.verticalCenter
                         }
@@ -4074,7 +4075,7 @@ Panel {
                         PanelText {
                           visible: Boolean(itemData.isSuggested)
                           text: root.vault.learnedIds[itemData.id] ? "󰐾 Suggested" : "󰌠 Suggested"
-                          color: Color.accent
+                          color: Commons.Color.accent
                           font.pixelSize: Style.font.caption
                           font.bold: true
                         }
@@ -4082,7 +4083,7 @@ Panel {
                         PanelText {
                           visible: Boolean(itemData.organizationId)
                           text: "󰓹 Org"
-                          color: Color.accent
+                          color: Commons.Color.accent
                           font.pixelSize: Style.font.caption
                           font.bold: true
                         }
@@ -4291,7 +4292,7 @@ Panel {
                 text: root.splitView ? "" : (pinned ? "Suggested here" : "Suggest here")
                 iconText: pinned ? "󰐾" : "󰐽"
                 selected: pinned
-                accent: Color.accent
+                accent: Commons.Color.accent
                 // Window titles are untrusted; tooltips auto-detect markup.
                 tooltipText: Model.plainLabel((pinned ? "Stop suggesting this for " : "Always suggest this for ")
                   + (root.vault.detectedContext ? root.vault.detectedContext.displayName : ""))
@@ -4338,7 +4339,7 @@ Panel {
                 text: root.splitView ? "" : "Delete"
                 iconText: "󰆴"
                 tooltipText: root.splitView ? "Delete (x)" : ""
-                accent: Color.urgent
+                accent: Commons.Color.urgent
                 fontSize: Style.font.bodySmall
                 onClicked: {
                   root.vault.engagePreview()
@@ -4352,9 +4353,9 @@ Panel {
               visible: root.vault.showDeleteConfirm
               width: parent.width
               implicitHeight: deleteConfirmLayout.implicitHeight + Style.space(28)
-              color: Util.alpha(Color.urgent, 0.15)
+              color: Util.alpha(Commons.Color.urgent, 0.15)
               radius: Style.cornerRadius
-              borderSpec: Border.surfaceSpec("menu", "border", Color.urgent, 1)
+              borderSpec: Border.surfaceSpec("menu", "border", Commons.Color.urgent, 1)
 
               // One line normally; beside the list the pane is too narrow, so
               // the question sits above its buttons.
@@ -4378,7 +4379,7 @@ Panel {
                   text: "Confirm Delete"
                   iconText: "󰆴"
                   selected: true
-                  accent: Color.urgent
+                  accent: Commons.Color.urgent
                   fontSize: Style.font.caption
                   onClicked: root.vault.deleteCurrentItem()
                 }
@@ -4397,9 +4398,9 @@ Panel {
               visible: root.vault.pendingShare !== null
               width: parent.width
               implicitHeight: shareConfirmColumn.implicitHeight + Style.space(28)
-              color: Util.alpha(Color.accent, 0.12)
+              color: Util.alpha(Commons.Color.accent, 0.12)
               radius: Style.cornerRadius
-              borderSpec: Border.surfaceSpec("menu", "border", Color.accent, 1)
+              borderSpec: Border.surfaceSpec("menu", "border", Commons.Color.accent, 1)
 
               Column {
                 id: shareConfirmColumn
@@ -4437,7 +4438,7 @@ Panel {
                       text: modelData.label + " (" + (index + 1) + ")"
                       iconText: "󰒗"
                       selected: true
-                      accent: Color.accent
+                      accent: Commons.Color.accent
                       fontSize: Style.font.caption
                       onClicked: root.vault.confirmShareViaSend(modelData.id)
                     }
@@ -4484,7 +4485,7 @@ Panel {
                     item: root.vault.detailItem
                     showWebsiteIcons: root.vault.showWebsiteIcons
                     serverUrl: root.vault.accountServer
-                    color: (root.vault.detailItem && root.vault.detailItem.favorite) ? Color.accent : root.fg
+                    color: (root.vault.detailItem && root.vault.detailItem.favorite) ? Commons.Color.accent : root.fg
                     fontFamily: root.fontFamily
                     size: Style.space(36)
                     glyphSize: Style.space(31)
@@ -4515,7 +4516,7 @@ Panel {
                         // An SSH key is read-only: its star only reports.
                         visible: Boolean(root.vault.detailItem && (starred || root.vault.detailItem.typeCode !== 5))
                         text: starred ? "★" : "☆"
-                        color: starred ? Color.accent : root.dim
+                        color: starred ? Commons.Color.accent : root.dim
                         font.pixelSize: Style.font.body
 
                         MouseArea {
@@ -4545,7 +4546,7 @@ Panel {
                       PanelText {
                         visible: Boolean(root.vault.detailItem && root.vault.detailItem.organizationId)
                         text: "• Shared Organization"
-                        color: Color.accent
+                        color: Commons.Color.accent
                         font.pixelSize: Style.font.caption
                       }
                       PanelText {
@@ -4737,7 +4738,7 @@ Panel {
                     Item { Layout.fillWidth: true }
                     PanelText {
                       text: root.vault.totpSecRemaining + "s"
-                      color: Color.accent
+                      color: Commons.Color.accent
                       font.pixelSize: Style.font.caption
                       font.bold: true
                       Layout.alignment: Qt.AlignVCenter
@@ -4754,7 +4755,7 @@ Panel {
                       height: Style.space(3)
                       radius: Style.cornerRadius
                       width: parent.width * (root.vault.totpSecRemaining / 30.0)
-                      color: Color.accent
+                      color: Commons.Color.accent
                     }
 
                     Row {
@@ -4768,7 +4769,7 @@ Panel {
                         text: root.asksMasterPassword(root.vault.detailItem) && !root.vault.isFieldRevealed("totp")
                           ? "\u2022\u2022\u2022 \u2022\u2022\u2022"
                           : (root.vault.liveTotp ? (root.vault.liveTotp.length === 6 ? root.vault.liveTotp.slice(0, 3) + " " + root.vault.liveTotp.slice(3) : root.vault.liveTotp) : "Loading...")
-                        color: Color.accent
+                        color: Commons.Color.accent
                         font.pixelSize: Style.font.title
                         font.bold: true
                         font.letterSpacing: 2.0
@@ -5336,7 +5337,7 @@ Panel {
                 text: root.vault.openFilterGroup === "folders" ? "󰉋"
                     : root.vault.openFilterGroup === "organizations" ? "󰦑"
                     : "󰀻"
-                color: Color.accent
+                color: Commons.Color.accent
                 font.pixelSize: Style.font.bodySmall
               }
 
@@ -5345,7 +5346,7 @@ Panel {
                 text: root.vault.openFilterGroup === "folders" ? "FOLDERS"
                     : root.vault.openFilterGroup === "organizations" ? "ORGANIZATIONS"
                     : "TYPES"
-                color: Color.accent
+                color: Commons.Color.accent
                 font.pixelSize: Style.font.caption
                 font.bold: true
               }
@@ -5396,11 +5397,11 @@ Panel {
                     implicitHeight: root.vault.filterRowHeight
                     radius: Style.cornerRadius
                     readonly property bool cursored: index === root.vault.filterOptionIndex
-                    color: modelData.active ? Style.selectedFillFor(root.fg, Color.accent)
-                         : (cursored || optionMouse.containsMouse) ? Style.hoverFillFor(root.fg, Color.accent)
+                    color: modelData.active ? Style.selectedFillFor(root.fg, Commons.Color.accent)
+                         : (cursored || optionMouse.containsMouse) ? Style.hoverFillFor(root.fg, Commons.Color.accent)
                          : "transparent"
                     borderSpec: Border.surfaceSpec("menu", "border",
-                      (modelData.active || cursored) ? Color.accent : "transparent",
+                      (modelData.active || cursored) ? Commons.Color.accent : "transparent",
                       (modelData.active || cursored) ? 1 : 0)
 
                     MouseArea {
@@ -5421,7 +5422,7 @@ Panel {
                       PanelText {
                         anchors.verticalCenter: parent.verticalCenter
                         text: modelData.icon
-                        color: modelData.active ? Color.accent : root.dim
+                        color: modelData.active ? Commons.Color.accent : root.dim
                         font.pixelSize: Style.font.body
                       }
 
@@ -5429,7 +5430,7 @@ Panel {
                         anchors.verticalCenter: parent.verticalCenter
                         width: parent.width - Style.space(50)
                         text: modelData.label
-                        color: modelData.active ? Color.accent : root.fg
+                        color: modelData.active ? Commons.Color.accent : root.fg
                         font.pixelSize: Style.font.bodySmall
                         font.bold: modelData.active
                         elide: Text.ElideRight
@@ -5439,7 +5440,7 @@ Panel {
                         anchors.verticalCenter: parent.verticalCenter
                         visible: modelData.active
                         text: "󰄬"
-                        color: Color.accent
+                        color: Commons.Color.accent
                         font.pixelSize: Style.font.bodySmall
                       }
                     }
@@ -5698,7 +5699,7 @@ Panel {
                   text: Model.plainLabel(root.vault.formFolderLabel())
                   iconText: root.vault.formPicker === "folder" ? "\u{F0140}" : "\u{F024B}"
                   selected: root.vault.formPicker === "folder"
-                  accent: Color.accent
+                  accent: Commons.Color.accent
                   fontSize: Style.font.bodySmall
                   leftAlign: true
                   onClicked: root.vault.toggleFormPicker("folder")
@@ -5777,7 +5778,7 @@ Panel {
                   text: Model.plainLabel(root.vault.formOrgLabel())
                   iconText: root.vault.formPicker === "organization" ? "\u{F0140}" : "\u{F0991}"
                   selected: root.vault.formPicker === "organization"
-                  accent: Color.accent
+                  accent: Commons.Color.accent
                   fontSize: Style.font.bodySmall
                   leftAlign: true
                   onClicked: root.vault.toggleFormPicker("organization")
@@ -6127,7 +6128,7 @@ Panel {
                 PanelButton {
                   text: root.vault.formFavorite ? "★ In Favorites" : "☆ Add to Favorites"
                   selected: root.vault.formFavorite
-                  accent: Color.accent
+                  accent: Commons.Color.accent
                   fontSize: Style.font.bodySmall
                   onClicked: root.vault.formFavorite = !root.vault.formFavorite
                 }
@@ -6151,7 +6152,7 @@ Panel {
                 iconText: root.vault.isLoading ? "󰑐" : "󰄬"
                 iconSpinning: root.vault.isLoading
                 selected: true
-                accent: Color.accent
+                accent: Commons.Color.accent
                 enabled: !root.vault.isLoading && root.vault.formPicker === ""
                 onClicked: root.vault.saveItemForm()
               }
@@ -6271,7 +6272,7 @@ Panel {
 
         Rectangle {
           anchors.fill: parent
-          color: Color.menu.scrim
+          color: Commons.Color.menu.scrim
         }
 
         // Nothing underneath is reachable while it is open; a click outside
@@ -6289,8 +6290,8 @@ Panel {
           width: Math.min(parent.width - Style.space(24), Style.space(380))
           implicitHeight: paletteContent.implicitHeight + Style.space(24)
           radius: Style.cornerRadius
-          color: Color.popups.background
-          borderSpec: Border.surfaceSpec("popups", "border", Color.accent, 1)
+          color: Commons.Color.popups.background
+          borderSpec: Border.surfaceSpec("popups", "border", Commons.Color.accent, 1)
 
           MouseArea { anchors.fill: parent }
 
@@ -6302,7 +6303,7 @@ Panel {
 
             PanelText {
               text: "\u{F0AE7}  Actions"
-              color: Color.accent
+              color: Commons.Color.accent
               font.pixelSize: Style.font.body
               font.bold: true
             }
@@ -6353,9 +6354,9 @@ Panel {
                     implicitHeight: actionPalette.rowHeight
                     radius: Style.cornerRadius
                     readonly property bool cursored: index === actionPalette.cursor
-                    color: (cursored || rowMouse.containsMouse) ? Style.hoverFillFor(root.fg, Color.accent) : "transparent"
+                    color: (cursored || rowMouse.containsMouse) ? Style.hoverFillFor(root.fg, Commons.Color.accent) : "transparent"
                     borderSpec: Border.surfaceSpec("menu", "border",
-                      cursored ? Color.accent : "transparent", cursored ? 1 : 0)
+                      cursored ? Commons.Color.accent : "transparent", cursored ? 1 : 0)
 
                     MouseArea {
                       id: rowMouse
@@ -6373,7 +6374,7 @@ Panel {
                       anchors.right: keyHint.left
                       anchors.rightMargin: Style.space(8)
                       text: modelData.label
-                      color: cursored ? Color.accent : root.fg
+                      color: cursored ? Commons.Color.accent : root.fg
                       font.pixelSize: Style.font.bodySmall
                       font.bold: cursored
                       elide: Text.ElideRight
@@ -6413,7 +6414,7 @@ Panel {
         errorMessage: root.vault.errorMessage
         statusSuppressed: root.vault.totpFollowupActive
         foreground: root.fg
-        surfaceColor: root.bar ? root.bar.background : Color.background
+        surfaceColor: root.bar ? root.bar.background : Commons.Color.background
         accentColor: root.accent
         urgentColor: root.urgent
         fontFamily: root.fontFamily

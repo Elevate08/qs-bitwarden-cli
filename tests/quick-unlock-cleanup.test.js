@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Behavioral advisory regressions. REVIEW_SOURCE_ROOT permits the same tests
 // to execute the immutable baseline's functions, without expecting new APIs.
-const { createSuite, functionBody } = require("./harness")
+const { createSuite, functionBody, serviceFiles } = require("./harness")
 const fs = require("fs")
 const path = require("path")
 const { spawnSync } = require("child_process")
@@ -11,7 +11,7 @@ const read = file => fs.readFileSync(path.join(sourceRoot, file), "utf8")
 const src = read("BitwardenModel.js").replace(/^\.pragma library\s*$/m, "")
 const exportsList = [...src.matchAll(/^(?:function\s+(\w+)|var\s+(\w+))/gm)].map(m => m[1] || m[2])
 const Model = new Function(src + "\nreturn {" + exportsList.join(",") + "}")()
-const service = read("Service.qml")
+const service = serviceFiles.map(read).join("\n")
 const { check, eq, done } = createSuite("quick-unlock-cleanup")
 function bind(v, text, names) {
   const bodies = names.map(n => functionBody(text, n))

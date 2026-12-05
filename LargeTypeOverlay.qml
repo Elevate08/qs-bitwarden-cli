@@ -2,6 +2,7 @@ import QtQuick
 import Quickshell
 import Quickshell.Wayland
 import qs.Commons
+import qs.Commons as Commons
 import qs.Ui
 import "BitwardenModel.js" as Model
 
@@ -30,9 +31,9 @@ PanelWindow {
   }
 
   function kindColor(kind) {
-    if (kind === "digit") return Color.accent
-    if (kind === "letter") return Color.popups.text
-    return Color.urgent
+    if (kind === "digit") return Commons.Color.accent
+    if (kind === "letter") return Commons.Color.popups.text
+    return Commons.Color.urgent
   }
 
   screen: anchorItem && anchorItem.QsWindow.window ? anchorItem.QsWindow.window.screen : null
@@ -77,7 +78,7 @@ PanelWindow {
 
   Rectangle {
     anchors.fill: parent
-    color: Color.menu.scrim
+    color: Commons.Color.menu.scrim
   }
 
   MouseArea {
@@ -91,8 +92,8 @@ PanelWindow {
     height: overlay.cardHeight
     anchors.centerIn: parent
     radius: Style.cornerRadius
-    color: Color.popups.background
-    borderSpec: Border.surfaceSpec("popups", "border", Color.popups.border,
+    color: Commons.Color.popups.background
+    borderSpec: Border.surfaceSpec("popups", "border", Commons.Color.popups.border,
       Math.max(1, Style.space(2)))
     padding: Style.spacing.panelPadding
 
@@ -129,7 +130,7 @@ PanelWindow {
             textFormat: Text.PlainText
             width: parent.width
             text: overlay.vault.largeTypeTitle
-            color: Color.popups.text
+            color: Commons.Color.popups.text
             font.family: overlay.panel.fontFamily
             font.pixelSize: Style.font.title
             font.bold: true
@@ -140,7 +141,7 @@ PanelWindow {
             textFormat: Text.PlainText
             width: parent.width
             text: overlay.vault.largeTypeLabel
-            color: Color.accent
+            color: Commons.Color.accent
             font.family: overlay.panel.fontFamily
             font.pixelSize: Style.font.bodySmall
             elide: Text.ElideRight
@@ -198,9 +199,9 @@ PanelWindow {
               width: Style.space(40)
               height: Style.space(66)
               radius: Style.cornerRadius
-              color: Style.hoverFillFor(Color.popups.text, Color.accent)
+              color: Style.hoverFillFor(Commons.Color.popups.text, Commons.Color.accent)
               border.width: modelData.kind === "space" ? 1 : 0
-              border.color: Color.urgent
+              border.color: Commons.Color.urgent
 
               Text {
                 textFormat: Text.PlainText
@@ -225,7 +226,7 @@ PanelWindow {
                 anchors.bottomMargin: Style.space(4)
                 anchors.horizontalCenter: parent.horizontalCenter
                 text: cell.modelData.index
-                color: Color.popups.text
+                color: Commons.Color.popups.text
                 opacity: 0.6
                 font.family: "monospace"
                 font.pixelSize: Style.font.caption
@@ -242,7 +243,7 @@ PanelWindow {
         width: parent.width
         horizontalAlignment: Text.AlignRight
         text: "Closes in " + overlay.vault.largeTypeSecondsLeft + "s"
-        color: Color.popups.text
+        color: Commons.Color.popups.text
         opacity: 0.6
         font.family: overlay.panel.fontFamily
         font.pixelSize: Style.font.caption

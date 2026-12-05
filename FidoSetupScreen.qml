@@ -1,5 +1,6 @@
 import QtQuick
 import qs.Commons
+import qs.Commons as Commons
 import qs.Ui
 
 // SCREEN: FIDO2 unlock setup, from the Security settings. Asks for the master
@@ -60,7 +61,7 @@ Column {
         text: "Set up FIDO2"
         iconText: "󰟵"
         selected: true
-        accent: Color.accent
+        accent: Commons.Color.accent
         fontFamily: panel.fontFamily
         onClicked: vault.runFidoSetup()
       }
@@ -106,7 +107,7 @@ Column {
       visible: vault.fidoSetupError !== ""
       width: parent.width
       text: vault.fidoSetupError
-      color: Color.urgent
+      color: Commons.Color.urgent
       font.family: panel.fontFamily
       font.pixelSize: Style.font.bodySmall
       wrapMode: Text.WordWrap
@@ -121,7 +122,7 @@ Column {
         iconText: vault.fidoBusy ? "󰑐" : "󰟵"
         iconSpinning: vault.fidoBusy
         selected: true
-        accent: Color.accent
+        accent: Commons.Color.accent
         fontFamily: panel.fontFamily
         enabled: !vault.fidoBusy
         onClicked: vault.submitFidoSetup()
