@@ -1870,6 +1870,11 @@ Item {
   property var secretSocket: ({ enabled: false, path: "", error: "" })
   property var secretPrompt: null         // the request on the card (Model.secretPromptView)
   property var secretPromptQueue: []      // secretRequest events waiting behind it
+  // The card's picks among items that share a name, { "<reference index>":
+  // "<item id>" }: made only by the person at the card, never preselected,
+  // and dropped with the request.
+  property var secretPromptPicks: ({})
+  readonly property bool secretPicksComplete: Model.secretPicksComplete(secretPrompt, secretPromptPicks)
   readonly property int secretPendingCount: (secretPrompt !== null ? 1 : 0) + secretPromptQueue.length
   // The request waiting for an unlock (Model.secretUnlockView), stamped with
   // the helper run that raised it: a helper numbers its requests itself, so
@@ -2301,10 +2306,14 @@ Item {
     return secretInjectionHeadlessUnlock && status === "unlocked" && secretTerminalUnlockEpoch === vaultEpoch
   }
 
-  // Approved once, never a grant, and said at the desktop afterwards.
+  // Approved once, never a grant, and said at the desktop afterwards. A
+  // name several items share needs a pick nobody is here to make: the
+  // helper refuses it, saying to use the id, so nothing is said as given.
   function autoApproveSecretRequest(message) {
     vaultHelperProc.write(Model.secretDecisionLine(message.id, "allowOnce"))
-    Quickshell.execDetached(Model.secretAutoApprovedNoticeCommand(message))
+    if (Model.secretPromptView(message).ambiguousCount === 0) {
+      Quickshell.execDetached(Model.secretAutoApprovedNoticeCommand(message))
+    }
   }
 
   // A request the desktop cannot answer, the screen being locked: kept for
@@ -2460,7 +2469,8 @@ Item {
   }
 
   function showSecretPrompt(message) {
-    var view = Model.secretPromptView(message)
+    var view = Model.secretPromptRows(Model.secretPromptView(message), items, folders, organizations)
+    secretPromptPicks = ({})
     secretPromptStartedMs = Date.now()
     secretPromptRemainingSec = Math.ceil(view.deadlineMs / 1000)
     secretPrompt = view
@@ -2470,20 +2480,36 @@ Item {
     var next = secretPromptQueue.length > 0 ? secretPromptQueue[0] : null
     secretPromptQueue = secretPromptQueue.slice(1)
     if (next) showSecretPrompt(next)
-    else secretPrompt = null
+    else {
+      secretPrompt = null
+      secretPromptPicks = ({})
+    }
   }
 
   function dismissSecretPrompts() {
     endSecretUnlock()
     secretPromptQueue = []
     secretPrompt = null
+    secretPromptPicks = ({})
   }
 
-  // `decision`: "deny", "allowOnce" or "allowWindow" (only when offered).
+  // The card's choice of `itemId` for the item at `index`, one of those the
+  // helper offered for a name several items share.
+  function pickSecretCandidate(index, itemId) {
+    var entry = secretPrompt !== null ? secretPrompt.items[index] : null
+    if (!entry || !entry.ambiguous || entry.candidates.indexOf(itemId) === -1) return
+    var picks = Object.assign({}, secretPromptPicks)
+    picks[String(index)] = itemId
+    secretPromptPicks = picks
+  }
+
+  // `decision`: "deny", "allowOnce" or "allowWindow" (only when offered). An
+  // approval waits for a pick for every name several items share.
   function answerSecretRequest(decision) {
     if (secretPrompt === null) return
     if (decision === "allowWindow" && !secretPrompt.grantOffered) return
-    var line = Model.secretDecisionLine(secretPrompt.id, decision)
+    if (decision !== "deny" && !Model.secretPicksComplete(secretPrompt, secretPromptPicks)) return
+    var line = Model.secretDecisionLine(secretPrompt.id, decision, decision === "deny" ? null : secretPromptPicks)
     if (line !== "" && vaultHelperActive) vaultHelperProc.write(line)
     advanceSecretPrompt()
   }

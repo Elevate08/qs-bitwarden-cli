@@ -13,6 +13,8 @@
 //   panel's limit) and, under a locked screen, unlocks with the right one;
 //   "Lock when the screen locks" leaves that unlock alone, and a `read` is
 //   then approved without a card, with a notification;
+// - a `read` by a name two items share shows both on the card, and approve
+//   waits until one is picked; the picked one's value is printed;
 // - an unlock at the desktop is locked again by the next screen lock.
 //
 // Uses the vault helper and qs-bitwarden-run built from the checkout when
@@ -95,6 +97,26 @@ try {
   const answered = waitFor(held)
   check("approved, the value is printed", answered && answered.code === 0 && answered.out === PASSWORD,
     JSON.stringify(answered))
+
+  // --- a name two items share: picked on the card ---
+  const twin = n => `{"object":"item","id":"twin-${n}","organizationId":null,"folderId":null,"type":1,"name":"Twin","notes":null,"favorite":false,"reprompt":0,"login":{"username":"${n}","password":"twin-pw-${n}","totp":null,"uris":[]},"collectionIds":[],"revisionDate":"2026-01-01T00:00:00.000Z"}`
+  fs.writeFileSync(path.join(data, "fake-extra-items"), [twin(1), twin(2)].join(","))
+  shell.q("reload")
+  shell.expect("two more items, both named Twin", s => s.items.length === 3)
+  const twinRead = read("bw://Twin/password")
+  shell.expect("the card offers both to pick from",
+    s => s.secret.prompt !== null && JSON.stringify(s.secret.candidates) === '[["twin-1","twin-2"]]')
+  shell.q("approveSecret")
+  sleep(500)
+  check("approve waits for a pick", twinRead() === null, JSON.stringify(twinRead()))
+  shell.q("pickSecret", "0", "twin-2")
+  shell.q("approveSecret")
+  const twinAnswered = waitFor(twinRead)
+  check("the picked item's value is printed", twinAnswered && twinAnswered.code === 0 && twinAnswered.out === "twin-pw-2",
+    JSON.stringify(twinAnswered))
+  fs.rmSync(path.join(data, "fake-extra-items"))
+  shell.q("reload")
+  shell.expect("back to the one item", s => s.items.length === 1)
 
   shell.q("lock")
   shell.expect("locks again", s => s.status === "locked" && /^1:120:locked:t/.test(s.secret.sent))

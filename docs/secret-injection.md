@@ -90,8 +90,9 @@ bw://<item>/<field>
 ```
 
 - **item**: the item's id or its exact name. A name may contain slashes, so
-  the field is whatever follows the last `/`. A name that two items share is
-  refused; use the id instead.
+  the field is whatever follows the last `/`. A name that several items
+  share is answered by the item you pick on the card
+  ([Duplicate names](#duplicate-names)); the id avoids the question.
 - **field**: one of `password`, `username`, `totp` (the current code),
   `notes`, `number` (a card's number), `code` (a card's security code) or
   `custom:<name>` (a custom field, text, hidden, boolean or linked).
@@ -703,8 +704,9 @@ The card names the program that asked, the command (for `run`), and every
 item and field. It never shows a value. The program is the executable the
 system reports for the process on the socket. The card says it is "reported
 by the system, not verified": a program running as you can make that path
-say what it likes. An item that does not exist, or a name that two items
-share, is marked on the card, and approving it still gives nothing.
+say what it likes. Each item shows its website icon when **Show website
+icons** is on. An item that does not exist is marked on the card, and
+approving it still gives nothing.
 
 Deny is focused. The approve buttons wait 800 ms after the card appears, so
 keys typed in another window are not taken as an answer. Escape or a click
@@ -714,6 +716,29 @@ and command, until the window ends (Settings → Approve for this long; 0
 turns it off). Grants are listed in Settings, where you can revoke them.
 They are held only in the vault helper's memory. They end on lock, on any
 change to the vault list (a sync or an edit), and when the helper exits.
+
+### Duplicate names
+
+A reference by a name that several items share (`bw://GitHub/password` with
+two items named GitHub) lists each of them on the card: website icon, name,
+username (or what the panel shows under the name) and folder or
+organization. The approve buttons stay disabled until you pick one for each
+such reference, and the value comes from the item you picked. The program
+asking only names the reference; it cannot choose the item, and the helper
+gives only an item it offered for that name. A grant (**Approve Nm**)
+remembers the pick: the same request gets the same item until the window
+ends, and if that item is renamed or deleted, the grant stops answering and
+the card comes back. More than 20 items with one name are not offered:
+that reference is refused (`more than one item has this name`). A reference
+that needs a pick, approved where nobody can pick, is refused with:
+
+```
+more than one item is named GitHub: use the item id (Ctrl+K → Copy bw:// reference in the panel)
+```
+
+That is the case for `qs-bitwarden-run approve` and for the approval after a
+terminal unlock under a locked screen. The id never changes when an item is
+renamed, so a reference by id is the steadier choice for scripts.
 
 A request waits two minutes for an answer, counted from when it arrived. On
 a locked vault the unlock comes out of the same two minutes. Four can wait at
@@ -804,12 +829,17 @@ Approve request 7 once with your PIN:
 ```
 
 It unlocks the vault first if it is locked. It approves that one request,
-once: it never makes a grant. With several requests waiting and no id, it
-lists them and asks you to name one. It reads only from a terminal, never
-stdin, so a relayed PIN can unlock the vault but cannot approve. The panel
-shows a desktop notification for each request approved this way, naming the
-program and the items, so an approval you did not make shows up at the
-desktop afterwards.
+once: it never makes a grant. It cannot pick among items that share a name
+([Duplicate names](#duplicate-names)). A request on the card that needs a
+pick is listed with `cannot: more than one item is named <name>: use the
+item id (...)` and is not approved. A request still waiting for an unlock
+has not been looked up yet, so `approve` unlocks and approves it, and the
+program asking is then refused with the same message. With several requests
+waiting and no id, it lists them and asks you to name one. It reads only
+from a terminal, never stdin, so a relayed PIN can unlock the vault but
+cannot approve. The panel shows a desktop notification for each request
+approved this way, naming the program and the items, so an approval you did
+not make shows up at the desktop afterwards.
 
 With the screen unlocked, the unlock prompt or the card shows on the desktop
 as usual, and the first answer counts.
@@ -826,10 +856,12 @@ lock locks the vault as usual.
 While the screen is locked (or the panel cannot tell), nobody can press a
 card, so after a terminal unlock **unlocking is enough**: every request is
 approved once, without a card, until the vault locks. Each one shows a
-desktop notification, *\<program\> got \<items\> (approved because the
-vault was unlocked from a terminal)*. No grant is made. With the screen
-unlocked, the card shows as usual. After an unlock at the desktop, a request
-under a locked screen still waits for `approve`.
+desktop notification, *\<program\> got \<items\> (approved because the vault
+was unlocked from a terminal)*. No grant is made. A reference by a name
+several items share is still refused, since nobody is there to pick
+([Duplicate names](#duplicate-names)). With the screen unlocked, the card
+shows as usual. After an unlock at the desktop, a request under a locked
+screen still waits for `approve`.
 
 So with the screen locked, either:
 
@@ -863,6 +895,13 @@ Secret injection is a check, not a wall:
 - What you approve is the request on the card. The helper checks that the
   process it gives the values to is the one that asked: the same process,
   started at the same time, and with the same executable.
+- Where several items share a name, you pick the item on the card. The
+  program asking cannot pick or suggest one, and the helper gives only an
+  item it offered for that name on a vault unchanged since the card was
+  drawn. With the terminal setting on, `qs-bitwarden-run approve` (or any
+  program running as you that asks the socket what is waiting) learns that
+  a name a waiting request asked for is shared by several items. Whether an
+  item exists is otherwise told only after approval.
 - Once given, a value is wherever you asked for it. `run` puts it in the
   command's environment, which any process running as you can read through
   `/proc/<pid>/environ`. `read` prints it, and `inject` writes it to a file.
@@ -922,7 +961,7 @@ same connection then takes one `unlock` or `authorize`:
 client: {"v":2,"type":"pending"}
 helper: {"v":2,"type":"pending","vault":"locked"|"unlocked","terminal":bool,"methods":["pin","password"],
          "retryInSec":n,"requests":[{"id":7,"mode":"run","processPath":"..","command":"..",
-         "items":[{"item":"..","field":".."}],"remainingMs":n}]}
+         "items":[{"item":"..","field":"..","problem":".."}],"remainingMs":n}]}
 
 client: {"v":2,"type":"unlock","method":"pin"|"password","secret":"<hex>"}
 helper: {"v":2,"type":"unlocked"}      (or "denied" with a "reason" and "retryInSec", or "error")
@@ -931,7 +970,8 @@ client: {"v":2,"type":"authorize","id":7,"method":"pin"|"password","secret":"<he
 helper: {"v":2,"type":"authorized"}    (or "denied" / "error"; unlocks first if locked)
 ```
 
-`secret` is hex, at most 1024 bytes once decoded. The helper cannot tell a
+`problem` is there only for a name several items share, which a terminal
+cannot approve. `secret` is hex, at most 1024 bytes once decoded. The helper cannot tell a
 PIN typed at a terminal from one piped in, so `qs-bitwarden-run` is what
 keeps the master password off stdin.
 

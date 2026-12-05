@@ -605,8 +605,16 @@ fn approve(args: &[OsString]) -> Result<i32, Failure> {
             .find(|request| request.id == id)
             .ok_or_else(|| format!("no request {id} is waiting for approval"))?,
     };
-    let method = choose_method(&pending, asked)?;
     eprintln!("{}", describe(request));
+    // Only the person at the card can pick among items that share a name.
+    if let Some(item) = request.items.iter().find(|item| !item.problem.is_empty()) {
+        return Err(format!(
+            "request {} cannot be approved here: {}",
+            request.id, item.problem
+        )
+        .into());
+    }
+    let method = choose_method(&pending, asked)?;
     make_undumpable()?;
     let secret = tty::prompt(&format!(
         "Approve request {} once with your {}: ",
@@ -643,5 +651,22 @@ fn describe(request: &PendingRequest) -> String {
         .map(|item| format!("{} / {}", shown(&item.item), shown(&item.field)))
         .collect();
     out.push_str(&format!("\n  values:  {}", items.join(", ")));
+    for item in request.items.iter().filter(|item| !item.problem.is_empty()) {
+        out.push_str(&format!("\n  cannot:  {}", shown(&item.problem)));
+    }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_request_lists_why_a_terminal_cannot_approve_it() {
+        let request: PendingRequest = serde_json::from_str(
+            r#"{"id":7,"mode":"read","items":[{"item":"Twin","field":"password","problem":"more than one item is named Twin"}]}"#,
+        )
+        .unwrap();
+        assert!(describe(&request).ends_with("\n  cannot:  more than one item is named Twin"));
+    }
 }

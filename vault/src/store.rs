@@ -304,6 +304,17 @@ impl Store {
         }
     }
 
+    /// The held items named exactly `name`, as id and re-prompt flag, in
+    /// list order: what a card offers to pick from when `find` gives
+    /// `Several`.
+    pub fn named(&self, name: &str) -> Vec<(&str, bool)> {
+        self.items
+            .iter()
+            .filter(|held| held.name == name)
+            .map(|held| (held.id.as_str(), held.reprompt))
+            .collect()
+    }
+
     /// The value a secret reference's field names in the held item `id`;
     /// `now` (Unix seconds) is for a TOTP code. The error says why there is
     /// none, without any of the item in it.
@@ -1148,6 +1159,7 @@ mod tests {
             }
         );
         assert_eq!(store.find("Twin"), Found::Several);
+        assert_eq!(store.named("Twin"), [("b", false), ("c", false)]);
         assert_eq!(store.find("nope"), Found::Missing);
         let value = |id: &str, field: &str| {
             store

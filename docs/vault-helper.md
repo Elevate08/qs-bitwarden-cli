@@ -131,6 +131,12 @@ unlock is in, and no `vault` (unlocked) from then on. While it is locked:
   runs for pinentry. The shell never holds the value, and the helper forgets
   it when the attempt ends.
 
+On the card (`secretRequest`), each found item carries its `id`, and a name
+several items share carries `candidates`, their ids, which the panel draws
+from its own list. The panel's approval (`secretDecision`) carries the item
+picked for each as `picks: {"<reference index>": "<item id>"}`; the helper
+gives only an id it offered for that reference. Neither goes to the client.
+
 Every `bw` command the panel runs goes through the helper, which adds
 `BW_SESSION` (or a held password) to that one command's environment. Its
 output is handed back as it is, except:

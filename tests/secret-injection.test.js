@@ -80,7 +80,7 @@ const names = ["onSecretEvent", "showSecretPrompt", "advanceSecretPrompt", "dism
   "answerSecretRequest", "denySecretRequest", "approveSecretRequest", "syncSecretSocket",
   "secretScreenAllowsPrompt", "showSecretUnlock", "endSecretUnlock", "denySecretUnlock",
   "secretSocketKey", "refuseSecretOnLockedScreen", "secretUnlockedFromTerminal", "autoApproveSecretRequest",
-  "onScreenLockState"]
+  "onScreenLockState", "pickSecretCandidate"]
 function scope(locked, extra) {
   const written = []
   const later = []
@@ -98,7 +98,7 @@ function scope(locked, extra) {
     secretTerminalUnlockEpoch: -1, vaultEpoch: 5, onSecretTerminalAuth() {}, notices: [],
     Quickshell: { execDetached: argv => v.notices.push(argv) }, lockOnScreenLock: true, locks: 0,
     lockVault() { this.locks += 1 },
-    closeLargeType() {}, screenLockCheckedAt: 0
+    closeLargeType() {}, screenLockCheckedAt: 0, items: [], folders: [], organizations: [], secretPromptPicks: {}
   }
   Object.assign(v, extra || {})
   v.root = v
@@ -180,6 +180,36 @@ function scope(locked, extra) {
   }
   eq("under a locked screen, a request is approved once only after a terminal unlock, and notified",
     [answer(5), answer(-1)].join("|"), "allowOnce+notice|secretUnavailable")
+}
+// A name two items share: the card offers both, drawn from the panel's list.
+const twin = {
+  type: "secretRequest", id: 20, processPath: "/usr/bin/bash", mode: "read",
+  items: [{ item: "Twin", field: "password", found: false, reprompt: false,
+    problem: "more than one item is named Twin", candidates: ["b", "c"] }],
+  reprompt: false, grantOffered: true, windowSec: 120, deadlineMs: 120000
+}
+{
+  const v = scope(false, { items: [{ id: "b", name: "Twin", subtitle: "me@b", typeCode: 1 },
+    { id: "c", name: "Twin", subtitle: "me@c", typeCode: 1, folderId: "f" }], folders: [{ id: "f", name: "Work" }] })
+  v.onSecretEvent(twin)
+  eq("the card draws each item a name shares from the panel's list",
+    v.secretPrompt.items[0].choices.map(c => c.subtitle + (c.place ? " " + c.place : "")).join("|"), "me@b|me@c \u{F024B} Work")
+  v.approveSecretRequest(false)
+  v.pickSecretCandidate(0, "a")
+  v.approveSecretRequest(false)
+  const unpicked = v.written.length
+  v.pickSecretCandidate(0, "c")
+  v.approveSecretRequest(true)
+  check("an approval waits for a pick of one of those offered, and carries it",
+    unpicked === 0 && v.written.length === 1 && v.written[0].decision === "allowWindow"
+      && JSON.stringify(v.written[0].picks) === '{"0":"c"}', JSON.stringify(v.written))
+}
+{
+  const v = scope(true, { secretInjectionHeadlessUnlock: true, secretTerminalUnlockEpoch: 5 })
+  v.onSecretEvent(twin)
+  check("after a terminal unlock, a name two items share is passed on unpicked (the helper refuses it), with no notice",
+    v.written.length === 1 && v.written[0].decision === "allowOnce" && !v.written[0].picks && v.notices.length === 0,
+    JSON.stringify([v.written, v.notices]))
 }
 check("the socket is wanted with the setting on while signed in (locked or unlocked) and the helper up",
   /readonly property bool secretSocketWanted: secretInjectionEnabled && vaultHelperActive\s*&& \(status === "unlocked" \|\| status === "locked"\)/.test(service), "")

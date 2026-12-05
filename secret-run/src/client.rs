@@ -291,6 +291,10 @@ pub struct PendingItem {
     pub item: String,
     #[serde(default)]
     pub field: String,
+    /// Why a terminal cannot approve it: a name several items share, which
+    /// only a pick on the panel's card can answer.
+    #[serde(default)]
+    pub problem: String,
 }
 
 impl Pending {

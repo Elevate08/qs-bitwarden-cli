@@ -299,30 +299,148 @@ PanelWindow {
             }
 
             // Names and fields only; a missing item is said here and refused
-            // whatever the answer.
+            // whatever the answer. A name several items share lists them
+            // (from the panel's own list) to pick one: only here, by the
+            // person at the card, never by the program asking.
             Repeater {
               model: popup.prompt ? popup.prompt.items : []
 
               delegate: Column {
+                id: itemEntry
                 required property var modelData
+                required property int index
                 width: content.width
-                spacing: Style.space(2)
+                spacing: Style.space(4)
 
-                Text {
-                  textFormat: Text.PlainText
+                Row {
                   width: parent.width
-                  text: modelData.label
-                  color: modelData.found ? popup.panel.fg : popup.panel.urgent
-                  font.family: popup.panel.fontFamily
-                  font.pixelSize: Style.font.body
-                  wrapMode: Text.WrapAnywhere
+                  spacing: Style.space(8)
+
+                  ItemIcon {
+                    id: entryIcon
+                    visible: itemEntry.modelData.row !== null
+                    anchors.verticalCenter: parent.verticalCenter
+                    item: itemEntry.modelData.row
+                    showWebsiteIcons: popup.vault.showWebsiteIcons
+                    serverUrl: popup.vault.accountServer
+                    color: popup.panel.fg
+                    fontFamily: popup.panel.fontFamily
+                    size: Style.space(20)
+                  }
+
+                  Text {
+                    textFormat: Text.PlainText
+                    width: parent.width - (entryIcon.visible ? entryIcon.width + parent.spacing : 0)
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: itemEntry.modelData.label
+                    color: itemEntry.modelData.found || itemEntry.modelData.ambiguous ? popup.panel.fg : popup.panel.urgent
+                    font.family: popup.panel.fontFamily
+                    font.pixelSize: Style.font.body
+                    wrapMode: Text.WrapAnywhere
+                  }
                 }
 
                 SshCaption {
                   panel: popup.panel
-                  visible: modelData.problem !== "" || modelData.reprompt
-                  text: modelData.problem !== "" ? modelData.problem : "Master password re-prompt"
-                  color: modelData.problem !== "" ? popup.panel.urgent : Color.accent
+                  readonly property bool picking: itemEntry.modelData.ambiguous
+                  visible: picking || itemEntry.modelData.problem !== "" || itemEntry.modelData.reprompt
+                  text: picking ? "More than one item has this name: pick the one to give"
+                    : (itemEntry.modelData.problem !== "" ? itemEntry.modelData.problem : "Master password re-prompt")
+                  color: picking ? Color.accent : (itemEntry.modelData.problem !== "" ? popup.panel.urgent : Color.accent)
+                }
+
+                Repeater {
+                  model: itemEntry.modelData.choices
+
+                  delegate: Rectangle {
+                    id: choice
+                    required property var modelData
+                    readonly property bool chosen: popup.vault.secretPromptPicks[String(itemEntry.index)] === modelData.id
+                    // A pick waits for the arming delay, as the approvals do.
+                    readonly property bool armed: popup.armed
+                    width: itemEntry.width
+                    height: choiceRow.implicitHeight + Style.space(12)
+                    radius: Style.cornerRadius
+                    color: chosen ? Util.alpha(Color.accent, 0.18)
+                      : (choiceMouse.containsMouse || activeFocus ? Util.alpha(Color.popups.text, 0.08) : Util.alpha(Color.popups.text, 0.03))
+                    border.width: chosen || activeFocus ? Math.max(1, Style.space(1)) : 0
+                    border.color: Color.accent
+                    opacity: armed ? 1 : 0.45
+                    activeFocusOnTab: armed
+                    Keys.forwardTo: [keyGuard]
+                    Keys.onPressed: function(event) {
+                      if (event.accepted) return
+                      if (event.key === Qt.Key_Space || event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
+                        popup.vault.pickSecretCandidate(itemEntry.index, choice.modelData.id)
+                        event.accepted = true
+                      }
+                    }
+
+                    Row {
+                      id: choiceRow
+                      anchors.verticalCenter: parent.verticalCenter
+                      x: Style.space(8)
+                      width: parent.width - Style.space(16)
+                      spacing: Style.space(8)
+
+                      ItemIcon {
+                        id: choiceIcon
+                        anchors.verticalCenter: parent.verticalCenter
+                        item: choice.modelData.row
+                        showWebsiteIcons: popup.vault.showWebsiteIcons
+                        serverUrl: popup.vault.accountServer
+                        color: choice.chosen ? Color.accent : popup.panel.fg
+                        fontFamily: popup.panel.fontFamily
+                        size: Style.space(24)
+                      }
+
+                      Column {
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: parent.width - choiceIcon.width - checkGlyph.width - parent.spacing * 2
+                        spacing: Style.space(1)
+
+                        Text {
+                          textFormat: Text.PlainText
+                          width: parent.width
+                          text: choice.modelData.name
+                          color: popup.panel.fg
+                          font.family: popup.panel.fontFamily
+                          font.pixelSize: Style.font.bodySmall
+                          elide: Text.ElideRight
+                        }
+
+                        Text {
+                          textFormat: Text.PlainText
+                          width: parent.width
+                          text: choice.modelData.subtitle + (choice.modelData.place !== "" ? " · " + choice.modelData.place : "")
+                          color: popup.panel.dim
+                          font.family: popup.panel.fontFamily
+                          font.pixelSize: Style.font.caption
+                          elide: Text.ElideRight
+                        }
+                      }
+
+                      Text {
+                        id: checkGlyph
+                        textFormat: Text.PlainText
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: Style.space(18)
+                        text: choice.chosen ? "󰄬" : ""
+                        color: Color.accent
+                        font.family: popup.panel.fontFamily
+                        font.pixelSize: Style.font.body
+                      }
+                    }
+
+                    MouseArea {
+                      id: choiceMouse
+                      anchors.fill: parent
+                      enabled: choice.armed
+                      hoverEnabled: true
+                      cursorShape: Qt.PointingHandCursor
+                      onClicked: popup.vault.pickSecretCandidate(itemEntry.index, choice.modelData.id)
+                    }
+                  }
                 }
               }
             }
@@ -367,6 +485,8 @@ PanelWindow {
               spacing: Style.space(6)
 
               readonly property bool grantOffered: popup.prompt !== null && popup.prompt.grantOffered === true
+              // Every name more than one item has, picked.
+              readonly property bool picked: popup.vault.secretPicksComplete
               readonly property int count: grantOffered ? 3 : 2
               readonly property real tileWidth: (width - spacing * (count - 1)) / count
 
@@ -387,10 +507,11 @@ PanelWindow {
                 width: decisionRow.tileWidth
                 glyph: "󰄬"
                 label: "Approve once"
-                tooltipText: "Give these values to this one request"
-                enabled: popup.armed
-                focusable: popup.armed
-                opacity: popup.armed ? 1 : 0.45
+                tooltipText: decisionRow.picked ? "Give these values to this one request"
+                  : "Pick an item for each name more than one item has"
+                enabled: popup.armed && decisionRow.picked
+                focusable: popup.armed && decisionRow.picked
+                opacity: popup.armed && decisionRow.picked ? 1 : 0.45
                 Keys.forwardTo: [keyGuard]
                 onClicked: popup.vault.approveSecretRequest(false)
               }
@@ -403,9 +524,9 @@ PanelWindow {
                 label: popup.prompt ? popup.prompt.grantShortLabel : ""
                 tooltipText: (popup.prompt ? popup.prompt.grantLabel + ": give" : "Give")
                   + " these same values to this same program and command again, without asking, until the window ends"
-                enabled: popup.armed
-                focusable: popup.armed
-                opacity: popup.armed ? 1 : 0.45
+                enabled: popup.armed && decisionRow.picked
+                focusable: popup.armed && decisionRow.picked
+                opacity: popup.armed && decisionRow.picked ? 1 : 0.45
                 Keys.forwardTo: [keyGuard]
                 onClicked: popup.vault.approveSecretRequest(true)
               }
