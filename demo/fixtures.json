@@ -61,7 +61,7 @@
       "favorite": false,
       "login": {
         "username": "demo-user",
-        "password": "placeholder",
+        "password": "Summer2024!",
         "totp": null,
         "uris": [
           {
@@ -80,7 +80,7 @@
       "favorite": false,
       "login": {
         "username": "d.demo@example.com",
-        "password": "placeholder",
+        "password": "pT7$wQ2!vN9#kL4m",
         "totp": "otpauth://totp/demo",
         "uris": [
           {
@@ -109,7 +109,7 @@
       "favorite": true,
       "login": {
         "username": "admin",
-        "password": "placeholder",
+        "password": "Hx8@rV3%zM6^bJ1q",
         "totp": null,
         "uris": [
           {
@@ -128,7 +128,7 @@
       "favorite": false,
       "login": {
         "username": "demo-user",
-        "password": "placeholder",
+        "password": "Summer2024!",
         "totp": "otpauth://totp/demo",
         "uris": [
           {
@@ -195,11 +195,11 @@
       "favorite": false,
       "login": {
         "username": "d.demo@example.com",
-        "password": "placeholder",
+        "password": "password1",
         "totp": null,
         "uris": [
           {
-            "uri": "https://grafana.acme.example"
+            "uri": "https://grafana.com/login"
           }
         ]
       }
@@ -231,6 +231,63 @@
         "state": "IL",
         "postalCode": "62701",
         "country": "US"
+      }
+    },
+    {
+      "object": "item",
+      "id": "i10",
+      "organizationId": "org-acme",
+      "folderId": "f-infra",
+      "type": 1,
+      "name": "GitHub",
+      "favorite": false,
+      "login": {
+        "username": "d.demo@acme.example",
+        "password": "Gq5#nW8!tY2$cE7r",
+        "totp": null,
+        "uris": [
+          {
+            "uri": "https://github.com/acme"
+          }
+        ]
+      }
+    },
+    {
+      "object": "item",
+      "id": "i11",
+      "organizationId": null,
+      "folderId": "f-infra",
+      "type": 1,
+      "name": "Cloudflare",
+      "favorite": true,
+      "login": {
+        "username": "demo@example.com",
+        "password": "Rb4&kF9!sD3@xH6w",
+        "totp": "otpauth://totp/demo",
+        "uris": [
+          {
+            "uri": "https://dash.cloudflare.com"
+          }
+        ]
+      }
+    },
+    {
+      "object": "item",
+      "id": "i12",
+      "organizationId": null,
+      "folderId": "f-infra",
+      "type": 1,
+      "name": "AWS Console",
+      "favorite": false,
+      "login": {
+        "username": "demo-admin",
+        "password": "Summer2024!",
+        "totp": null,
+        "uris": [
+          {
+            "uri": "https://console.aws.amazon.com"
+          }
+        ]
       }
     },
     {
