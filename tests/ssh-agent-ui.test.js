@@ -110,8 +110,8 @@ eq("a Git signature is named as one", labelled("sshsig", "git").operationLabel, 
 check("another namespace is shown as-is",
   /"file"/.test(labelled("sshsig", "file").operationLabel), labelled("sshsig", "file").operationLabel)
 eq("a login names its user", labelled("ssh-auth", "root").operationLabel, "SSH login as root")
-check("unrecognised data says so",
-  /unrecognised/i.test(labelled("ssh-sign", "").operationLabel), labelled("ssh-sign", "").operationLabel)
+check("unrecognized data says so",
+  /unrecognized/i.test(labelled("ssh-sign", "").operationLabel), labelled("ssh-sign", "").operationLabel)
 eq("an unknown operation is not passed through", labelled("delete-everything", "x").operation, "")
 eq("and gets no label", labelled("delete-everything", "x").operationLabel, "")
 // A login names the server its session was bound to; a grant covers only it.
@@ -240,7 +240,7 @@ eq("and no destination line", loginTo(HOST, "sshsig").destinationLabel, "")
 
   // The card draws a claimed server as a warning.
   const screen = read("SshApprovalScreen.qml")
-  check("the card colours a claimed server as urgent",
+  check("the card colors a claimed server as urgent",
     /text: vault\.sshPrompt \? vault\.sshPrompt\.destinationLabel : ""\s+color: screen\.vault\.sshPrompt && screen\.vault\.sshPrompt\.hostKeyClaimed === true\s+\? screen\.panel\.urgent : screen\.panel\.dim/.test(screen))
 }
 eq("a login grant shows its server",

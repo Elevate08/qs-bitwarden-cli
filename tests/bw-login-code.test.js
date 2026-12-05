@@ -66,7 +66,7 @@ check("the kernel's command line never shows the code",
 check("the code leaves bw's environment once handed over", swapped.env === undefined, JSON.stringify(swapped))
 
 const viaLink = run(link, loginArgs, withCode)
-check("bw reached through a symlink (/usr/bin/bw) is still recognised",
+check("bw reached through a symlink (/usr/bin/bw) is still recognized",
   viaLink.argv && viaLink.argv.includes("--code=" + CODE) && !viaLink.cmdline.includes(CODE),
   JSON.stringify(viaLink))
 
@@ -115,7 +115,7 @@ if (realBw) {
       [ENV]: CODE },
     encoding: "utf8", timeout: 30000
   })
-  check("a bw without the preload refuses the placeholder, which the panel recognises",
+  check("a bw without the preload refuses the placeholder, which the panel recognizes",
     r.status !== 0 && Model.loginCodeChannelMissing(r.stdout, r.stderr),
     JSON.stringify({ rc: r.status, err: String(r.stderr).slice(-300) }))
 }

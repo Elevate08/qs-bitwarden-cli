@@ -388,7 +388,7 @@ const panel = fs.readFileSync(path.join(repoRoot, "Panel.qml"), "utf8")
 check("the panel has an account list", /activeScreen === "accounts"/.test(panel) && /root\.vault\.switchAccount\(modelData\.slot\)/.test(panel), "")
 check("the lock screen offers switching and logging out separately",
   /root\.vault\.openAccounts\(\) : root\.vault\.beginAddAccount\(\)/.test(panel) && /text: "Log Out"/.test(panel), "")
-check("an add can be cancelled from the login screen", /root\.vault\.cancelAddAccount\(\)/.test(panel), "")
+check("an add can be canceled from the login screen", /root\.vault\.cancelAddAccount\(\)/.test(panel), "")
 check("the IPC can list and switch accounts",
   /function accounts\(\): string/.test(src) && /function switchAccount\(email: string\): string/.test(src), "")
 

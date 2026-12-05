@@ -65,7 +65,7 @@ Panel {
     if (field) field.forceActiveFocus()
   }
 
-  // SSH requests drawn in the panel itself (the centred card turned off) arm
+  // SSH requests drawn in the panel itself (the centered card turned off) arm
   // like the card does (SshApprovalScreen.qml): the panel opens while the user
   // may be typing elsewhere, and on a locked vault stray keys and an Enter
   // would submit a wrong PIN or part of another password to the unlock field.
@@ -183,7 +183,7 @@ Panel {
   // master password before a secret of that item is shown, copied or edited.
   // Every such action goes through the vault's withReprompt(), which runs a
   // flagged item's only after the password is confirmed (RepromptConfirm.qml).
-  // Protected: password, TOTP, card number and code, SSN, passport and licence
+  // Protected: password, TOTP, card number and code, SSN, passport and license
   // numbers, hidden custom fields, notes, attachments, and editing.
   function protect(item, action) {
     root.vault.withReprompt(item, action)
@@ -346,7 +346,7 @@ Panel {
       case "copyAddress": root.vault.copyToClipboard(root.vault.detailIdentityAddress, "Address"); return
       case "copySsn": root.copyDetailSecret("ssn", "SSN"); return
       case "copyPassport": root.copyDetailSecret("passportNumber", "Passport number"); return
-      case "copyLicense": root.copyDetailSecret("licenseNumber", "Licence number"); return
+      case "copyLicense": root.copyDetailSecret("licenseNumber", "License number"); return
       case "copyNotes": root.copyDetailSecret("notes", "Notes"); return
     }
     if (String(action.id).indexOf("customField:") === 0) {
@@ -754,7 +754,7 @@ Panel {
         font.pixelSize: Style.bar.iconFont
         color: root.vault.colorizeIcon ? Color.accent : (bar ? bar.barForeground : Color.foreground)
         // NativeRendering, like Omarchy's own glyphs; QtRendering fringed the
-        // edges with colour.
+        // edges with color.
         renderType: Text.NativeRendering
       }
 
@@ -5162,15 +5162,15 @@ Panel {
 
                 VaultField {
                   visible: root.vault.detailIsIdentity
-                  label: "Licence Number"
-                  copyLabel: "Licence number"
+                  label: "License Number"
+                  copyLabel: "License number"
                   sensitive: true
                   revealed: root.vault.isFieldRevealed("licenseNumber")
                   value: root.vault.shownSecret("licenseNumber", root.vault.detailIdentity ? root.vault.detailIdentity.licenseNumber : "")
                   onRevealToggled: root.toggleProtectedReveal("licenseNumber")
-                  onCopyRequested: root.copyDetailSecret("licenseNumber", "Licence number")
+                  onCopyRequested: root.copyDetailSecret("licenseNumber", "License number")
                   copied: root.vault.isCopied("licenseNumber")
-                  onLargeTypeRequested: root.showDetailLargeType("licenseNumber", "Licence number")
+                  onLargeTypeRequested: root.showDetailLargeType("licenseNumber", "License number")
                 }
 
                 PanelSectionHeader {
@@ -5451,7 +5451,7 @@ Panel {
 
           // The three collapsed filter buttons. A Flow, since vault names make
           // their widths unpredictable and a Row would overflow the panel: one
-          // centred line normally, two when needed. `width` reads implicit
+          // centered line normally, two when needed. `width` reads implicit
           // widths only, so it never depends on its own result.
           Flow {
             anchors.horizontalCenter: parent.horizontalCenter
@@ -6060,7 +6060,7 @@ Panel {
               }
               FormSecret {
                 visible: root.vault.formTypeCode === 4
-                label: "LICENCE NUMBER"
+                label: "LICENSE NUMBER"
                 text: root.vault.formIdLicense
                 onTextChanged: root.vault.formIdLicense = text
               }

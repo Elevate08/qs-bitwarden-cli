@@ -70,7 +70,7 @@ check("a genuinely rejected two-step code is not mistaken for device verificatio
 //
 // bw asks which provider to use (by failing, as it has no terminal) when an
 // account has several; the panel must treat that as a question.
-check("bw's provider question is recognised as a question, not a credential failure",
+check("bw's provider question is recognized as a question, not a credential failure",
   Model.loginNeedsMethodChoice
     && Model.loginNeedsMethodChoice("", "Login failed. No provider selected.")
     && !Model.loginNeedsMethodChoice("", "Code is required.")
@@ -113,7 +113,7 @@ const sha = (email) => require("crypto").createHash("sha256").update(email.trim(
 const K = (email) => Model.twoFactorAccountKey(email)
 const KA = sha("a@example.com"), KB = sha("b@example.com")
 const STORE = { [KA]: 0, [KB]: 1 }
-check("the key is the SHA-256 of the normalised email",
+check("the key is the SHA-256 of the normalized email",
   K("a@example.com") === KA && K("  A@Example.COM ") === KA && K("") === ""
     && K("naïve@例え.jp") === sha("naïve@例え.jp") && Model.sha256Hex("") === sha("")
     && Model.sha256Hex("a".repeat(200)) === require("crypto").createHash("sha256").update("a".repeat(200)).digest("hex"),
@@ -347,7 +347,7 @@ check("this command does not disable interaction, which is the whole point",
 
 // A pipe keeps BW_NOINTERACTION's fail-fast property: inquirer throws
 // ERR_USE_AFTER_CLOSE at EOF, which triggers the terminal fallback.
-check("an unexpected prompt is recognised as a reason to fall back, not an error to show",
+check("an unexpected prompt is recognized as a reason to fall back, not an error to show",
   Model.loginPromptRanOutOfInput
     && Model.loginPromptRanOutOfInput("", "Error [ERR_USE_AFTER_CLOSE]: readline was closed")
     && !Model.loginPromptRanOutOfInput("", "Username or password is incorrect. Try again."),
@@ -366,10 +366,10 @@ check("the echoed device code never survives into a message shown to the user",
     && !Model.sanitizeInteractiveStderr(echoedElsewhere, "913744").includes("913744")
     && Model.sanitizeInteractiveStderr(echoedElsewhere, "913744") === "Try again.",
   JSON.stringify(Model.sanitizeInteractiveStderr && Model.sanitizeInteractiveStderr(echoedElsewhere, "913744")))
-check("what bw actually had to say survives the sanitiser",
+check("what bw actually had to say survives the sanitizer",
   Model.sanitizeInteractiveStderr(noisy, "913744") === "Invalid verification code. Try again.",
   JSON.stringify(Model.sanitizeInteractiveStderr(noisy, "913744")))
-check("the sanitiser drops escape sequences and inquirer's own prompt lines",
+check("the sanitizer drops escape sequences and inquirer's own prompt lines",
   !/\u001b/.test(Model.sanitizeInteractiveStderr(noisy, "913744"))
     && !Model.sanitizeInteractiveStderr(noisy, "913744").includes("Enter OTP"),
   JSON.stringify(Model.sanitizeInteractiveStderr(noisy, "913744")))
@@ -412,7 +412,7 @@ check("no server config step when the default server is used",
 check("api key login authenticates and then unlocks, since --apikey does not unlock",
   flat(apiKey).includes("bw login --apikey")
     && flat(apiKey).includes("bw unlock --passwordenv " + Model.passwordEnvVar()), flat(apiKey))
-check("api key login honours a custom server too",
+check("api key login honors a custom server too",
   flat(apiKeyServer).includes("bw config server '" + SERVER + "'"), flat(apiKeyServer))
 
 // Single quotes in a server URL or email must not break out of the script.
@@ -710,7 +710,7 @@ check("restarting email login clears both the second-factor stage and its code",
 // A bw that never loaded bw-login-code.js refuses the placeholder. Its exit
 // must not read as new-device verification, which also follows a sent code,
 // and the code must not be retried any other way.
-check("a bw without the code preload is recognised by its refusal of the placeholder",
+check("a bw without the code preload is recognized by its refusal of the placeholder",
   Model.loginCodeChannelMissing("", "error: unknown option '" + Model.TWOFACTOR_CODE_FLAG + "'")
     && !Model.loginCodeChannelMissing("", "error: unknown option '--raw'")
     && !Model.loginCodeChannelMissing("", "Code is required."),
@@ -754,7 +754,7 @@ check("every command that carries a code also carries a method",
   (() => {
     const withCode = Model.emailLoginPrewarmCommand("a@b.c", true, "", 1).join(" ")
     const noMethod = Model.emailLoginPrewarmCommand("a@b.c", true, "", -1).join(" ")
-    // The builder still honours -1; it is the panel that must never reach it
+    // The builder still honors -1; it is the panel that must never reach it
     // with a code. Assert the builder pairs them when asked to.
     return withCode.includes("--method 1") && withCode.includes(Model.TWOFACTOR_CODE_FLAG)
       && !noMethod.includes("--method")

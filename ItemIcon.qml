@@ -39,7 +39,7 @@ Item {
     color: icon.pending ? icon.pendingColor : icon.color
     font.family: icon.fontFamily
     font.pixelSize: icon.glyphSize
-    // Centred so it spins on its own axis.
+    // Centered so it spins on its own axis.
     horizontalAlignment: Text.AlignHCenter
     transformOrigin: Item.Center
 

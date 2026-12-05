@@ -142,7 +142,7 @@ BorderSurface {
     fontSize: Style.font.bodySmall
   }
 
-  // One labelled value of the preview, with its buttons on the right.
+  // One labeled value of the preview, with its buttons on the right.
   component QaField: Column {
     id: field
     property string caption: ""

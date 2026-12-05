@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
 """Locate the plugin panel in a screenshot by its accent border.
 
-Trimming to "any accent-coloured pixel" is not enough: the compositor draws the
+Trimming to "any accent-colored pixel" is not enough: the compositor draws the
 focused window's border in the same accent, so a trim swallows whatever sits
 behind the panel. The panel is instead found as a filled rectangle -- four
 borders enclosing a region -- and the largest such rectangle is returned.
 
 The accent itself is read out of the image rather than hardcoded. It is a theme
-colour, so a hardcoded value silently stops matching the day the operator
+color, so a hardcoded value silently stops matching the day the operator
 changes themes -- which is exactly how this last failed, with every shot
 reported as "could not locate the panel border" and no hint as to why.
 
@@ -18,7 +18,7 @@ from collections import Counter
 from PIL import Image
 
 # Enough slack for antialiasing and the border's own gradient, not enough to
-# merge two distinct theme colours.
+# merge two distinct theme colors.
 TOLERANCE = 26
 # The panel is wider than any window border is thick.
 MIN_RUN = 260
@@ -29,11 +29,11 @@ def close(px, target, tol=TOLERANCE):
 
 
 def candidate_accents(img, limit=6):
-    """Saturated colours in the image, most common first.
+    """Saturated colors in the image, most common first.
 
-    The panel border is a solid run of one theme colour, so it is always among
+    The panel border is a solid run of one theme color, so it is always among
     the most common saturated pixels. Returning several candidates means a
-    highlighted row or a colourful wallpaper cannot derail the search.
+    highlighted row or a colorful wallpaper cannot derail the search.
     """
     w, h = img.size
     px = img.load()
@@ -110,7 +110,7 @@ def main():
         accents = candidate_accents(img)
 
     if not accents:
-        sys.exit("no saturated colour in the image to use as an accent")
+        sys.exit("no saturated color in the image to use as an accent")
 
     for accent in accents:
         box = find_box(img, accent)

@@ -10,7 +10,7 @@
 var FIDO_AUTHFILE = "/etc/fido2/fido2"
 var FIDO_MAX_PROBE_BYTES = 4096
 
-// Omarchy's interactive enrolment (packages, registration, PAM wiring), in a
+// Omarchy's interactive enrollment (packages, registration, PAM wiring), in a
 // floating terminal; a package install alone would configure nothing.
 function fidoSetupCommand() {
   return ["omarchy", "launch", "floating", "terminal", "with", "presentation",

@@ -67,7 +67,7 @@ check("a paste started before the field closed is dropped",
 
 // Enter saves the item form from a text field. The editable TextEdit claims
 // Return in ShortcutOverride, so the form's Shortcut never sees it; the field
-// hands it to the form instead. Behaviour: tests/qml-kit/tst_item_form_enter.qml.
+// hands it to the form instead. Behavior: tests/qml-kit/tst_item_form_enter.qml.
 function blocks(src, type) {
   const found = []
   const opener = new RegExp(`\\b${type}\\s*\\{`, "g")

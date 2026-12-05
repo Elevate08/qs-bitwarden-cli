@@ -80,7 +80,7 @@ const mail = { id: "p0", name: "Mail", reprompt: 0 }
   v.withReprompt(bank, () => ran++)
   check("so the next action on it asks again", ran === 2 && v.repromptPending, "")
   v.cancelReprompt()
-  check("cancelling drops the waiting action", !v.repromptPending && v.repromptCallback === null, "")
+  check("canceling drops the waiting action", !v.repromptPending && v.repromptCallback === null, "")
 }
 
 {

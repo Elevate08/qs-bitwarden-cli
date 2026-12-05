@@ -186,8 +186,8 @@ check("authentik: suggested after one pin",
   Model.findContextualMatches(withAuthentik, authentikWindow, assoc).matches.map(m => m.id).join() === "auth-1",
   `got [${Model.findContextualMatches(withAuthentik, authentikWindow, assoc).matches.map(m => m.name)}]`)
 
-// Learning generalises across pages of the same site, which share the word.
-check("authentik: generalises to another page of the same site",
+// Learning generalizes across pages of the same site, which share the word.
+check("authentik: generalizes to another page of the same site",
   Model.findContextualMatches(withAuthentik,
     { class: "chromium", title: "Applications - authentik - Chromium", mapped: true }, assoc)
     .matches.map(m => m.id).join() === "auth-1",
@@ -221,7 +221,7 @@ check("learned item is ranked ahead of a heuristic match",
     .matches[0].id === "11",
   "expected the learned item first")
 
-// Round-tripping through the on-disk format must preserve behaviour.
+// Round-tripping through the on-disk format must preserve behavior.
 const roundTripped = Model.parseAssociations(Model.serializeAssociations(assoc))
 check("associations survive a save/load round trip",
   Model.findContextualMatches(withAuthentik, authentikWindow, roundTripped).matches.map(m => m.id).join() === "auth-1",

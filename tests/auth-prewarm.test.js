@@ -169,10 +169,10 @@ printf '%s %s %s' "$parent_stopped" "$child_stopped" "$fifo_gone"
       encoding: "utf8",
       stdio: ["ignore", "pipe", "pipe"],
     })
-    check("cancelling prewarm stops the wrapper and bw child and removes the FIFO",
+    check("canceling prewarm stops the wrapper and bw child and removes the FIFO",
       result === "yes yes yes", result)
   } catch (errorCaught) {
-    failures.push(`cancelling prewarm completes cleanly\n    ${errorCaught.stderr || errorCaught.message}`)
+    failures.push(`canceling prewarm completes cleanly\n    ${errorCaught.stderr || errorCaught.message}`)
   } finally {
     fs.rmSync(cancelTemp, { recursive: true, force: true })
   }
@@ -224,10 +224,10 @@ printf '%s %s' "$parent_stopped" "$child_stopped"
       encoding: "utf8",
       stdio: ["ignore", "pipe", "pipe"],
     })
-    check("cancelling API-key login stops the wrapper and active bw child",
+    check("canceling API-key login stops the wrapper and active bw child",
       result === "yes yes", result)
   } catch (errorCaught) {
-    failures.push(`cancelling API-key login completes cleanly\n    ${errorCaught.stderr || errorCaught.message}`)
+    failures.push(`canceling API-key login completes cleanly\n    ${errorCaught.stderr || errorCaught.message}`)
   } finally {
     fs.rmSync(cancelTemp, { recursive: true, force: true })
   }
@@ -282,11 +282,11 @@ check("focusing during prewarm shutdown queues another prewarm",
 check("the stopped process services a queued prewarm when no submit is waiting",
   /loginPrepareAfterPrewarmStop[\s\S]*prepareEmailLogin/.test(resumeDeferredBlock),
   resumeDeferredBlock)
-check("a cancelled login with no queued restart scrubs any token that won the exit race",
+check("a canceled login with no queued restart scrubs any token that won the exit race",
   /else if \(mayScrub\) \{\s*\n\s*clearProcessCollectorSoon\(loginProc\)/.test(resumeDeferredBlock),
   resumeDeferredBlock)
 const unlockProcBlock = panelSrc.slice(panelSrc.indexOf("id: unlockProc"), panelSrc.indexOf("id: logoutProc"))
-check("a cancelled unlock scrubs any token that won the exit race",
+check("a canceled unlock scrubs any token that won the exit race",
   /!root\.unlockSubmitted[\s\S]{0,120}clearProcessCollectorSoon\(unlockProc\)/.test(unlockProcBlock),
   unlockProcBlock)
 

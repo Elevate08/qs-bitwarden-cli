@@ -204,8 +204,8 @@ for (const [sock, owner] of owners) {
 }
 
 const unknownOwner = diag("/some/other/agent.sock")
-eq("an unrecognised socket still points elsewhere", unknownOwner.state, "elsewhere")
-check("an unrecognised socket is not attributed to anyone",
+eq("an unrecognized socket still points elsewhere", unknownOwner.state, "elsewhere")
+check("an unrecognized socket is not attributed to anyone",
   unknownOwner.owner === "", unknownOwner.owner)
 
 // The panel only sees the graphical session's environment. Anything it says
@@ -259,7 +259,7 @@ inTempHome(home => {
 
   const written = run(Model.uwsmWriteCommand(), home)
   eq("writing a fresh fragment succeeds", Model.parseUwsmActionResult(written.status, written.stdout).ok, true)
-  eq("the fragment is now recognised as managed", inspect(home).state, "managed")
+  eq("the fragment is now recognized as managed", inspect(home).state, "managed")
   eq("the file holds exactly the managed content",
     fs.readFileSync(fragmentAt(home), "utf8"), content)
 
@@ -289,7 +289,7 @@ inTempHome(home => {
   fs.writeFileSync(fragmentAt(home), foreign)
 
   const state = inspect(home)
-  eq("hand-written content is recognised as foreign", state.state, "foreign")
+  eq("hand-written content is recognized as foreign", state.state, "foreign")
   eq("foreign content is not offered for removal", state.removable, false)
   check("foreign content comes with cleanup instructions",
     state.message.indexOf(Model.uwsmFragmentDisplayPath()) >= 0, state.message)
@@ -314,7 +314,7 @@ inTempHome(home => {
   fs.mkdirSync(path.dirname(fragmentAt(home)), { recursive: true })
   fs.symlinkSync(target, fragmentAt(home))
 
-  eq("a symlink is recognised as a symlink", inspect(home).state, "symlink")
+  eq("a symlink is recognized as a symlink", inspect(home).state, "symlink")
   eq("a symlink is not offered for removal", inspect(home).removable, false)
 
   const written = run(Model.uwsmWriteCommand(), home)

@@ -295,7 +295,7 @@ Item {
       message = ""
       failure = (Date.now() - startedAtMs) > noTouchMs
         ? "No touch received. Touch your key again or use your master password."
-        : "Key not recognised. Touch it again or use your master password."
+        : "Key not recognized. Touch it again or use your master password."
       return
     }
     if (exitCode === Model.legacyMigrationExitCodes().none) {
@@ -390,7 +390,7 @@ Item {
     if (vault) vault.currentScreen = "fido"
   }
 
-  // Omarchy's enrolment, in a floating terminal (it prompts for sudo and a touch).
+  // Omarchy's enrollment, in a floating terminal (it prompts for sudo and a touch).
   function runOmarchySetup() {
     Quickshell.execDetached(Fido.fidoSetupCommand())
     if (vault) vault.flashNotification("FIDO2 setup opened -- this screen updates itself")

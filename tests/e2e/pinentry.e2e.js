@@ -351,7 +351,7 @@ function termIgnoringBash(dir) {
   return dir
 }
 
-// An answer that arrives after the panel cancelled pinentry is not left with
+// An answer that arrives after the panel canceled pinentry is not left with
 // the helper.
 function runLate(plugin) {
   const release = path.join(scratch, "release")
@@ -387,7 +387,7 @@ function runLate(plugin) {
     sleep(1500)
     q("checkHeld", name)
     const s = expect("late: the helper answers the check", s => s.held !== "")
-    check("late: the answer is not held under the cancelled run's name", s && s.held === "none", s && s.held)
+    check("late: the answer is not held under the canceled run's name", s && s.held === "none", s && s.held)
     check("late: and was used for nothing", s && s.reprompt.pending, JSON.stringify(s && s.reprompt))
   } catch (e) {
     failed = e

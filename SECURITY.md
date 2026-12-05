@@ -16,7 +16,7 @@ same thing.
 
 This is maintained by one person, so these are targets, not guarantees:
 
-- an acknowledgement within 7 days;
+- an acknowledgment within 7 days;
 - an assessment, and whether it is accepted, within 14 days;
 - a fix released within 90 days of the report, sooner for anything that
   leaks the master password, a session key or an SSH private key.

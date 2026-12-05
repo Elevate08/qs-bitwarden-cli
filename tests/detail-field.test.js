@@ -18,7 +18,7 @@ const { check, done } = createSuite("detail-field")
 
 check("an empty field draws nothing at all",
   /visible:\s*root\.value\s*!==\s*""/.test(fieldSrc),
-  "an identity fills in a handful of its fields; the rest must not leave labelled blanks")
+  "an identity fills in a handful of its fields; the rest must not leave labeled blanks")
 
 check("a sensitive field is masked until it is revealed",
   /masked:\s*root\.sensitive\s*&&\s*!root\.revealed/.test(fieldSrc)
@@ -67,7 +67,7 @@ check("which hands the vault the field's name, never its value",
   /function copyDetailSecret\(field, label\) \{\s*root\.copyDetailField\(field, label\)/.test(panelSrc),
   "copyDetailSecret must go through the vault's re-prompt")
 
-// A card number, a security code, an SSN, a passport and a licence. Nothing
+// A card number, a security code, an SSN, a passport and a license. Nothing
 // here can be rotated after it leaks, which is the argument for masking them
 // that a password does not have.
 for (const [label, value] of [
@@ -75,22 +75,22 @@ for (const [label, value] of [
   ["Security Code", "code"],
   ["Social Security Number", "ssn"],
   ["Passport Number", "passportNumber"],
-  ["Licence Number", "licenseNumber"],
+  ["License Number", "licenseNumber"],
 ]) {
   const use = uses.find(u => u.includes(`label: "${label}"`))
   check(`${label} is masked on screen`,
     Boolean(use) && /sensitive:\s*true/.test(use),
-    use || `no DetailField labelled ${label}`)
+    use || `no DetailField labeled ${label}`)
   check(`${label} reads the value the model parsed`,
     Boolean(use) && use.includes(value), use || "")
 }
 
 // Brand and cardholder are printed on the front of the card in plain sight;
-// masking them would be theatre.
+// masking them would be theater.
 for (const label of ["Brand", "Cardholder Name", "Expires"]) {
   const use = uses.find(u => u.includes(`label: "${label}"`))
   check(`${label} is not needlessly masked`,
-    Boolean(use) && !/sensitive:\s*true/.test(use), use || `no DetailField labelled ${label}`)
+    Boolean(use) && !/sensitive:\s*true/.test(use), use || `no DetailField labeled ${label}`)
 }
 
 // --- reveals are per field ---------------------------------------------------
@@ -205,7 +205,7 @@ check("and keeps what the user typed so it can be reopened",
     && /function reopenFailedSave\(\)/.test(panelSrc),
   "a refused save must not cost the user their edit")
 
-check("a save that lands but cannot be sanitised drops its provisional row",
+check("a save that lands but cannot be sanitized drops its provisional row",
   /if \(save && save\.isCreate\) \{\s*items = Model\.replaceItemById\(items, save\.id, null\)/.test(panelSrc),
   "a provisional row must not survive the reload that replaces it")
 

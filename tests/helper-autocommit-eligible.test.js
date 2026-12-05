@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Behaviour of scripts/helper-autocommit-eligible.sh, the gate that decides
+// Behavior of scripts/helper-autocommit-eligible.sh, the gate that decides
 // whether CI may rebuild and commit the helper binaries. Runs the real script
 // (the way CI does, piped into bash) against throwaway git repositories.
 //

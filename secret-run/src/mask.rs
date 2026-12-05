@@ -7,7 +7,7 @@
 //!
 //! Held bytes released by a pause or by the end of the stream are still
 //! searched for whole values. A value written in pieces with a pause between
-//! is not recognised: the pieces pass through, so all of it can show, except
+//! is not recognized: the pieces pass through, so all of it can show, except
 //! for any other value found whole within one side of the pause. Of two values
 //! that overlap, only the first is masked and the rest of the second shows.
 //!

@@ -3,7 +3,7 @@ import qs.Commons
 import qs.Ui
 
 // One row in an item-form picker (folder, organization or collection). `multi`
-// shows a checkbox for multi-select collections instead of a tick.
+// shows a checkbox for multi-select collections instead of a check mark.
 BorderSurface {
   id: row
 

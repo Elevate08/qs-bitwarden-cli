@@ -16,7 +16,7 @@ Column {
     font.family: form.panel.fontFamily
   }
 
-  // A centred line of it across the form, wrapped at words.
+  // A centered line of it across the form, wrapped at words.
   component FormNote: FormText {
     width: parent ? parent.width : 0
     horizontalAlignment: Text.AlignHCenter
@@ -257,7 +257,7 @@ Column {
     font.pixelSize: Style.font.bodySmall
   }
 
-  // Offered on the master-password screen, which can enrol.
+  // Offered on the master-password screen, which can enroll.
   FormNote {
     visible: form.method === "password" && form.vault.fingerprintUnlock
       && form.vault.fingerprintAvailable && !form.vault.fingerprintStored

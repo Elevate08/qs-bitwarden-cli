@@ -215,7 +215,7 @@ All in `BitwardenModel.js` unless named otherwise.
 
 Not flagged, but of the same kind: `fingerprintSetupCommand`
 (`BitwardenModel.js`) and `fidoSetupCommand` (`FidoModel.js`, run from
-`FidoUnlock.qml`) open Omarchy's own fingerprint and FIDO2 enrolment in a
+`FidoUnlock.qml`) open Omarchy's own fingerprint and FIDO2 enrollment in a
 floating terminal when the user clicks that setup action. Any password prompt
 there comes from Omarchy's script.
 

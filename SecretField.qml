@@ -3,7 +3,7 @@ import qs.Commons
 import qs.Ui
 
 // A form field for a secret that cannot be changed once it leaks (a card
-// number or code, an SSN, a passport or licence number, a TOTP seed): masked
+// number or code, an SSN, a passport or license number, a TOTP seed): masked
 // until its eye is pressed. A plain field draws it in the clear, offers its
 // text to input methods (prediction learns it) and copies a selection to the
 // primary selection. LineField masks the glyphs and publishes no selection;

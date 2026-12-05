@@ -156,7 +156,7 @@ for (const cleanup of ["dismiss", "dismiss twice", "dismiss then panel close"]) 
     if (cleanup === "dismiss then panel close") v.abandonAuthSecrets()
     eq(`${label}: kill awaits the original exit`, v.pinUnlockProc.runId, 1)
     eq(`${label}: cancellation stays busy until exit`, v.pinBusy, true)
-    // A newly opened auth surface may submit before the cancelled run exits.
+    // A newly opened auth surface may submit before the canceled run exits.
     v.sshAuthSurfaceActive = true
     v.pinEntry = "654321"
     v.submitPinUnlock()
@@ -165,7 +165,7 @@ for (const cleanup of ["dismiss", "dismiss twice", "dismiss then panel close"]) 
     eq(`${label}: pending run has no replacement submission`, v.pinUnlockSubmitted, false)
     finish(exitCode)
     eq(`${label}: cancellation does not charge a PIN attempt`, v.pinAttempts, 0)
-    eq(`${label}: cancelled result does not unlock`, v.unlocks.length, 0)
+    eq(`${label}: canceled result does not unlock`, v.unlocks.length, 0)
     if (exitCode === 0) eq(`${label}: abandoned held output is forgotten`, held.size, 0)
     eq(`${label}: exit releases busy`, v.pinBusy, false)
     v.pinEntry = "654321"
@@ -195,7 +195,7 @@ for (const cleanup of ["dismiss", "dismiss twice", "dismiss then panel close"]) 
   v.submitPinUnlock()
   eq("waiting legacy run keeps its capture", v.pinUnlockProc.capture, capture)
   v.clearSshPopupUnlockState()
-  eq("cancelling a never-started legacy run releases busy", v.pinBusy, false)
+  eq("canceling a never-started legacy run releases busy", v.pinBusy, false)
   eq("never-started cancellation cannot accept a result", v.pinUnlockSubmitted, false)
 }
 const ref = Model.heldSecretRef("late-master")
@@ -326,7 +326,7 @@ for (const reason of ["old account", "old epoch", "logout"]) {
   v.dropVaultState()
   while (later.length) later.shift()()
   eq("helper-waiting auth open is removed from the helper waiting list", v.vaultWaiting.length, 0)
-  eq("cancelling a helper-waiting open resumes preserved reseal work",
+  eq("canceling a helper-waiting open resumes preserved reseal work",
     v.envelopeProc.command[0], "synthetic-reseal")
 }
 {

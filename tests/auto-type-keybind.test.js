@@ -541,7 +541,7 @@ check("the row draws the model's text, not its own",
   v.autoTypeChordText = "super + alt + a"
   recheck()
   v.registerAutoTypeKeybind()
-  check("a free chord runs the register script for the normalised chord",
+  check("a free chord runs the register script for the normalized chord",
     v.autoTypeKeybindActionProc.running && v.autoTypeKeybindBusy && v.autoTypeKeybindActionProc.chord === "SUPER + ALT + A"
       && JSON.stringify(v.autoTypeKeybindActionProc.command) === JSON.stringify(Model.autoTypeKeybindRegisterCommand("SUPER + ALT + A")),
     JSON.stringify(v.autoTypeKeybindActionProc))

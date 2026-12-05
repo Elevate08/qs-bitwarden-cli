@@ -9,7 +9,7 @@
   how-it-works text that used to sit under it are behind an info icon beside
   its name (hover it, or press <kbd>i</kbd> on the highlighted row). Two names
   are shorter: **Unlock and approve from a terminal** and **Start bw faster
-  (compile cache)**. No setting, default or behaviour changes.
+  (compile cache)**. No setting, default or behavior changes.
 
 ## [2.0.0] - 2026-12-05
 
@@ -31,16 +31,16 @@
   Shift+Enter to open a login's website and copy (or arm) its password in one
   step.
 - **Display in Large Type.** Spell out a password, card number, hidden custom
-  field or TOTP code in numbered, colour-coded character cells on a centered
+  field or TOTP code in numbered, color-coded character cells on a centered
   overlay (<kbd>Ctrl</kbd>+<kbd>L</kbd>, the action palette, or the field's
-  button) for copying by hand onto a phone, console or BIOS. Honours master
+  button) for copying by hand onto a phone, console or BIOS. Honors master
   password re-prompt and closes on Escape, outside click, 60 seconds, screen
   change or vault lock.
 - **Share via Send from any item.** A detail toolbar button and Ctrl+K action
   confirm what will be shared before reading any secret (behind any master
   password re-prompt), then open a pre-filled Bitwarden Send with hidden text,
   1-day deletion and 1 view. SSH keys share only their public key and
-  fingerprint; identities omit SSN, passport and licence numbers.
+  fingerprint; identities omit SSN, passport and license numbers.
 - **Live status strip and SSH key setup snippets.** Armed auto-type, sensitive
   clipboard clear countdowns and active SSH signing grants surface as compact
   live pills with one-click Disarm, Clear now and Revoke all actions (plus a
@@ -253,8 +253,8 @@
   to master and checks them against `bin/SHA256SUMS`. Reported by
   @Henriklmao in #185.
 
-- **A cancelled pinentry answer is not kept.** If pinentry was answered just
-  as the panel cancelled it, the vault helper stored the answer after the
+- **A canceled pinentry answer is not kept.** If pinentry was answered just
+  as the panel canceled it, the vault helper stored the answer after the
   panel had forgotten it, until the panel's clean-up a moment later. The
   helper now refuses a secret under a name forgotten since the last lock.
   Reported by @Henriklmao in #185.
@@ -327,7 +327,7 @@
   confirmed with the master password even if a refresh had stopped it asking
   while the prompt was open.
 
-- **The vault helper refuses a vault read it does not recognise.** It used
+- **The vault helper refuses a vault read it does not recognize.** It used
   to remove secrets only from items sitting where it expected them and hand
   the rest back to the shell as it came. Two kinds of thing got through.
   The first the panel's own filter never writes, so only a broken filter
@@ -372,7 +372,7 @@
   `ssh-keygen -lF` and proves nothing. The helper now records which binds
   came from the remote host, never lets one replace a bind your own `ssh`
   sent for the same session, and marks a login whose server only such a bind
-  names (`hostKeyClaimed`); the card (in the warning colour), the
+  names (`hostKeyClaimed`); the card (in the warning color), the
   notification and `sshPending` then read "Server claimed by the remote
   host, not verified: SHA256:…". A host-bound login, whose host key is in
   the signed data, is not marked. Forwarded requests could already neither
@@ -423,7 +423,7 @@
   a link or file; what a `bw status` check of a failed lock printed; and,
   with the vault helper off, the environment (a password, the session key)
   of every `bw` that has finished. A master password check still waiting or
-  running at the lock is cancelled, not left to finish with the password.
+  running at the lock is canceled, not left to finish with the password.
   SSH approval and unlock cards and listed approvals the lock refused are
   taken down when the agent confirms it, or stops. A Send still being made
   or deleted at the lock no longer answers for one started after it (that
@@ -504,7 +504,7 @@
   one and the suggestions for the window last seen are current, twice when
   the open is from that same window. The suggestions are the same, except that an emptied vault
   and a locked one no longer keep showing the last ones.
-- **Internal cleanup, no behaviour change.** Unused ids, properties and
+- **Internal cleanup, no behavior change.** Unused ids, properties and
   test-only model functions are gone, and repeated panel markup and model
   script builders are shared. The helper binaries are untouched.
 - **Suggestions for the focused window cost less on a large vault.** Matching
@@ -622,7 +622,7 @@
   (`23:59:60`), which `bw` never writes and the panel cannot read as a date.
   Such a value is now blanked like any other that is not a date, and the
   entry shows "Unknown date". This needs the rebuilt vault helper.
-- **A lock's cleanup after a cancelled list read.** A list read stopped by
+- **A lock's cleanup after a canceled list read.** A list read stopped by
   the lock, whose exit had not arrived yet, was handed the cleanup command
   without it running, and that read's exit then counted as the cleanup:
   without the vault helper, the read's output could stay in the shell's
@@ -631,7 +631,7 @@
   vault helper, a `bw` run that could not be started at all never reported
   an exit, so that reader (the item list, say) started nothing again until
   the shell was restarted. It now ends as a command that was not found.
-- **A download started right after another was cancelled.** Closing the
+- **A download started right after another was canceled.** Closing the
   panel (or locking) stops an attachment that is still downloading; a
   download asked for before that stopped one had ended started nothing and
   took the stopped one's answer for its own: usually "Could not save the
@@ -718,7 +718,7 @@
   not just the in-image build. `scripts/build-agent.sh` no longer needs Rust
   on the host to re-enter the image. It works under rootful docker, and it
   explains instead of failing obscurely when run from a git worktree.
-- **A bare release-branch cut no longer leaves cancelled checks on master**,
+- **A bare release-branch cut no longer leaves canceled checks on master**,
   and the panel end-to-end job retries a stalled Arch archive download
   (from 2.0.0's branch, brought to this release). The panel tests job
   likewise retries an apt index update that a runner mirror rejects.
@@ -760,9 +760,9 @@ The helper binaries are byte-identical to 1.13.0.
   master password and PIN are typed into a card over the monitor that was
   focused when the prompt opened, drawn like the shell's own polkit prompt:
   the theme's `[polkit]` scrim over the monitor, no blur, a padlock and a
-  masked field in the system font, the theme's colours, border and rounding,
+  masked field in the system font, the theme's colors, border and rounding,
   and a theme applied while it is open. Clicking the padlock shows what is
-  typed and hides it again; submitting, cancelling or opening it again masks
+  typed and hides it again; submitting, canceling or opening it again masks
   it. Enter submits, Escape cancels, a wrong password or PIN shows the reason
   above the field, and it closes itself after two minutes as before.
 
@@ -947,7 +947,7 @@ The helper binaries are byte-identical to 1.13.0.
   so you had to Alt+Tab to pinentry before you could type. A panel that
   finishes opening while pinentry is asking is now hidden for it like one
   that was already open, and comes back once pinentry answers or is
-  cancelled. A panel that was closed when pinentry asked, as for the SSH
+  canceled. A panel that was closed when pinentry asked, as for the SSH
   unlock popup, still stays closed.
 
 ## [1.11.8] - 2026-10-26
@@ -997,7 +997,7 @@ The helper binaries are byte-identical to 1.13.0.
   meanwhile was held back until the unlock finished. If the popup was then
   dismissed or timed out before the unlock got to run, nothing asked again,
   so a vault that had been unlocked elsewhere, logged out or had its
-  remembered session rejected kept showing the old state. Cancelling the
+  remembered session rejected kept showing the old state. Canceling the
   unlock now runs the held-back check once nothing else is in flight.
 - **A correct PIN or fingerprint unlock is no longer silently lost when the
   panel's startup checks land during it**
@@ -1013,7 +1013,7 @@ The helper binaries are byte-identical to 1.13.0.
   invalid master password.
 - **The notice that the vault helper stopped stays on screen.** When the
   helper exits and the vault locks, an SSH approval that was waiting at the
-  time is cancelled a moment later, and closing it cleared the panel's
+  time is canceled a moment later, and closing it cleared the panel's
   message, so the reason for the lock could vanish before you saw it. A
   delayed status probe or background refresh also keeps this notice until
   you reopen the panel or start another unlock, and a sign-in from the
@@ -1098,7 +1098,7 @@ The helper binaries are byte-identical to 1.13.0.
 ### Changed
 
 - On a download folder without hard links (some removable or FUSE
-  filesystems), a save that fails or is cancelled partway can now leave an
+  filesystems), a save that fails or is canceled partway can now leave an
   empty file under the name it claimed, and says so. The name is claimed
   before the bytes are copied in, since the move that used to place the file
   took its name as an argument; deleting the name afterwards could remove a
@@ -1164,7 +1164,7 @@ check as the shell started, moved the vault into the shell.
   - A killed check for pinentry no longer counts as pinentry missing.
   - Opening the panel while pinentry asks for a reprompt no longer leaves the
     question stuck on "Checking...".
-  - An answer pinentry gave just as it was cancelled is forgotten by the
+  - An answer pinentry gave just as it was canceled is forgotten by the
     vault helper too.
   - Unlock fields that are not shown no longer take keys sent to them.
   - A helper that never answers `hello` is stopped after ten seconds, with
@@ -1178,7 +1178,7 @@ check as the shell started, moved the vault into the shell.
     a second submission cannot rename the capture or charge a failed PIN attempt.
   - Failed removal of a legacy quick-unlock entry is surfaced and retried
     at most three times; an absent entry counts as already removed.
-  - Leaving an account settles cancelled cleanup so returning can retry.
+  - Leaving an account settles canceled cleanup so returning can retry.
     Reenabling a method invalidates its old purges and their callbacks, so
     an obsolete retry cannot remove a newly added wrap. Failed or killed
     envelope lookups cannot be mistaken for an absent envelope.
@@ -1188,7 +1188,7 @@ check as the shell started, moved the vault into the shell.
 - **A vault helper that cannot be used when the shell starts leaves the vault
   locked**, with a banner that offers to check again. It used to hold the
   vault in the shell, and killing the check was enough to cause that. Set
-  `allowVaultWithoutHelper` to `true` in `shell.json` for the old behaviour,
+  `allowVaultWithoutHelper` to `true` in `shell.json` for the old behavior,
   on a platform the helper is not built for.
 - **The master password a PIN, fingerprint or FIDO2 unlock recovers is
   forgotten once the unlock is done**, instead of at the next lock.
@@ -1278,7 +1278,7 @@ reported by Nicolas Falesy (@nicolasfalesy), with fixes he contributed.
   every core; the five-try limit only applies to the panel's own screen. The
   README and settings now give measured offline times, new PIN wraps cannot
   use a cheaper Argon2 cost, and a PIN set earlier still works.
-- **Bitwarden's master password re-prompt is honoured** for logins, cards and
+- **Bitwarden's master password re-prompt is honored** for logins, cards and
   identities, before a secret is shown, copied or edited.
 - **Turning a quick-unlock method off removes it from every account**, and one
   turned off in `shell.json` while the shell was stopped is removed at the next
@@ -1421,7 +1421,7 @@ reported by Nicolas Falesy (@nicolasfalesy), with fixes he contributed.
   row at all. The title follows the method picked ("Enter PIN" for the PIN).
 
 - **The SSH approval prompt's decisions sit in one row.** Deny, Deny all,
-  Approve once and the time-boxed approval (now labelled "Approve 2m", with
+  Approve once and the time-boxed approval (now labeled "Approve 2m", with
   the full wording in its tooltip) are tiles in a single row, like the
   unlock methods, instead of wrapping onto a second line. Deny is still
   first and still takes the keyboard focus. Deny, and Not now on the SSH
@@ -1457,7 +1457,7 @@ reported by Nicolas Falesy (@nicolasfalesy), with fixes he contributed.
   title, so a phishing page titled `github.com` was offered your GitHub login
   under a "Suggested for github.com" banner that read like a verified
   address. The banner now reads "Matches window title", and the README says
-  suggestions are no defence against a look-alike site.
+  suggestions are no defense against a look-alike site.
 
 - **The public-key export refuses a symlinked parent.** Only the final `ssh`
   directory was checked, so a symlinked `~/.local/share/qs-bitwarden-cli`
@@ -1484,13 +1484,13 @@ reported by Nicolas Falesy (@nicolasfalesy), with fixes he contributed.
   Anything else is approved once and never for a window. The prompt and
   **ACTIVE APPROVALS** say which kind a request or grant is.
 
-- **Forwarded requests are recognised, and never granted.** The helper refused
+- **Forwarded requests are recognized, and never granted.** The helper refused
   OpenSSH's `session-bind@openssh.com`, so it could not tell a remote host's
   forwarded request from your own `ssh` -- and a grant for `/usr/bin/ssh`
   answered both, letting the far end of an `ssh -A` session sign without a
   prompt for as long as the grant ran. Binds are now read, a forwarded request
-  is labelled in the prompt, and it can neither open a grant nor use one. The
-  documentation said forwarded requests were already labelled; they were not.
+  is labeled in the prompt, and it can neither open a grant nor use one. The
+  documentation said forwarded requests were already labeled; they were not.
 
 - **Quick unlock keeps your master password once, encrypted.** Fingerprint and
   FIDO2 unlock each kept a plaintext copy of the master password in the login
@@ -1635,7 +1635,7 @@ reported by Nicolas Falesy (@nicolasfalesy), with fixes he contributed.
 - **The fingerprint prompt says what is happening.** The button reads
   "Waiting for fingerprint...", then "Unlocking..." once the finger is read
   rather than inviting another touch, and the glyph and message hold the accent
-  colour for the whole attempt. The touch prompt no longer follows you to the
+  color for the whole attempt. The touch prompt no longer follows you to the
   PIN or password screen.
 - **The SSH unlock popup is shorter**: one line naming the key and the process
   asking, without restating that the vault is locked or that signing is
@@ -1702,7 +1702,7 @@ reported by Nicolas Falesy (@nicolasfalesy), with fixes he contributed.
 - **The panel-open underline stays centered under the shield.** The custom
   glyph now preserves fractional positioning at non-integer display scales,
   while the indicator keeps Omarchy's standard width.
-- **The shield no longer renders with coloured edges.** The glyph was drawn
+- **The shield no longer renders with colored edges.** The glyph was drawn
   through a different text renderer than the rest of the bar, which left
   saturated blue and gold along its edges -- visible against every theme, and
   on no other icon. It now uses the renderer Omarchy uses everywhere else. The
@@ -1713,8 +1713,8 @@ reported by Nicolas Falesy (@nicolasfalesy), with fixes he contributed.
 
 ### Fixed
 
-- **A button could be laid out past the edge of the panel and vanish.** Opening an item while the panel recognised the active window added a fourth button -- **Suggested here** -- to the detail header, and that header was a `Row`: a positioner that can neither shrink a control nor start a second line, so the fourth pushed **Delete** off the panel entirely. It went only once the suggestion was pinned, because "Suggested here" is one character wider than "Suggest here", and that character was the one that overflowed. The header wraps now rather than overflowing, and **Back to list (Esc)** is **Back (Esc)** -- what the Sends screen already called it, and enough on its own to keep all four on one line.
-- **The folder, organization and type filters had the same fault and worse odds.** Their labels carry vault names of no fixed length, and the row is centred, so a long folder or organization name spilled off both edges at once -- and it did not take an unusual name: *Unfiled / Personal / Favorites* was already over. The row wraps too, and stays centred while the three fit a line. A name past twenty characters is clipped, with the whole of it still in the tooltip: a wrapping row can move a button to the next line but can never make one narrower than the panel, so the clip is the only thing that bounds a single button.
+- **A button could be laid out past the edge of the panel and vanish.** Opening an item while the panel recognized the active window added a fourth button -- **Suggested here** -- to the detail header, and that header was a `Row`: a positioner that can neither shrink a control nor start a second line, so the fourth pushed **Delete** off the panel entirely. It went only once the suggestion was pinned, because "Suggested here" is one character wider than "Suggest here", and that character was the one that overflowed. The header wraps now rather than overflowing, and **Back to list (Esc)** is **Back (Esc)** -- what the Sends screen already called it, and enough on its own to keep all four on one line.
+- **The folder, organization and type filters had the same fault and worse odds.** Their labels carry vault names of no fixed length, and the row is centered, so a long folder or organization name spilled off both edges at once -- and it did not take an unusual name: *Unfiled / Personal / Favorites* was already over. The row wraps too, and stays centered while the three fit a line. A name past twenty characters is clipped, with the whole of it still in the tooltip: a wrapping row can move a button to the next line but can never make one narrower than the panel, so the clip is the only thing that bounds a single button.
 - The SSH agent's client-routing buttons in Settings could overflow the same way, if the four that share that row were ever shown together.
 - **Seven spacers meant to push a control to the right-hand edge were doing nothing at all.** `Item { Layout.fillWidth: true }` is a QtQuick.Layouts instruction, and these sat inside plain `Row`s, which ignore it -- so each laid out at zero width and the control after it stopped short. The countdown beside **VERIFICATION CODE (TOTP)** sat against the heading instead of at the margin, and so did the controls beside **ATTACHMENTS**, **NOTES** and **PASSWORD**. Those rows are `RowLayout`s now, which is what the spacers were written for.
 
@@ -1724,13 +1724,13 @@ reported by Nicolas Falesy (@nicolasfalesy), with fixes he contributed.
 
 - **Centered SSH approval popup** (`sshAgentApprovalPopup`, on by default). Shows SSH unlock and signing requests in a transient card centered on the active screen instead of opening the full Bitwarden panel. Users who prefer prompts in the anchored panel can disable the popup in Settings or config. If the vault is locked, the card presents configured unlock options (PIN, fingerprint, or master password) before transitioning to the signing approval once unlocked. Escape or clicking outside the card denies the request, and initial focus defaults to Deny.
 - **Concurrent SSH request queueing**. Multiple simultaneous SSH requests are sequentially queued in order (up to 4 deep, matching helper capacity) instead of dropping or overwriting in-flight prompts. The approval screen surfaces a `1 of N` queue counter, advances to the next request upon approval or denial, offers a `Deny all (N)` action (`Shift+Escape` in the popup), and automatically purges requests when clients cancel or time out.
-- **Card and identity items are fully supported.** Both were already listed and filterable, but opening one showed its name and nothing else -- the fields were parsed and then discarded. A card now shows its cardholder, brand, number, expiry and security code, with the number and code masked until revealed, each independently of the other; an identity shows its name, username, company, email, phone, its SSN, passport and licence numbers, and its address as one copyable block. Empty fields are not drawn, so a sparsely filled identity stays short. Both types can now be created and edited as well as read.
+- **Card and identity items are fully supported.** Both were already listed and filterable, but opening one showed its name and nothing else -- the fields were parsed and then discarded. A card now shows its cardholder, brand, number, expiry and security code, with the number and code masked until revealed, each independently of the other; an identity shows its name, username, company, email, phone, its SSN, passport and license numbers, and its address as one copyable block. Empty fields are not drawn, so a sparsely filled identity stays short. Both types can now be created and edited as well as read.
 - Cards and identities are searchable by whatever the list shows them as: a card by brand, cardholder or last four digits, an identity by name, email, username or company. Deliberately not by the middle of a card number.
 - Detail shortcuts cover the new types. `y` copies what an item is for -- the password on a login, the number on a card -- while `n` and `k` reach a card's number and security code directly, and `u` and `c` split into username and email on an identity.
 
 ### Changed
 
-- **The settings screen is organised into sections.** It had grown into one undifferentiated scroll of fourteen settings, the SSH agent status block and a row of action buttons. The settings are now grouped under **General**, **Security** and **SSH Agent** headings, with Behavior and Suggestions -- one and two rows each -- merged into General, and the SSH agent's status and client-routing block moved inside the section it describes rather than trailing every group.
+- **The settings screen is organized into sections.** It had grown into one undifferentiated scroll of fourteen settings, the SSH agent status block and a row of action buttons. The settings are now grouped under **General**, **Security** and **SSH Agent** headings, with Behavior and Suggestions -- one and two rows each -- merged into General, and the SSH agent's status and client-routing block moved inside the section it describes rather than trailing every group.
 - **The section you are reading is named above the scroll area, and stays there as you scroll.** Its own heading in the list yields to it, so nothing is drawn twice, and it clears once you scroll past the last section into the maintenance rows. **Back (Esc)** is pinned alongside it on the right, instead of scrolling out of reach with everything else.
 - Scrollbars have a lane of their own throughout the panel rather than floating over the right edge of the content. They were overlays drawn on top of whatever was under them -- toggles and number fields on the settings screen, copy buttons on an item, the ends of elided names in the vault list. Every scrolling view now reserves the same width, so nothing is covered and the right-hand edges line up from screen to screen.
 - **Destructive actions have their own section.** **Remove Plugin Data** sat in a row visually identical to **Dependencies**, so the button that clears your keyring entries looked exactly as safe to press as the one that opens a checklist. The action buttons are now split under **MAINTENANCE** and a separated **DANGER ZONE**.
@@ -1776,7 +1776,7 @@ Opt-in SSH agent. Implements #1.
 
 - The vault read is split before it reaches the panel: SSH private material goes to the helper over a private FIFO carrying a per-load nonce, and QML receives a sanitized list with it removed.
 - A signature is refused unless the vault is unlocked at the epoch its key was loaded under, so a lock racing a load, an approval or a signature cannot leave a key usable.
-- Agent forwarding is not supported in this release; a forwarded request is labelled as such in the prompt, because the process it names is not the one that would use the signature.
+- Agent forwarding is not supported in this release; a forwarded request is labeled as such in the prompt, because the process it names is not the one that would use the signature.
 - `ecdsa` keys are not supported.
 
 ## [1.4.1] - 2026-08-31
@@ -1807,7 +1807,7 @@ Opt-in SSH agent. Implements #1.
 
 ### Changed
 
-- Every login result is logged with the branch it took, the exit code, and how many bytes came back -- lengths and flags only, never a session, never a code, and stderr through the same sanitiser the panel shows. Read it with `quickshell log -f | grep qs-bitwarden`. A failed login happens on someone else's machine against someone else's account, and this is the difference between a bug report and a guess.
+- Every login result is logged with the branch it took, the exit code, and how many bytes came back -- lengths and flags only, never a session, never a code, and stderr through the same sanitizer the panel shows. Read it with `quickshell log -f | grep qs-bitwarden`. A failed login happens on someone else's machine against someone else's account, and this is the difference between a bug report and a guess.
 - Email login is three stages where it was two: credentials, the two-step method, then the code. The method is asked once per account and remembered, so only a first login on an account sees the middle stage.
 
 ### Security

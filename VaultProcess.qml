@@ -83,7 +83,7 @@ Item {
 
   // The command is taken with its environment. A start deferred behind the
   // previous run's collector clear is dropped once replaced, and once
-  // cancelled ends as a killed run would, so exited() still arrives.
+  // canceled ends as a killed run would, so exited() still arrives.
   function launchLocal(cmd, env, seq) {
     if (seq !== startSeq) return
     if (!running) {

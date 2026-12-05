@@ -64,7 +64,7 @@ check("without the preload the same process idles on",
   JSON.stringify({ rc: plain.rc, ms: plain.ms }))
 
 const viaLink = run(link, ["status"])
-check("bw reached through a symlink (/usr/bin/bw) is still recognised",
+check("bw reached through a symlink (/usr/bin/bw) is still recognized",
   viaLink.rc === 0 && viaLink.ms < 1500 && !viaLink.out.includes("late"),
   JSON.stringify({ rc: viaLink.rc, ms: viaLink.ms }))
 

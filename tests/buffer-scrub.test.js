@@ -4,7 +4,7 @@
 //   node tests/buffer-scrub.test.js
 //
 //  1. Collector buffers: emptied by re-running each process with a command
-//     that prints nothing; checks the command, how handlers recognise it, and
+//     that prints nothing; checks the command, how handlers recognize it, and
 //     which processes a pass touches.
 //  2. Generator requests to the first-come loopback port are bounded
 //     (lifecycle in generator.test.js).
@@ -36,8 +36,8 @@ check("mutating what a caller was given does not change the next one",
   (() => { const c = Model.scrubCommand(); c[2] = "rm -rf /"; return Model.scrubCommand()[2] === "" })(),
   "the shared array leaked")
 
-check("the scrub command is recognised as one",
-  Model.isScrubCommand(Model.scrubCommand()) === true, "not recognised")
+check("the scrub command is recognized as one",
+  Model.isScrubCommand(Model.scrubCommand()) === true, "not recognized")
 
 check("a real bw command is not",
   Model.isScrubCommand(["bw", "list", "items"]) === false, "bw list read as a scrub")
@@ -63,7 +63,7 @@ check("an undefined command is not a scrub",
 // identity is not a plain Array.
 check("a list-like command is read the same as an array",
   Model.isScrubCommand({ length: 3, 0: "bash", 1: "-c", 2: "" }) === true,
-  "a QStringList-shaped command was not recognised")
+  "a QStringList-shaped command was not recognized")
 
 // ---------------------------------------------------------------------------
 // One pass over the queue
@@ -89,7 +89,7 @@ const busy = (cmd) => ({ running: true, command: cmd })
 }
 
 {
-  // Stopped (cancelled), its exit still to come: VaultProcess keeps the run.
+  // Stopped (canceled), its exit still to come: VaultProcess keeps the run.
   const held = Object.assign(idle(["bw", "list", "items"]), { runId: 7 })
   const p = Model.scrubPass([held])
   check("a stopped process whose run has not exited is not given the scrub's command",

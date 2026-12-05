@@ -9,7 +9,7 @@ use std::os::fd::{AsRawFd, RawFd};
 use std::os::unix::fs::OpenOptionsExt;
 use zeroize::Zeroizing;
 
-const CANCELLED: &str = "cancelled";
+const CANCELLED: &str = "canceled";
 
 /// Asks on /dev/tty (not stdin or stderr, which may be piped) with `label`
 /// as the prompt, echo off. Ctrl-C cancels.
@@ -77,7 +77,7 @@ impl Drop for Quiet {
 
 /// Blocks SIGTERM, SIGHUP and SIGQUIT; returns the mask to put back.
 fn block_fatal_signals() -> libc::sigset_t {
-    // SAFETY: sigset_t is plain data; sigemptyset/sigaddset initialise it and
+    // SAFETY: sigset_t is plain data; sigemptyset/sigaddset initialize it and
     // sigprocmask only reads `set` and writes `old`.
     unsafe {
         let mut set = std::mem::zeroed::<libc::sigset_t>();

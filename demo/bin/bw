@@ -65,7 +65,7 @@ sys.stdout.write(json.dumps(st))" "$DEMO_STATUS" ;;
   lock)      echo "Your vault is locked." ;;
   unlock)    echo "demo-session-token-not-real" ;;
   generate)
-    # Roughly honour --passphrase so the generator screenshot looks right.
+    # Roughly honor --passphrase so the generator screenshot looks right.
     if [[ " $* " == *" --passphrase "* ]]; then echo "Correct-Horse-Battery-Staple"
     else echo "Xq7X2mFk9TbW4e"; fi ;;
   list)
