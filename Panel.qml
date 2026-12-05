@@ -307,10 +307,12 @@ Panel {
     }
     if (screen !== "detail") {
       // The list's letters (p u m w e), on this item rather than the cursor's.
+      // Its copies close the panel as Enter's does (closeOnCopy), after any
+      // re-prompt; the letters themselves leave it open.
       switch (action.id) {
-        case "copyPassword": root.vault.copyPassword(item); return
-        case "copyUsername": root.vault.copyUsername(item); return
-        case "copyTotp": if (item.hasTotp) root.vault.copyTotpCode(item); return
+        case "copyPassword": root.vault.copyPassword(item, true); return
+        case "copyUsername": root.vault.copyUsername(item, true); return
+        case "copyTotp": if (item.hasTotp) root.vault.copyTotpCode(item, true); return
         case "openWebsite": if (item.uris && item.uris.length > 0) root.vault.openUrl(item.uris[0]); return
         case "openDetail": root.vault.openDetail(item); return
         case "openAndArm": root.vault.openAndArm(item); return
@@ -557,50 +559,23 @@ Panel {
   readonly property real scrollGutter:
     Math.max(settingsScrollBar ? settingsScrollBar.implicitWidth : 0, Style.space(10))
 
-  // The section named by the pinned settings header. Held, not bound: it
-  // depends on delegate geometry only known after layout.
-  property var settingsStickyEntry: null
-
-  // The settings view's geometry, in one place.
-  function settingsViewportTop() { return settingsFlick ? settingsFlick.contentY : 0 }
-  function settingsRepeaterItem(i) {
-    return settingsRepeater ? settingsRepeater.itemAt(i) : null
+  // Scrolls the settings view just enough to show `row`, a row of its column
+  // (a category or a setting the keyboard moved to).
+  function revealSettingsRow(row) {
+    if (!row || !settingsFlick) return
+    if (row.y < settingsFlick.contentY) {
+      settingsFlick.contentY = Math.max(0, row.y - Style.space(8))
+    } else if (row.y + row.height > settingsFlick.contentY + settingsFlick.height) {
+      settingsFlick.contentY = Math.min(
+        Math.max(0, settingsFlick.contentHeight - settingsFlick.height),
+        row.y + row.height - settingsFlick.height + Style.space(8))
+    }
   }
 
-  // The section the view is inside: the last heading at or above the top,
-  // while its section is still on screen (so the header is named at the start
-  // and cleared below the last group). That section's in-list heading is drawn
-  // transparent so it does not appear twice.
-  function updateSettingsSticky() {
-    var entries = root.vault.settingsEntries
-    var top = settingsViewportTop()
-    var found = null
-
-    for (var i = 0; i < entries.length; i++) {
-      if (!entries[i] || entries[i].kind !== "group") continue
-      var row = settingsRepeaterItem(i)
-      if (!row) continue
-      // Still below the top edge: the previous section is current.
-      if (row.y > top + 1) break
-      if (top < settingsSectionEnd(i)) found = entries[i]
-    }
-    settingsStickyEntry = found
-  }
-
-  // Where section `index` ends: the next heading, or the last settings row.
-  function settingsSectionEnd(index) {
-    var entries = root.vault.settingsEntries
-    for (var i = index + 1; i < entries.length; i++) {
-      if (!entries[i] || entries[i].kind !== "group") continue
-      var next = settingsRepeaterItem(i)
-      if (next) return next.y
-    }
-    for (var j = entries.length - 1; j > index; j--) {
-      var last = settingsRepeaterItem(j)
-      if (last) return last.y + last.height
-    }
-    var self = settingsRepeaterItem(index)
-    return self ? self.y + self.height : 0
+  function openDependencies() {
+    root.vault.setupDismissed = false
+    root.vault.checkDependencies()
+    root.vault.currentScreen = "setup"
   }
 
   // DetailField in the bar's foreground and font.
@@ -729,7 +704,7 @@ Panel {
     fontSize: Style.font.caption
     horizontalPadding: Style.space(10)
     // The full value in the tooltip, neutralized too.
-    tooltipText: Model.plainLabel(name + " filter (" + shortcut + "): " + value)
+    tooltipText: Model.plainLabel(name + " filter (" + shortcut + "; Alt+" + shortcut.toUpperCase() + " cycles): " + value)
     onClicked: root.vault.toggleFilterGroup(group)
   }
 
@@ -923,16 +898,30 @@ Panel {
     anchorItem: button
   }
 
-  // Alt+V cycles the vault scope, Ctrl+Alt+F the folder; Shift reverses. Alt+F
-  // stays the Folders drawer (the Alt mirror of `f`), hence Ctrl for folders.
-  // Keyed on event.key: Ctrl turns event.text into a control character.
+  // Alt+F / Alt+O / Alt+T step the folder, vault scope and type without a
+  // drawer (Shift reverses); Ctrl+Alt+<letter> opens that drawer, the same
+  // letters as the bare drawer keys. From the search box too, where bare
+  // letters are text. Keyed on event.key: Ctrl turns event.text into a
+  // control character.
   function cycleFilterFromKey(event) {
     if (root.vault.status !== "unlocked" || root.vault.currentScreen !== "main") return false
-    var ctrl = (event.modifiers & Qt.ControlModifier) !== 0
+    var group = event.key === Qt.Key_F ? "folders"
+      : event.key === Qt.Key_O ? "organizations"
+      : event.key === Qt.Key_T ? "types" : ""
+    if (group === "") return false
+    if (event.modifiers & Qt.ControlModifier) {
+      root.vault.toggleFilterGroup(group)
+      // The catcher drives an open drawer; in the box, the arrows would not.
+      if (root.vault.openFilterGroup !== "") keyCatcher.forceActiveFocus()
+      return true
+    }
     var dir = (event.modifiers & Qt.ShiftModifier) ? -1 : 1
-    if (event.key === Qt.Key_V && !ctrl) root.vault.cycleFilter("organizations", dir)
-    else if (event.key === Qt.Key_F && ctrl) root.vault.cycleFilter("folders", dir)
-    else return false
+    if (group === "types") {
+      root.vault.closeFilterGroup()
+      root.vault.cycleCategory(dir)
+    } else {
+      root.vault.cycleFilter(group, dir)
+    }
     return true
   }
 
@@ -977,6 +966,15 @@ Panel {
         // would swallow it.
         if (event.key === Qt.Key_Escape && !(event.modifiers & ~Qt.KeypadModifier)) {
           root.vault.handleEscape()
+          event.accepted = true
+          return
+        }
+
+        // Backspace steps back a level in Settings, as Escape does. Only
+        // while the catcher has the keys: in a field it deletes.
+        if (event.key === Qt.Key_Backspace && !(event.modifiers & ~Qt.KeypadModifier)
+            && root.vault.currentScreen === "settings" && !keyCatcher.blocked) {
+          root.vault.settingsBack()
           event.accepted = true
           return
         }
@@ -1082,8 +1080,7 @@ Panel {
           return
         }
         if (root.vault.currentScreen === "settings") {
-          if (dy !== 0) root.vault.moveSettingsCursor(dy)
-          else if (dx !== 0) root.vault.adjustSetting(dx)
+          root.vault.settingsMove(dx, dy)
           return
         }
         if (root.vault.currentScreen === "accounts") {
@@ -1118,12 +1115,17 @@ Panel {
           root.vault.useGeneratedPassword()
           return
         }
+        // Watchtower's Rotate: Enter accepts, copied and saved.
+        if (root.vault.currentScreen === "generator" && root.vault.rotationActive) {
+          root.vault.acceptRotationPassword(false)
+          return
+        }
         if (root.vault.currentScreen === "sends" && root.vault.sendMode === "list") {
           if (root.vault.sendIndex < root.vault.sends.length) root.vault.copySendLink(root.vault.sends[root.vault.sendIndex])
           return
         }
         if (root.vault.currentScreen === "settings") {
-          root.vault.activateSettingRow()
+          root.vault.settingsActivate()
           return
         }
         if (root.vault.currentScreen === "accounts") {
@@ -1367,10 +1369,13 @@ Panel {
         // -------------------------------------------------------------------
         // Guided rotation banner (Watchtower's Rotate)
         // -------------------------------------------------------------------
-        // On every screen while a rotation is open, so its staged password
-        // is saved or discarded and never forgotten about.
+        // On every screen while a rotation is open, so a password that did
+        // not save is retried or discarded and never forgotten about; then
+        // the confirmation, with the website to change it on.
         BorderSurface {
-          visible: root.vault.status === "unlocked" && root.vault.rotationActive
+          id: rotationBanner
+          readonly property var saved: root.vault.rotationActive ? null : root.vault.rotationSaved
+          visible: root.vault.status === "unlocked" && (root.vault.rotationActive || saved !== null)
           width: parent.width
           implicitHeight: rotationBannerRow.implicitHeight + Style.space(12)
           color: Util.alpha(Color.accent, 0.2)
@@ -1385,12 +1390,15 @@ Panel {
 
             Column {
               anchors.verticalCenter: parent.verticalCenter
-              width: parent.width - rotationSaveBtn.width - rotationDiscardBtn.width - Style.space(16)
+              width: parent.width - rotationDiscardBtn.width - Style.space(8)
+                - (rotationRetryBtn.visible ? rotationRetryBtn.width + Style.space(8) : 0)
+                - (rotationOpenBtn.visible ? rotationOpenBtn.width + Style.space(8) : 0)
               spacing: 1
 
               PanelText {
                 width: parent.width
-                text: "Rotating password for " + root.vault.rotationItemName
+                text: rotationBanner.saved ? "Saved new password for " + rotationBanner.saved.name
+                  : "Rotating password for " + root.vault.rotationItemName
                 color: root.fg
                 font.pixelSize: Style.font.bodySmall
                 font.bold: true
@@ -1399,34 +1407,49 @@ Panel {
 
               PanelText {
                 width: parent.width
-                text: root.vault.rotationSaving ? "Saving to vault..."
+                text: rotationBanner.saved
+                  ? "Saved to vault -- old password kept in history (h on the login). Change it on the website now."
+                  : root.vault.rotationSaving ? "Saving to vault..."
                   : root.vault.rotationStaged
-                  ? "Change it on the website, then Save to vault. Locking first discards the new password."
-                  : "Generate a password, then Copy & Open Site."
+                  ? "Not saved yet. It is still in the clipboard: Retry save, or Discard. Locking first discards it."
+                  : "Generate a password and accept it: it is copied and saved to the vault, the old one kept in history."
                 color: Color.accent
                 font.pixelSize: Style.font.caption
                 wrapMode: Text.WordWrap
               }
             }
 
+            // Only after a save that did not go through.
             PanelButton {
-              id: rotationSaveBtn
+              id: rotationRetryBtn
+              visible: !rotationBanner.saved && root.vault.rotationStaged && !root.vault.rotationSaving
               anchors.verticalCenter: parent.verticalCenter
-              text: "Save to vault"
+              text: "Retry save"
               selected: true
               accent: Color.accent
               fontSize: Style.font.caption
-              enabled: root.vault.rotationStaged && !root.vault.rotationSaving
               onClicked: root.vault.saveRotation()
+            }
+
+            PanelButton {
+              id: rotationOpenBtn
+              visible: rotationBanner.saved !== null && rotationBanner.saved.url !== ""
+              anchors.verticalCenter: parent.verticalCenter
+              text: "Open Site"
+              iconText: "󰏌"
+              selected: true
+              accent: Color.accent
+              fontSize: Style.font.caption
+              onClicked: root.vault.openUrl(rotationBanner.saved.url)
             }
 
             PanelButton {
               id: rotationDiscardBtn
               anchors.verticalCenter: parent.verticalCenter
-              text: "Discard"
+              text: rotationBanner.saved ? "Dismiss" : "Discard"
               fontSize: Style.font.caption
-              enabled: !root.vault.rotationSaving
-              onClicked: root.vault.discardRotation()
+              enabled: rotationBanner.saved !== null || !root.vault.rotationSaving
+              onClicked: rotationBanner.saved ? root.vault.dismissRotationSaved() : root.vault.discardRotation()
             }
           }
         }
@@ -1984,17 +2007,27 @@ Panel {
               width: parent.width
               spacing: Style.space(8)
 
-              // A rotation (Watchtower's Rotate): copy the value, hold it for
-              // the save and open the login's website.
+              // A rotation (Watchtower's Rotate): accepting the value copies
+              // it and saves it to the vault; this one also opens the
+              // login's website.
               PanelButton {
                 visible: root.vault.rotationActive && !root.vault.generatorFeedsForm
-                text: "Copy & Open Site"
+                text: "Copy, Save & Open Site"
                 iconText: "󰏌"
                 fontSize: Style.font.bodySmall
                 selected: true
                 accent: Color.accent
-                enabled: !root.vault.genBusy && root.vault.genValue !== "" && !root.vault.rotationSaving
-                onClicked: root.vault.copyRotationAndOpen()
+                enabled: !root.vault.genBusy && root.vault.genValue !== "" && !root.vault.rotationSaving && !root.vault.rotationStaged
+                onClicked: root.vault.acceptRotationPassword(true)
+              }
+
+              PanelButton {
+                visible: root.vault.rotationActive && !root.vault.generatorFeedsForm
+                text: "Copy & Save (Enter)"
+                iconText: "󰆓"
+                fontSize: Style.font.bodySmall
+                enabled: !root.vault.genBusy && root.vault.genValue !== "" && !root.vault.rotationSaving && !root.vault.rotationStaged
+                onClicked: root.vault.acceptRotationPassword(false)
               }
 
               PanelButton {
@@ -2053,7 +2086,7 @@ Panel {
                 PanelActionButton {
                   anchors.verticalCenter: parent.verticalCenter
                   iconText: "󰆏"
-                  tooltipText: "Copy"
+                  tooltipText: root.vault.rotationActive && !root.vault.generatorFeedsForm ? "Copy & save to vault" : "Copy"
                   fontFamily: root.fontFamily
                   enabled: !root.vault.genBusy && root.vault.genValue !== ""
                   onClicked: root.vault.copyGenerated()
@@ -2534,25 +2567,24 @@ Panel {
 
           PanelSeparator { width: parent.width }
 
-          // Pinned above the scroll area: the current section (click to fold
-          // it from anywhere inside) and the way out.
+          // Pinned above the scroll area: where you are, and the way back.
           Item {
             width: parent.width
             height: Style.space(26)
 
-            // An indicator, not a control.
+            // An indicator, not a control: Settings, or Settings > its page.
             Row {
-              id: stickySection
+              id: settingsTitle
               anchors.left: parent.left
               anchors.verticalCenter: parent.verticalCenter
               spacing: Style.space(6)
-              visible: root.settingsStickyEntry !== null
 
               PanelSectionHeader {
                 textFormat: Text.PlainText
                 anchors.verticalCenter: parent.verticalCenter
-                text: root.settingsStickyEntry
-                  ? String(root.settingsStickyEntry.label || "").toUpperCase() : ""
+                text: root.vault.settingsPageGroup
+                  ? "SETTINGS  ›  " + String(root.vault.settingsPageGroup.label).toUpperCase()
+                  : "SETTINGS"
                 foreground: root.fg
                 fontFamily: root.fontFamily
               }
@@ -2576,8 +2608,9 @@ Panel {
               PanelButton {
                 text: "Back (Esc)"
                 iconText: "󰁍"
+                tooltipText: root.vault.settingsPage !== "" ? "Back to all settings (Esc, Backspace)" : "Close settings (Esc)"
                 fontSize: Style.font.bodySmall
-                onClicked: root.vault.closeSettings()
+                onClicked: root.vault.settingsBack()
               }
             }
           }
@@ -2599,11 +2632,6 @@ Panel {
 
             BitwardenWheelScroll { view: settingsFlick }
 
-            // Recompute the pinned section as the view moves or resizes (the
-            // resize a frame later, after layout).
-            onContentYChanged: root.updateSettingsSticky()
-            onContentHeightChanged: Qt.callLater(root.updateSettingsSticky)
-
             Column {
               id: settingsCol
               // Clear of the overlay scrollbar, reserved unconditionally so
@@ -2614,18 +2642,182 @@ Panel {
             Connections {
               target: root.vault
               function onSettingsIndexChanged() {
-                var row = settingsRepeater.itemAt(root.vault.settingsIndex)
-                if (!row) return
-                if (row.y < settingsFlick.contentY) {
-                  settingsFlick.contentY = Math.max(0, row.y - Style.space(8))
-                } else if (row.y + row.height > settingsFlick.contentY + settingsFlick.height) {
-                  settingsFlick.contentY = Math.min(
-                    Math.max(0, settingsFlick.contentHeight - settingsFlick.height),
-                    row.y + row.height - settingsFlick.height + Style.space(8))
+                root.revealSettingsRow(settingsRepeater.itemAt(root.vault.settingsIndex))
+              }
+              function onSettingsCategoryIndexChanged() {
+                root.revealSettingsRow(settingsCategoryRepeater.itemAt(root.vault.settingsCategoryIndex))
+              }
+              // A page opens at its top.
+              function onSettingsPageChanged() { settingsFlick.contentY = 0 }
+            }
+
+            // ---------------- the categories ----------------
+            // One row each: what it holds, and its state at a glance. Enter,
+            // Right or a click opens its page.
+            Repeater {
+              id: settingsCategoryRepeater
+              model: root.vault.settingsPage === "" ? root.vault.settingsCategories : []
+
+              delegate: Column {
+                id: categoryDelegate
+                required property var modelData
+                required property int index
+                width: parent.width
+                spacing: Style.space(4)
+                readonly property bool cursored: index === root.vault.settingsCategoryIndex
+                readonly property string status: root.vault.settingsCategoryStatus(modelData.id)
+
+                Item {
+                  width: parent.width
+                  implicitHeight: Math.max(categoryTextCol.implicitHeight, Style.space(36))
+
+                  Rectangle {
+                    anchors.fill: parent
+                    radius: Style.cornerRadius
+                    color: categoryMouse.containsMouse ? Style.hoverFill : "transparent"
+                  }
+
+                  // Keyboard cursor: the bar the setting rows use.
+                  Rectangle {
+                    anchors.left: parent.left
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: Style.space(3)
+                    height: parent.height - Style.space(6)
+                    radius: width / 2
+                    color: Color.accent
+                    visible: categoryDelegate.cursored
+                  }
+
+                  Text {
+                    id: categoryIcon
+                    textFormat: Text.PlainText
+                    anchors.left: parent.left
+                    anchors.leftMargin: categoryDelegate.cursored ? Style.space(10) : Style.space(2)
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: Style.space(22)
+                    text: categoryDelegate.modelData.icon
+                    color: categoryDelegate.cursored ? Color.accent : root.dim
+                    font.family: root.fontFamily
+                    font.pixelSize: Style.font.title
+                  }
+
+                  Column {
+                    id: categoryTextCol
+                    anchors.left: categoryIcon.right
+                    anchors.leftMargin: Style.space(8)
+                    anchors.right: categoryTrail.left
+                    anchors.rightMargin: Style.space(12)
+                    anchors.verticalCenter: parent.verticalCenter
+                    spacing: Style.space(2)
+
+                    PanelText {
+                      width: parent.width
+                      text: categoryDelegate.modelData.label
+                      color: root.fg
+                      font.pixelSize: Style.font.body
+                    }
+
+                    PanelNote {
+                      text: categoryDelegate.modelData.summary
+                      color: root.dim
+                      font.pixelSize: Style.font.caption
+                    }
+                  }
+
+                  Row {
+                    id: categoryTrail
+                    anchors.right: parent.right
+                    anchors.rightMargin: Style.space(4)
+                    anchors.verticalCenter: parent.verticalCenter
+                    spacing: Style.space(8)
+
+                    PanelText {
+                      anchors.verticalCenter: parent.verticalCenter
+                      visible: categoryDelegate.status !== ""
+                      text: categoryDelegate.status
+                      color: categoryDelegate.modelData.id === "about" ? Color.accent : root.dim
+                      font.pixelSize: Style.font.caption
+                    }
+
+                    PanelText {
+                      anchors.verticalCenter: parent.verticalCenter
+                      text: "󰅂"
+                      color: categoryDelegate.cursored ? Color.accent : root.dim
+                      font.pixelSize: Style.font.body
+                    }
+                  }
+
+                  MouseArea {
+                    id: categoryMouse
+                    anchors.fill: parent
+                    hoverEnabled: true
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: root.vault.openSettingsPage(categoryDelegate.modelData.id)
+                  }
                 }
+
+                PanelSeparator { width: parent.width }
               }
             }
 
+            // ---------------- About: the version, above its one setting ----------------
+            Column {
+              visible: root.vault.settingsPage === "about"
+              width: parent.width
+              spacing: Style.space(4)
+
+              PanelSectionHeader {
+                textFormat: Text.PlainText
+                text: "VERSION"
+                foreground: root.fg
+                fontFamily: root.fontFamily
+              }
+
+              PanelNote {
+                text: "Plugin: " + (root.vault.pluginVersionLabel || "checking...")
+                color: root.fg
+                font.pixelSize: Style.font.bodySmall
+              }
+
+              PanelNote {
+                text: "bw CLI: " + (root.vault.dependencies && root.vault.dependencies.bwVersion
+                  ? root.vault.dependencies.bwVersion : "unknown")
+                color: root.fg
+                font.pixelSize: Style.font.bodySmall
+              }
+
+              PanelNote {
+                visible: root.vault.updateAvailableVersion !== ""
+                text: "Update available: " + root.vault.updateAvailableVersion
+                color: Color.accent
+                font.pixelSize: Style.font.bodySmall
+                font.bold: true
+              }
+
+              // Without a floating terminal helper there is nothing to
+              // launch, so the command is shown to run by hand.
+              PanelText {
+                visible: root.vault.updateAvailableVersion !== "" && !root.vault.pluginUpdateCanLaunch
+                width: parent.width
+                text: "Run: " + root.vault.pluginUpdateCommandText
+                color: root.dim
+                font.pixelSize: Style.font.caption
+                wrapMode: Text.WrapAnywhere
+              }
+
+              PanelButton {
+                visible: root.vault.updateAvailableVersion !== "" && root.vault.pluginUpdateCanLaunch
+                text: "Update plugin"
+                iconText: "󰚰"
+                tooltipText: "Runs " + root.vault.pluginUpdateCommandText + " in a terminal"
+                fontSize: Style.font.bodySmall
+                onClicked: root.vault.runPluginUpdate()
+              }
+
+              Item { width: parent.width; height: Style.space(8) }
+            }
+
+            // ---------------- the open page's settings ----------------
             Repeater {
               id: settingsRepeater
               model: root.vault.settingsEntries
@@ -2638,47 +2830,12 @@ Panel {
                 spacing: Style.space(4)
                 readonly property bool cursored: index === root.vault.settingsIndex
 
-                readonly property bool isGroup: modelData.kind === "group"
-
-              // The heading the pinned bar is showing collapses, and the one it
-              // replaces reappears at once, so the content height is stable.
-              readonly property bool yieldsToBar: isGroup
-                && Boolean(root.settingsStickyEntry)
-                && root.settingsStickyEntry.group === modelData.group
-
-                // Breathing room above each heading, except the first.
-                Item {
-                  visible: isGroup && index > 0 && !yieldsToBar
-                  width: parent.width
-                  height: visible ? Style.space(18) : 0
-                }
-
-                // Headings are rows of their own so the pinned bar can find
-                // them by delegate geometry.
-                Item {
-                  visible: isGroup && !yieldsToBar
-                  width: parent.width
-                  height: visible ? Style.space(22) : 0
-
-                  PanelSectionHeader {
-                    textFormat: Text.PlainText
-                    anchors.left: parent.left
-                    anchors.verticalCenter: parent.verticalCenter
-                    text: String(modelData.label || "").toUpperCase()
-                    foreground: root.fg
-                    fontFamily: root.fontFamily
-                  }
-                }
-
                 // Inert when its dependency is missing, with the reason shown.
-                readonly property bool blocked: !isGroup && root.vault.settingBlocked(modelData)
+                readonly property bool blocked: root.vault.settingBlocked(modelData)
 
                 Item {
-                  visible: !isGroup
                   width: parent.width
-                  implicitHeight: visible
-                    ? Math.max(settingTextCol.implicitHeight, settingControlRow.implicitHeight, Style.space(32))
-                    : 0
+                  implicitHeight: Math.max(settingTextCol.implicitHeight, settingControlRow.implicitHeight, Style.space(32))
 
                   // Keyboard cursor: a bar in the gutter.
                   Rectangle {
@@ -2708,8 +2865,7 @@ Panel {
                     }
 
                     PanelNote {
-                      // `|| ""`: also evaluated for heading rows, which have no
-                      // description.
+                      // `|| ""`: a setting need not carry a description.
                       text: blocked
                         ? root.vault.settingBlockedReason(modelData)
                         : (modelData.description || "")
@@ -2724,6 +2880,17 @@ Panel {
                     anchors.right: parent.right
                     anchors.verticalCenter: parent.verticalCenter
                     spacing: Style.space(8)
+
+                    // A blocked row's way forward (fingerprint: Set up), so
+                    // its reason is not a dead end.
+                    PanelButton {
+                      anchors.verticalCenter: parent.verticalCenter
+                      visible: blocked && text !== ""
+                      text: blocked ? root.vault.settingSetupLabel(modelData) : ""
+                      iconText: "󰈷"
+                      fontSize: Style.font.caption
+                      onClicked: root.vault.runSettingSetup(modelData)
+                    }
 
                     ToggleSwitch {
                       anchors.verticalCenter: parent.verticalCenter
@@ -2788,190 +2955,151 @@ Panel {
                 // on (AutoTypeKeybind.qml).
                 Loader {
                   width: parent.width
-                  active: !settingDelegate.isGroup && settingDelegate.modelData.key === "autoTypeEnabled"
+                  active: settingDelegate.modelData.key === "autoTypeEnabled"
                     && root.vault.autoTypeEnabled
                   visible: active
                   sourceComponent: AutoTypeKeybind { panel: root; vault: root.vault }
                 }
 
                 PanelSeparator { width: parent.width }
-
-                // The Quick Access key and launcher, at the end of General
-                // (QuickAccessKeybind.qml).
-                Loader {
-                  width: parent.width
-                  active: !isGroup && modelData.group === "general"
-                    && modelData.lastInGroup === true
-                  visible: active
-                  sourceComponent: QuickAccessKeybind { panel: root; vault: root.vault }
-                }
-
-                // The SSH agent's status and routing block, loaded at the end
-                // of its group so folding the section hides it. A Loader, since
-                // only one delegate wants it.
-                Loader {
-                  width: parent.width
-                  active: !isGroup && modelData.group === "sshAgent"
-                    && modelData.lastInGroup === true
-                  visible: active
-                  sourceComponent: SshAgentSettings { panel: root; vault: root.vault }
-                }
-
-                // Secret injection's status, note and grants, the same way.
-                Loader {
-                  width: parent.width
-                  active: !isGroup && modelData.group === "secretInjection"
-                    && modelData.lastInGroup === true
-                  visible: active
-                  sourceComponent: SecretInjectionSettings { panel: root; vault: root.vault }
-                }
               }
             }
 
-            Item { width: parent.width; height: Style.space(18) }
+            // ---------------- what a page adds below its settings ----------------
+            // Loaders, so a page's block is only built while it is open.
 
-            PanelSectionHeader {
-              textFormat: Text.PlainText
-              text: "VERSION"
-              foreground: root.fg
-              fontFamily: root.fontFamily
-            }
-
-            Column {
+            // The Quick Access key and launcher (QuickAccessKeybind.qml).
+            Loader {
               width: parent.width
-              spacing: Style.space(4)
-
-              PanelNote {
-                text: "Plugin: " + (root.vault.pluginVersionLabel || "checking...")
-                color: root.fg
-                font.pixelSize: Style.font.bodySmall
-              }
-
-              PanelNote {
-                text: "bw CLI: " + (root.vault.dependencies && root.vault.dependencies.bwVersion
-                  ? root.vault.dependencies.bwVersion : "unknown")
-                color: root.fg
-                font.pixelSize: Style.font.bodySmall
-              }
-
-              PanelNote {
-                visible: root.vault.updateAvailableVersion !== ""
-                text: "Update available: " + root.vault.updateAvailableVersion
-                color: Color.accent
-                font.pixelSize: Style.font.bodySmall
-                font.bold: true
-              }
-
-              // Without a floating terminal helper there is nothing to
-              // launch, so the command is shown to run by hand.
-              PanelText {
-                visible: root.vault.updateAvailableVersion !== "" && !root.vault.pluginUpdateCanLaunch
-                width: parent.width
-                text: "Run: " + root.vault.pluginUpdateCommandText
-                color: root.dim
-                font.pixelSize: Style.font.caption
-                wrapMode: Text.WrapAnywhere
-              }
-
-              PanelButton {
-                visible: root.vault.updateAvailableVersion !== "" && root.vault.pluginUpdateCanLaunch
-                text: "Update plugin"
-                iconText: "󰚰"
-                tooltipText: "Runs " + root.vault.pluginUpdateCommandText + " in a terminal"
-                fontSize: Style.font.bodySmall
-                onClicked: root.vault.runPluginUpdate()
-              }
+              active: root.vault.settingsPage === "keys"
+              visible: active
+              sourceComponent: QuickAccessKeybind { panel: root; vault: root.vault }
             }
 
-            Item { width: parent.width; height: Style.space(18) }
-
-            PanelSectionHeader {
-              textFormat: Text.PlainText
-              text: "MAINTENANCE"
-              foreground: root.fg
-              fontFamily: root.fontFamily
+            // The SSH agent's status and routing block.
+            Loader {
+              width: parent.width
+              active: root.vault.settingsPage === "sshAgent"
+              visible: active
+              sourceComponent: SshAgentSettings { panel: root; vault: root.vault }
             }
 
+            // Secret injection's status, note and grants.
+            Loader {
+              width: parent.width
+              active: root.vault.settingsPage === "secretInjection"
+              visible: active
+              sourceComponent: SecretInjectionSettings { panel: root; vault: root.vault }
+            }
+
+            // Fingerprint unlock needs system setup; a blocked row points
+            // here.
             Row {
+              visible: root.vault.settingsPage === "unlock"
               width: parent.width
               spacing: Style.space(8)
 
               PanelButton {
                 text: "Dependencies"
                 iconText: "󰏗"
-                tooltipText: "Check the tools this plugin needs"
+                tooltipText: "Check the tools this plugin needs, fingerprint setup among them"
                 fontSize: Style.font.bodySmall
-                onClicked: {
-                  root.vault.setupDismissed = false
-                  root.vault.checkDependencies()
-                  root.vault.currentScreen = "setup"
+                onClicked: root.openDependencies()
+              }
+            }
+
+            // About: maintenance, then the destructive action, set apart.
+            Column {
+              visible: root.vault.settingsPage === "about"
+              width: parent.width
+              spacing: Style.space(10)
+
+              Item { width: parent.width; height: Style.space(8) }
+
+              PanelSectionHeader {
+                textFormat: Text.PlainText
+                text: "MAINTENANCE"
+                foreground: root.fg
+                fontFamily: root.fontFamily
+              }
+
+              Row {
+                width: parent.width
+                spacing: Style.space(8)
+
+                PanelButton {
+                  text: "Dependencies"
+                  iconText: "󰏗"
+                  tooltipText: "Check the tools this plugin needs"
+                  fontSize: Style.font.bodySmall
+                  onClicked: root.openDependencies()
                 }
               }
-            }
 
-            // Destructive actions below, set apart.
-            Item { width: parent.width; height: Style.space(18) }
+              Item { width: parent.width; height: Style.space(18) }
 
-            PanelSeparator { width: parent.width }
+              PanelSeparator { width: parent.width }
 
-            PanelSectionHeader {
-              textFormat: Text.PlainText
-              text: "DANGER ZONE"
-              foreground: Color.urgent
-              fontFamily: root.fontFamily
-            }
-
-            // Its own row: with the confirmation's buttons it would overflow
-            // and elide "Remove Plugin Data".
-            Row {
-              width: parent.width
-              spacing: Style.space(8)
-
-              PanelButton {
-                visible: !root.vault.pluginDataConfirmPending
-                text: "Remove Plugin Data"
-                iconText: "󰩹"
-                tooltipText: "Clear the keyring entries, learned suggestions and exported public keys this plugin stored"
-                fontSize: Style.font.bodySmall
-                enabled: !root.vault.pluginDataBusy
-                onClicked: root.vault.beginPluginDataRemoval()
+              PanelSectionHeader {
+                textFormat: Text.PlainText
+                text: "DANGER ZONE"
+                foreground: Color.urgent
+                fontFamily: root.fontFamily
               }
 
-              PanelButton {
+              // Its own row: with the confirmation's buttons it would overflow
+              // and elide "Remove Plugin Data".
+              Row {
+                width: parent.width
+                spacing: Style.space(8)
+
+                PanelButton {
+                  visible: !root.vault.pluginDataConfirmPending
+                  text: "Remove Plugin Data"
+                  iconText: "󰩹"
+                  tooltipText: "Clear the keyring entries, learned suggestions and exported public keys this plugin stored"
+                  fontSize: Style.font.bodySmall
+                  enabled: !root.vault.pluginDataBusy
+                  onClicked: root.vault.beginPluginDataRemoval()
+                }
+
+                PanelButton {
+                  visible: root.vault.pluginDataConfirmPending
+                  text: "Remove Everything"
+                  iconText: "󰩹"
+                  fontSize: Style.font.bodySmall
+                  enabled: !root.vault.pluginDataBusy
+                  onClicked: root.vault.beginPluginDataRemoval()
+                }
+
+                PanelButton {
+                  visible: root.vault.pluginDataConfirmPending
+                  text: "Cancel"
+                  fontSize: Style.font.bodySmall
+                  onClicked: root.vault.cancelPluginDataRemoval()
+                }
+              }
+
+              // Must run before removal: `omarchy plugin remove` has no
+              // uninstall hook.
+              PanelNote {
                 visible: root.vault.pluginDataConfirmPending
-                text: "Remove Everything"
-                iconText: "󰩹"
-                fontSize: Style.font.bodySmall
-                enabled: !root.vault.pluginDataBusy
-                onClicked: root.vault.beginPluginDataRemoval()
+                text: "This clears the stored master password, learned suggestions and exported public keys. "
+                  + "Settings and your vault are untouched. It cannot be undone."
+                color: root.urgent
+                font.pixelSize: Style.font.caption
               }
 
-              PanelButton {
-                visible: root.vault.pluginDataConfirmPending
-                text: "Cancel"
-                fontSize: Style.font.bodySmall
-                onClicked: root.vault.cancelPluginDataRemoval()
+              PanelNote {
+                visible: root.vault.pluginDataFlash !== ""
+                text: root.vault.pluginDataFlash
+                color: root.fg
+                font.pixelSize: Style.font.caption
               }
             }
 
-            // Must run before removal: `omarchy plugin remove` has no
-            // uninstall hook.
             PanelNote {
-              visible: root.vault.pluginDataConfirmPending
-              text: "This clears the stored master password, learned suggestions and exported public keys. "
-                + "Settings and your vault are untouched. It cannot be undone."
-              color: root.urgent
-              font.pixelSize: Style.font.caption
-            }
-
-            PanelNote {
-              visible: root.vault.pluginDataFlash !== ""
-              text: root.vault.pluginDataFlash
-              color: root.fg
-              font.pixelSize: Style.font.caption
-            }
-
-            PanelNote {
+              visible: root.vault.settingsPage === ""
               text: "Saved to the plugin's entry in ~/.config/omarchy/shell.json via `omarchy bar set`."
               color: root.dim
               font.pixelSize: Style.font.caption

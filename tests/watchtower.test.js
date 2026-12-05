@@ -143,7 +143,7 @@ esac
   check("and saves nothing for anything but a login, or without a new password",
     save("k", "x").status !== 0 && save("c", "").status !== 0, "")
   fs.rmSync(dir, { recursive: true, force: true })
-  eq("Copy & Open Site opens the first website that can be opened",
+  eq("Copy, Save & Open Site opens the first website that can be opened",
     Model.rotationSiteUrl({ uris: ["ftp://x", "old.test"] }), Model.normalizeOpenableUrl("old.test").url)
 }
 
@@ -152,15 +152,16 @@ esac
 const service = read("Service.qml")
 const body = name => functionBody(service, name)
 {
-  // A rotation against a stand-in vault: staged by reference, saved through
-  // the edit process with the password by reference, the held copy dropped.
-  const names = ["startRotation", "copyRotationAndOpen", "stageRotationPassword", "onRotationStaged", "saveRotation",
-    "saveRotationNow", "finishRotationSave", "endRotation", "discardRotation", "itemEnv"]
-  const v = { Model, status: "unlocked", items: [{ id: "c", name: "Old", typeCode: 1, uris: ["old.test"] }],
-    genValue: "", genBusy: false, currentScreen: "watchtower", errorMessage: "", itemChangeError: "", pendingSave: null,
-    rotationItemId: "", rotationItemName: "", rotationSecretName: "", rotationStagingName: "", rotationSaving: false,
-    rotationSaveRef: "", itemPayloadJson: "", watchtowerBreached: { c: 9 }, watchtowerReport: {}, itemsLoadedAt: 0,
-    log: [], forgotten: [], held: 0,
+  // A rotation against a stand-in vault: accepted once (behind any
+  // re-prompt), staged by reference and saved through the edit process with
+  // the password by reference, the held copy dropped.
+  const names = ["startRotation", "acceptRotationPassword", "acceptRotationNow", "stageRotationPassword", "onRotationStaged",
+    "saveRotation", "saveRotationNow", "finishRotationSave", "endRotation", "discardRotation", "itemEnv", "copyGenerated", "rotationNotSaved"]
+  const v = { Model, status: "unlocked", opened: true, items: [{ id: "c", name: "Old", typeCode: 1, uris: ["old.test"] }],
+    genValue: "", genBusy: false, generatorFeedsForm: false, genOpts: { type: "password" }, currentScreen: "watchtower", errorMessage: "", itemChangeError: "", pendingSave: null,
+    rotationItemId: "", rotationItemName: "", rotationSecretName: "", rotationStagingName: "", rotationAutoSaveName: "", rotationOpenSite: false, rotationSiteOpened: false, rotationSaving: false,
+    rotationSaveRef: "", rotationSaved: null, itemPayloadJson: "", watchtowerBreached: { c: 9 }, watchtowerReport: {}, itemsLoadedAt: 0,
+    log: [], forgotten: [], held: 0, prompt: null,
     get rotationActive() { return this.rotationItemId !== "" },
     get rotationStaged() { return this.rotationSecretName !== "" },
     openGenerator() { this.currentScreen = "generator"; this.genValue = "Fresh-Value-1" },
@@ -169,53 +170,91 @@ const body = name => functionBody(service, name)
     openUrl(url) { this.log.push("open:" + url) },
     newHeldName() { return "pw" + (++this.held) },
     forgetVaultSecret(name) { this.forgotten.push(name) },
-    withReprompt(item, cb) { cb() },
+    // A re-prompt item: the action waits for the confirm.
+    withReprompt(item, cb) { this.prompt = cb },
     vaultProcBusy() { return false },
-    beginVaultRead() {}, refreshDerivedFromItems() {}, flashNotification() {},
+    beginVaultRead() {}, refreshDerivedFromItems() {}, flashNotification() {}, notifyRotation(text) { this.notices.push(text) }, notices: [],
     runAudit() { this.log.push("audit") },
     bwEnv(e) { return e },
     rotationStageProc: { capture: "", stdinText: "", running: false, outputHeld: false },
     editItemProc: { command: [], running: false }, createItemProc: {} }
   v.root = v
   Object.assign(v, new Function("scope", "with (scope) {\n" + names.map(body).join("\n") + "\nreturn { " + names.join(", ") + " } }")(v))
+  const confirm = () => { const cb = v.prompt; v.prompt = null; cb() }
+  const held = ok => { v.rotationStageProc.running = false; v.rotationStageProc.outputHeld = ok; v.onRotationStaged(ok ? 0 : 1) }
 
   v.startRotation(v.items[0])
-  v.copyRotationAndOpen()
-  check("Copy & Open Site copies, opens the website and hands the value to the helper",
-    v.log.join() === "copy:Fresh-Value-1,open:" + Model.normalizeOpenableUrl("old.test").url
+  v.acceptRotationPassword(true)
+  check("Copy, Save & Open Site asks the re-prompt first: nothing copied, opened or held before",
+    v.prompt && v.log.length === 0 && !v.rotationStageProc.running, v.log.join())
+  confirm()
+  check("confirmed, it copies and hands the value to the helper",
+    v.log.join() === "copy:Fresh-Value-1"
       && v.rotationStageProc.stdinText === "Fresh-Value-1" && v.rotationStageProc.capture === "secret:pw1", v.log.join())
-  v.rotationStageProc.outputHeld = true
-  v.onRotationStaged(0)
-  check("once held, the panel's copy is gone", v.rotationSecretName === "pw1" && v.genValue === "" && v.rotationStageProc.stdinText === "", "")
-  v.saveRotation()
+  held(true)
   const env = v.itemEnv()
-  check("the save runs the edit with the password by reference only, and no payload",
-    v.editItemProc.running && v.editItemProc.command.join() === Model.rotationSaveCommand("c").join()
+  check("once held it opens the website and is saved with no Save step: the edit, the password by reference only, no payload, no second prompt",
+    v.log.join() === "copy:Fresh-Value-1,open:" + Model.normalizeOpenableUrl("old.test").url && v.currentScreen === "watchtower"
+      && v.rotationSecretName === "pw1" && v.genValue === "" && v.prompt === null
+      && v.editItemProc.running && v.editItemProc.command.join() === Model.rotationSaveCommand("c").join()
       && env[Model.rotationPasswordEnvVar()] === Model.heldSecretRef("pw1") && v.itemPayloadJson === ""
       && v.pendingSave.rotation === true && v.pendingSave.form === null, JSON.stringify(env))
   v.finishRotationSave(v.pendingSave, true)
-  check("saved: the held copy is dropped and the breach mark cleared",
-    v.forgotten.join() === "pw1" && !v.rotationActive && v.rotationSaveRef === "" && v.watchtowerBreached.c === undefined,
-    v.forgotten.join())
+  check("saved: the rotation ends, the held copy is dropped, the breach mark cleared and the site offered",
+    v.forgotten.join() === "pw1" && !v.rotationActive && v.rotationSaveRef === "" && v.watchtowerBreached.c === undefined
+      && v.rotationSaved.name === "Old" && v.rotationSaved.url === Model.normalizeOpenableUrl("old.test").url
+      && v.notices.length === 1 && /kept in its history/.test(v.notices[0]), v.forgotten.join())
+
+  // A cancelled re-prompt copies, holds and saves nothing.
+  v.startRotation(v.items[0])
+  v.acceptRotationPassword(false)
+  v.prompt = null
+  check("a cancelled re-prompt copies, holds and saves nothing", v.log.length === 2 && !v.rotationStageProc.running && v.rotationSaved === null, v.log.join())
 
   // A staging that ends after a lock (which cleared the session) holds nothing.
-  v.startRotation(v.items[0])
-  v.copyRotationAndOpen()
+  v.editItemProc.running = false
+  v.acceptRotationPassword(true)
+  confirm()
   v.rotationItemId = ""
   v.rotationStagingName = ""
-  v.onRotationStaged(0)
-  eq("a staging that ends after a lock is forgotten", v.forgotten.join(), "pw1,pw2")
+  held(true)
+  check("a staging that ends after a lock is forgotten, and not saved",
+    v.forgotten.join() === "pw1,pw2" && !v.editItemProc.running && !v.rotationSaving, v.forgotten.join())
 
-  // Rotate on another row never drops a password already copied.
+  // A staging that fails opens nothing and keeps the value to accept again.
   v.startRotation(v.items[0])
-  v.rotationSecretName = "pw9"
+  v.log = []
+  v.acceptRotationPassword(true)
+  confirm()
+  held(false)
+  check("a password that cannot be held opens no website, stays in the generator, and says so on the desktop too",
+    v.log.join() === "copy:Fresh-Value-1" && v.genValue === "Fresh-Value-1" && v.currentScreen === "generator"
+      && !v.rotationStaged && !v.editItemProc.running && /not saved/.test(v.notices[v.notices.length - 1]), v.log.join())
+
+  // The generator's Copy is the accept too; a failed save keeps the password
+  // held for Retry save, and the reason.
+  Object.assign(v, { errorMessage: "", pendingSave: null, editItemProc: { command: [], running: false } })
+  v.startRotation(v.items[0])
+  v.copyGenerated()
+  confirm()
+  held(true)
+  v.finishRotationSave(v.pendingSave, false, "Item not found.\n")
+  check("a failed save keeps the password held, with bw's reason and Retry save",
+    v.rotationStaged && v.rotationActive && /Item not found\.\)/.test(v.errorMessage) && /Retry save/.test(v.errorMessage), v.errorMessage)
+  v.genValue = "Another-Value"
+  v.editItemProc.running = false
+  v.acceptRotationPassword(false)
+  check("and is never replaced by another accept", v.prompt === null && v.rotationSecretName === "pw4" && /not saved/.test(v.errorMessage), v.errorMessage)
   v.startRotation({ id: "z", name: "Other", typeCode: 1 })
-  check("Rotate on another row is refused while a new password is staged",
-    v.rotationItemId === "c" && /Save or discard/.test(v.errorMessage), v.errorMessage)
+  check("nor by Rotate on another row", v.rotationItemId === "c" && /Retry save or Discard/.test(v.errorMessage), v.errorMessage)
+  v.pendingSave = null
+  v.saveRotation()
+  confirm()
+  check("Retry save runs the edit again", v.editItemProc.running && v.editItemProc.command.join() === Model.rotationSaveCommand("c").join(), "")
 
   const finished = body("onSaveItemFinished")
   check("a rotation's save reports back on either outcome, and a failed one keeps no form",
-    /finishRotationSave\(save, false\)/.test(finished) && /finishRotationSave\(save, true\)/.test(finished)
+    /finishRotationSave\(save, false, stderrText\)/.test(finished) && /finishRotationSave\(save, true\)/.test(finished)
       && /if \(save\.form\) failedSave =/.test(finished), finished)
 }
 

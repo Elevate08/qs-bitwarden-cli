@@ -166,10 +166,13 @@ for (const action of listActions) {
   p.vault.selectedIndex = 0
   p.runPaletteAction(action, "main", "a")
   const want = action.id === "openWebsite" ? fresh.uris[0] : fresh
+  // The copies ask to close after (closeOnCopy); nothing else does.
+  const closes = /^copy/.test(action.id)
   // Share opens the item and then asks about whatever detail that made.
   check(`list ${action.id}: runs ${expectCall[action.id]} once, on the palette's item, not the selected row`,
-    p.calls.map(c => c[0]).join() === expectCall[action.id] && p.calls[0][1] === want && p.calls[0].length === 2,
-    JSON.stringify(p.calls.map(c => c[0])))
+    p.calls.map(c => c[0]).join() === expectCall[action.id] && p.calls[0][1] === want
+      && p.calls[0].length === (closes ? 3 : 2) && (!closes || p.calls[0][2] === true),
+    JSON.stringify(p.calls))
   const gone = makePanel([other, { id: "x" }])
   gone.runPaletteAction(action, "main", "a")
   check(`list ${action.id}: does nothing once the item is gone`, gone.calls.length === 0, JSON.stringify(gone.calls.map(c => c[0])))

@@ -194,8 +194,8 @@ check("the update runs in the floating terminal",
 const manifest = JSON.parse(readRepo("manifest.json"))
 const entry = Model.SETTINGS_SCHEMA.find(e => e.key === "checkForUpdates")
 const inManifest = manifest.barWidget.schema.find(e => e.key === "checkForUpdates")
-check("Check for updates is a General bool, on by default",
-  !!entry && entry.group === "general" && entry.type === "bool" && entry.defaultValue === true && entry.label === "Check for updates")
+check("Check for updates is an About bool, on by default",
+  !!entry && entry.group === "about" && entry.type === "bool" && entry.defaultValue === true && entry.label === "Check for updates")
 check("it matches the manifest exactly",
   !!inManifest && inManifest.type === "boolean" && inManifest.defaultValue === true && inManifest.label === entry.label
     && inManifest.description === entry.description && manifest.barWidget.defaults.checkForUpdates === true)

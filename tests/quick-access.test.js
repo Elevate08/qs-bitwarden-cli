@@ -26,7 +26,7 @@ const orgs = [{ id: "o1", name: "Acme" }]
   const p = Model.parseSearchQuery('type:login folder:"client work" has:totp bank org:acme is:fav', folders, orgs)
   eq("the free text is what is left once the tokens are out", p.textQuery, "bank")
   eq("each token is read into its filter", JSON.stringify(p.filters), JSON.stringify({
-    type: "login", folder: "f1", org: "o1", hasTotp: true, hasAttachment: false, favoriteOnly: true
+    type: "login", folder: "f1", org: "o1", hasTotp: true, hasAttachment: false, hasHistory: false, favoriteOnly: true
   }))
   eq("a token is shown by its label", p.tokens.map(t => t.label).join("|"),
     "Logins|Folder: Client Work|Has TOTP|Org: Acme|Favorites")
@@ -45,7 +45,7 @@ for (const [query, why] of [
 {
   const p = Model.parseSearchQuery("folder:none org:personal is:ssh has:attachments", folders, orgs)
   eq("none, personal, ssh and attachments are read", JSON.stringify(p.filters), JSON.stringify({
-    type: "sshKey", folder: "none", org: "personal", hasTotp: false, hasAttachment: true, favoriteOnly: false
+    type: "sshKey", folder: "none", org: "personal", hasTotp: false, hasAttachment: true, hasHistory: false, favoriteOnly: false
   }))
 }
 
@@ -65,6 +65,20 @@ eq("taking a token out leaves the rest of the query",
   const { filters } = Model.parseSearchQuery('type:login folder:"client work" has:totp is:fav', folders, orgs)
   eq("only an item matching every token is kept",
     Model.applySearchFilters(items, filters).map(i => i.id).join(), "a")
+}
+
+{
+  // has:history keeps logins with previous passwords: from the helper's dates,
+  // or the row's own item without the helper (blank entries do not count).
+  const rows = Model.parseItems([
+    { id: "h", type: 1, name: "H", login: {}, qsbwHeld: { password: true, passwordHistory: ["2024-05-01T10:00:00.000Z"] } },
+    { id: "r", type: 1, name: "R", login: {}, passwordHistory: [{ password: "old", lastUsedDate: "2024-05-01T10:00:00.000Z" }] },
+    { id: "n", type: 1, name: "N", login: {}, qsbwHeld: { password: true } },
+    { id: "b", type: 1, name: "B", login: {}, passwordHistory: [{ password: "", lastUsedDate: "" }] },
+  ])
+  const { filters } = Model.parseSearchQuery("has:history", folders, orgs)
+  eq("has:history keeps the logins with previous passwords",
+    Model.applySearchFilters(rows, filters).map(i => i.id).sort().join(), "h,r")
 }
 
 check("the helper's search gets the free text only",

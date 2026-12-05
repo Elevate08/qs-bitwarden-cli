@@ -53,7 +53,7 @@ function fixture() {
 
 const schema = Model.settingSchemaEntry("autoSyncMinutes")
 eq("automatic sync defaults to every 15 minutes", Model.intSetting("autoSyncMinutes", undefined), 15)
-eq("schema exposes General setting", schema.group, "general")
+eq("schema exposes it on the Sync page", schema.group, "sync")
 for (const value of [null, false, "invalid", -1, Infinity])
   eq(`invalid interval ${value} falls back to the default`, Model.intSetting("autoSyncMinutes", value), 15)
 eq("large interval is bounded", Model.intSetting("autoSyncMinutes", 1e12), 1440)

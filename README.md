@@ -83,7 +83,9 @@ window and the live 2FA code replaces it on the clipboard.
 Filters can go in the query too, shown as chips under the box (click one to
 drop it): `type:login` (or `card`, `note`, `identity`, `ssh`),
 `folder:"Client Work"` or `folder:none`, `org:Acme` or `org:personal`,
-`has:totp`, `has:attachment` and `is:fav`.
+`has:totp`, `has:attachment`, `has:history` (logins with previous
+passwords saved; open one and press <kbd>h</kbd> for its password history)
+and `is:fav`.
 
 Items show their folder and organization inline. The bottom bar filters by
 folder, organization and type without leaving the keyboard.
@@ -121,7 +123,8 @@ autofill, this is no defence against a look-alike site.
 <img src="docs/screenshots/06-folder-drawer.png" width="420" align="right" alt="Folder filter drawer">
 
 <kbd>f</kbd>, <kbd>o</kbd> and <kbd>t</kbd> open the folder, organization and
-type drawers. Arrows move, <kbd>Enter</kbd> applies, <kbd>Esc</kbd> closes --
+type drawers (<kbd>Ctrl+Alt</kbd> with the letter from the search box), and
+<kbd>Alt</kbd> with the letter steps that filter without a drawer. Arrows move, <kbd>Enter</kbd> applies, <kbd>Esc</kbd> closes --
 and the cursor starts on the option already in effect, so <kbd>Enter</kbd>
 never changes anything by accident.
 
@@ -234,14 +237,17 @@ rebase's signatures; live grants are listed and revocable.
 
 <img src="docs/screenshots/10-settings.png" width="420" align="right" alt="Settings screen">
 
-Grouped into **General**, **Security** and **SSH Agent**, with the section you
-are reading pinned above the list as you scroll. Destructive actions sit under
-their own **DANGER ZONE** heading.
+Opens on a short list of categories, each showing its state at a glance
+(which unlock methods are on, when the vault locks, whether the SSH agent
+runs): **Unlock**, **Lock & clipboard**, **Panel**, **Quick Access &
+auto-type**, **Sync**, **SSH Agent**, **Secret Injection** and **About**
+(version, updates, dependencies and the **DANGER ZONE**). Each opens a page of
+its own; <kbd>Esc</kbd> or <kbd>Backspace</kbd> goes back.
 
 Changes are written to the plugin's entry in `~/.config/omarchy/shell.json`
 through `omarchy bar set`, so Omarchy owns the file and the shell hot-reloads.
 
-The General settings include **Colorize menu-bar icon**, which makes the
+The Panel settings include **Colorize menu-bar icon**, which makes the
 primary Bitwarden shield follow the active Omarchy theme accent. It is off by
 default; lock and setup/error indicators keep their existing status colors.
 
@@ -359,18 +365,19 @@ The panel opens with the item list focused, so single-letter shortcuts work stra
 | <kbd>Enter</kbd> *(again)* | Copy the TOTP code during the follow-up window |
 | <kbd>↑</kbd> / <kbd>↓</kbd> / <kbd>j</kbd> / <kbd>k</kbd> | Move through items, or through an open filter drawer |
 | <kbd>/</kbd> | Focus the search box |
-| <kbd>Tab</kbd> / <kbd>Shift+Tab</kbd> | Cycle types without opening the drawer |
-| <kbd>Alt</kbd>+<kbd>v</kbd> / <kbd>Alt+Shift+v</kbd> | Cycle the **v**ault scope without opening the drawer: all vaults, My Vault, each organization. Works from the search box |
-| <kbd>Ctrl+Alt+f</kbd> / <kbd>Ctrl+Alt+Shift+f</kbd> | Cycle **f**olders without opening the drawer: all, No Folder, each folder. Works from the search box. (<kbd>Alt</kbd>+<kbd>f</kbd> remains the Folders drawer, the Alt mirror of <kbd>f</kbd>, so folders take <kbd>Ctrl</kbd> as well) |
+| <kbd>Alt</kbd>+<kbd>f</kbd> / <kbd>Alt+Shift+f</kbd> | Cycle **f**olders without opening the drawer: all, No Folder, each folder. Works from the search box |
+| <kbd>Alt</kbd>+<kbd>o</kbd> / <kbd>Alt+Shift+o</kbd> | Cycle the vault scope without opening the drawer: all vaults, My Vault, each **o**rganization. Works from the search box |
+| <kbd>Alt</kbd>+<kbd>t</kbd> / <kbd>Alt+Shift+t</kbd> | Cycle **t**ypes without opening the drawer. Works from the search box; <kbd>Tab</kbd> / <kbd>Shift+Tab</kbd> do the same from the list |
+| <kbd>Ctrl+Alt+f</kbd> / <kbd>Ctrl+Alt+o</kbd> / <kbd>Ctrl+Alt+t</kbd> | Open (or close) the Folders / Organizations / Types drawer, from the search box too |
 | <kbd>Alt</kbd>+<kbd>h</kbd> | Open **Watchtower**, the vault health check: reused, weak and breached passwords, expiring cards, plain-HTTP sites, logins without 2FA, each with a guided Rotate. The breach check (Have I Been Pwned, k-anonymity) runs only when you press its button. See [docs/vault-helper.md](docs/vault-helper.md#watchtower-the-health-check-and-the-breach-check) |
 | <kbd>p</kbd> *(or <kbd>y</kbd>)* | Copy **p**assword |
 | <kbd>u</kbd> *(or <kbd>c</kbd>)* | Copy **u**sername / email |
 | <kbd>m</kbd> | Copy TOTP **m**ulti-factor code |
 | <kbd>w</kbd> | Open the **w**ebsite in your browser |
 | <kbd>e</kbd> | Open the detail inspector / **e**dit |
-| <kbd>f</kbd> | **F**olders filter |
-| <kbd>o</kbd> | **O**rganizations filter |
-| <kbd>t</kbd> | **T**ypes filter |
+| <kbd>f</kbd> | **F**olders filter drawer |
+| <kbd>o</kbd> | **O**rganizations filter drawer |
+| <kbd>t</kbd> | **T**ypes filter drawer |
 | <kbd>g</kbd> | **G**enerator |
 | <kbd>n</kbd> | **N**ew vault item |
 | <kbd>s</kbd> | **S**ettings |
@@ -381,7 +388,7 @@ The panel opens with the item list focused, so single-letter shortcuts work stra
 | <kbd>Alt</kbd>+<kbd>a</kbd> | **A**ccounts: switch to another account, or add one |
 | <kbd>Esc</kbd> | Close the filter drawer, clear the search, or close the panel |
 
-`Alt` + any letter above runs the same action from inside the search box. Three are `Alt`-only: <kbd>Alt</kbd>+<kbd>s</kbd> opens **Send** (which has no bare letter, since <kbd>s</kbd> is Settings), <kbd>Alt</kbd>+<kbd>,</kbd> opens **Settings**, so Settings is still reachable while searching, and <kbd>Alt</kbd>+<kbd>a</kbd> opens **Accounts**.
+`Alt` + any letter above runs the same action from inside the search box, except the filter letters: <kbd>Alt</kbd>+<kbd>f</kbd> / <kbd>o</kbd> / <kbd>t</kbd> cycle that filter, and <kbd>Ctrl+Alt</kbd> with the letter opens its drawer. Three are `Alt`-only: <kbd>Alt</kbd>+<kbd>s</kbd> opens **Send** (which has no bare letter, since <kbd>s</kbd> is Settings), <kbd>Alt</kbd>+<kbd>,</kbd> opens **Settings**, so Settings is still reachable while searching, and <kbd>Alt</kbd>+<kbd>a</kbd> opens **Accounts**.
 
 ### Detail Inspector
 
@@ -410,8 +417,8 @@ Clicking a field copies it, and the field says **Copied** for a moment.
 
 | Shortcut | Action |
 | :--- | :--- |
-| <kbd>f</kbd> / <kbd>o</kbd> / <kbd>t</kbd> | Open (or close) that drawer |
-| <kbd>Alt</kbd>+<kbd>v</kbd> / <kbd>Ctrl+Alt+f</kbd> | Step the vault scope / folder to the next option without opening a drawer (<kbd>Shift</kbd> goes back); a drawer left open closes |
+| <kbd>f</kbd> / <kbd>o</kbd> / <kbd>t</kbd> | Open (or close) that drawer; <kbd>Ctrl+Alt</kbd> with the letter does the same from the search box |
+| <kbd>Alt</kbd>+<kbd>f</kbd> / <kbd>Alt</kbd>+<kbd>o</kbd> / <kbd>Alt</kbd>+<kbd>t</kbd> | Step the folder / vault scope / type to the next option without opening a drawer (<kbd>Shift</kbd> goes back); a drawer left open closes |
 | <kbd>↑</kbd> / <kbd>↓</kbd> | Move through the options |
 | <kbd>Enter</kbd> | Apply the highlighted option |
 | <kbd>Esc</kbd> | Close without changing anything |
@@ -422,10 +429,11 @@ The cursor starts on the option already in effect, so <kbd>Enter</kbd> never cha
 
 | Shortcut | Action |
 | :--- | :--- |
-| <kbd>↑</kbd> / <kbd>↓</kbd> | Move between settings |
-| <kbd>←</kbd> / <kbd>→</kbd> | Decrease / increase a number by its step, or switch a toggle off / on |
-| <kbd>Enter</kbd> | Flip the highlighted toggle, or open the PIN / fingerprint form |
-| <kbd>Esc</kbd> | Back |
+| <kbd>↑</kbd> / <kbd>↓</kbd> | Move between categories, or between a page's settings |
+| <kbd>Enter</kbd> / <kbd>→</kbd> | Open the highlighted category |
+| <kbd>←</kbd> / <kbd>→</kbd> | On a number: decrease / increase it by its step |
+| <kbd>Enter</kbd> / <kbd>Space</kbd> | On a page: flip the highlighted toggle, or open the PIN / fingerprint form |
+| <kbd>Esc</kbd> / <kbd>Backspace</kbd> | Back to the categories, then out of Settings (<kbd>←</kbd> too, except on a number) |
 
 ### Send Screen
 
@@ -489,7 +497,7 @@ Turn on **Unlock with PIN** in the settings screen. Confirm your master password
 
 The PIN reaches the stored password through **Argon2id** (256 MiB of memory, 4 passes), from the OS `argon2` tool. That cost is the whole defence against guessing: a program running as you can copy the stored item, unseal it and try PINs offline on every core. Measured on a 16-thread laptop, one guess takes about 0.46 s and 16 in parallel make about 17 a second, so every PIN of **6 digits falls in about 16 hours, 7 digits in about 7 days, and 8 digits in about 2 months** (4 digits took about 10 minutes, which is why it is no longer allowed). A wrong PIN always fails -- the encryption is authenticated, so there is no "decrypts to garbage" case.
 
-Five wrong attempts at the panel removes the PIN's way in, and turning it back on needs your master password. That limit applies only to guesses typed into the panel's own screen, not to a copy of the stored item; the Argon2 cost is what stands behind it.
+Five wrong attempts at the panel removes the PIN's way in, and turning it back on needs your master password. That limit applies only to guesses typed into the panel's own screen or `qs-bitwarden-run unlock` / `approve`, not to a copy of the stored item; the Argon2 cost is what stands behind it.
 
 ### Fingerprint unlock
 
@@ -539,7 +547,7 @@ Off by default, and worth thinking about before you turn it on: **whatever
 window has focus when it types gets your password**, and **while a login is
 armed, any program running as you can make it type**, because the `autoType`
 IPC cannot tell your keybinding from anything else that calls it. Turning it
-on in **Settings → General → Auto-type logins** asks you to press again to
+on in **Settings → Quick Access & auto-type → Auto-type logins** asks you to press again to
 confirm.
 
 With it on, <kbd>Ctrl</kbd>+<kbd>C</kbd> acts on the login <kbd>Enter</kbd>
@@ -599,9 +607,30 @@ needs **Allow approving from a terminal** (`sshAgentTerminalApproval`, off by
 default). `ssh-add -l` never counts as activity for auto-lock; approving a
 signature does.
 
+### Secret injection
+
+Off by default. `qs-bitwarden-run` hands a terminal command values from your
+vault, written as `bw://<item>/<field>` references, and each request is
+approved on a card in the panel. See
+**[docs/secret-injection.md](docs/secret-injection.md)** for setup, the
+reference syntax and what it does and does not protect.
+
+#### Use cases
+
+- [GitHub CLI](docs/secret-injection.md#github-cli-gh) -- `gh` gets `GH_TOKEN` from the vault instead of a token stored on disk.
+- [AWS CLI](docs/secret-injection.md#aws-cli) -- access key id and secret for `aws`, with no `~/.aws/credentials`.
+- [Database password](docs/secret-injection.md#database-password-psql-and-migrations) -- `psql` and migration scripts get `PGPASSWORD` or `DATABASE_PASSWORD`.
+- [A project's `.env`](docs/secret-injection.md#a-projects-env-for-local-development) -- a committable `.env.secrets` of references, or a template filled into a private `.env`.
+- [Home Assistant](docs/secret-injection.md#home-assistant) -- a long-lived access token as `HASS_TOKEN` for `hass-cli` and REST calls, and for agents through [its MCP server](docs/secret-injection.md#home-assistants-mcp-server).
+- [MCP server tokens](docs/secret-injection.md#mcp-servers-that-need-a-token) -- tokens for servers in Claude Code, Codex, opencode and Gemini CLI.
+- [Herdr](docs/secret-injection.md#herdr) and [T3 Code](docs/secret-injection.md#t3-code) -- MCP servers and commands that agents in panes or a desktop app start.
+- [Agents and the card](docs/secret-injection.md#agents-and-the-card) -- what an agent can ask for itself, and why grants stay short while agents run.
+- [Locked vault and headless sessions](docs/secret-injection.md#headless-sessions-ssh-herdr-t3-code) -- a request on a locked vault asks you to unlock first; over SSH, `qs-bitwarden-run unlock` and `approve` answer from your own terminal (opt-in).
+- [Docker registry login](docs/secret-injection.md#docker-registry-login) and [direnv / mise](docs/secret-injection.md#direnv-and-mise) -- piped into `docker login`, or references set per directory.
+
 ### Version and updates
 
-**Settings → Version** shows the plugin's version and where this copy came from,
+**Settings → About** shows the plugin's version and where this copy came from,
 read from the plugin's own directory: `1.13.0 (master @ abc1234)` for
 a clean checkout of `master`, or `dev build (branch feat/x @ abc1234,
 uncommitted changes)` for anything else. It also shows the `bw` CLI version.
@@ -613,12 +642,12 @@ found), not in `shell.json`, so a check never reloads the shell. When the releas
 "Update available: X.Y.Z" with a button that runs `omarchy plugin update
 io.github.elevate08.qs-bitwarden-cli` in a floating terminal; without
 Omarchy's floating-terminal helper it shows that command to run yourself. A dev
-build never gets the notice. **Settings → General → Check for updates**
+build never gets the notice. **Settings → About → Check for updates**
 (`checkForUpdates`) turns the check off, and then no request is made.
 
 ### Automatic sync
 
-Every 15 minutes by default. **Settings → General → Automatically sync every**
+Every 15 minutes by default. **Settings → Sync → Automatically sync every**
 (or `autoSyncMinutes`; `0` turns it off) syncs the open vault with the server at
 that interval, which helps when a self-hosted server is not always reachable:
 a sync that fails while it is offline is tried again at the same interval, so
@@ -690,8 +719,8 @@ Omarchy keeps your own keybindings in `~/.config/hypr/bindings.lua`, and
 Hyprland reloads its config when that file is saved (`hyprctl reload` forces
 it); the shell does not need restarting.
 
-**The auto-type key, from the panel.** With auto-type on, **Settings → General
-→ Auto-type logins** has a key combination field under it, filled in with one
+**The auto-type key, from the panel.** With auto-type on, **Settings → Quick
+Access & auto-type → Auto-type logins** has a key combination field under it, filled in with one
 that is free: modifiers from `SUPER`, `SHIFT`, `CTRL` and `ALT` joined by
 ` + `, then one key name, and at least one of `SUPER`, `CTRL` or `ALT`. It
 says which binding already holds a key you type. **Register Keybinding**
@@ -763,7 +792,7 @@ The following settings are read from the plugin's own entry in the
 | `lockOnSuspend` | `boolean` | `true` | Lock the vault when the machine is going to sleep, so no unlocked session key is left in the suspended machine's memory. Holds a `delay` sleep inhibitor until `bw lock` and the keyring clear have finished, at most 4 seconds. Needs `gdbus` (glib2), `systemd-inhibit` and `setsid` (util-linux). The monitor and its children stop when the plugin unloads; without these tools the setting is inert. |
 | `rememberSession` | `boolean` | `true` | Persist session token in OS keyring (`secret-tool`) while unlocked. Survives a shell restart, never a reboot -- see the note above. Turning it off removes a stored session at once, and with it off an unload while unlocked runs `bw lock`. |
 | `autoCopyTotpSec` | `number` | `3` | Seconds after password copy to automatically replace clipboard with TOTP code (`0` to disable). Also whether an [auto-type](#auto-type) copies the login's TOTP code once it has typed. Range `0`-`30`; out of range is clamped and an unreadable value falls back to `3`. |
-| `closeOnCopy` | `boolean` | `true` | Automatically close panel on Enter copy so target application receives focus immediately. |
+| `closeOnCopy` | `boolean` | `true` | Automatically close panel on Enter copy (and on a copy run from the <kbd>Ctrl</kbd>+<kbd>K</kbd> list palette, whose **Copy password** also arms the TOTP follow-up as Enter does) so target application receives focus immediately. The letter shortcuts leave it open. |
 | `autoTypeEnabled` | `boolean` | `false` | Let <kbd>Ctrl</kbd>+<kbd>C</kbd> in the panel arm a login, and the `autoType` IPC type its username, <kbd>Tab</kbd> and password into the focused window with `wtype`. Whatever window has focus gets the password, and while a login is armed any program running as you can trigger it -- see [Auto-type](#auto-type). The settings screen asks you to confirm before turning it on. |
 | `showWebsiteIcons` | `boolean` | `false` | Show a login's website icon and a card's brand mark, where Bitwarden's apps would (the Android or Apple mark of a login whose first URI is an app's is built in and shows either way). A website icon is fetched only for a login whose first URI holds a website host name, when its icon is shown for a list row or the detail header (which can be before either is visible) or the setting is turned on, from the account server's icon service -- `icons.bitwarden.net` (US cloud or no server set), `icons.bitwarden.eu` (EU cloud), or `<server>/icons` when self-hosted -- which so learns the names of the sites you have saved. By its published default, Bitwarden's icon service looks the icon up at Google, so the host name can reach Google as well; a self-hosted server has this off by default. Only a login's first URI, and only a plain host name or IPv4 address in it, is ever sent; `.onion`, `.i2p` and non-ASCII host names never are. Qt loads the icon by its URL, and logs that URL, which holds the site's name, to the system journal whenever the service has no icon for the site or sends something Qt cannot read. Off (the default) draws the type glyphs and the app marks and fetches nothing. |
 | `sideBySide` | `boolean` | `true` | Open items in a pane beside the vault list, as Bitwarden desktop does, half each in a 470 px panel (450 px compact) while unlocked, with the filter bar under both. The pane previews the highlighted item as you move. Off keeps the compact panel, where an item replaces the list. A screen narrower than 440 px gets the compact layout. |
@@ -781,7 +810,8 @@ The following settings are read from the plugin's own entry in the
 | `sshAgentNotifyFallback` | `boolean` | `true` | Repeat a signing request still unanswered after about eight seconds as a desktop notification with a Deny button (`notify-send`). It cannot approve; dismissing or ignoring it leaves the request on the card. See [SSH agent](docs/ssh-agent.md). |
 | `sshAgentTerminalApproval` | `boolean` | `false` | Let `sshReply <id> allow` approve a signing request from a terminal (once, never a grant). Listing and denying are always allowed. Off because any program running as you could call it. |
 | `sshAgentApprovalWindowSec` | `number` | `120` | How long one approval keeps covering further signatures from the same program with the same key. Range `0`-`900`; `0` asks every time. Held in memory only and dropped on lock, logout or exit. |
-| `secretInjectionEnabled` | `boolean` | `false` | Let `qs-bitwarden-run run`, `read` and `inject` ask for `bw://item/field` values while the vault is unlocked, each request approved on a card -- see [Secret injection](docs/secret-injection.md). |
+| `secretInjectionEnabled` | `boolean` | `false` | Let `qs-bitwarden-run run`, `read` and `inject` ask for `bw://item/field` values while you are signed in (a locked vault asks you to unlock first), each request approved on a card -- see [Secret injection](docs/secret-injection.md). |
+| `secretInjectionHeadlessUnlock` | `boolean` | `false` | Let `qs-bitwarden-run unlock` and `approve` unlock the vault and approve a waiting request from a terminal when nobody is at the desktop; anyone who has seen your PIN can then do so, and after a terminal unlock under a locked screen every request is approved without a card (each notified) until the vault locks -- see [Headless sessions](docs/secret-injection.md#headless-sessions-ssh-herdr-t3-code). |
 | `secretInjectionApprovalWindowSec` | `number` | `120` | How long one approval covers the same request again from the same program and command. Range `0`-`900`; `0` asks every time. |
 
 One further key, `twoFactorMethods`, is written to the same entry but is not a
@@ -898,6 +928,19 @@ qs -p /usr/share/omarchy/shell/shell.qml ipc call io.github.elevate08.qs-bitward
 ---
 
 ## Dependencies
+
+What the plugin needs on the machine. The Dependencies screen
+(**Settings → Maintenance → Dependencies**) checks each one and installs or
+sets it up for you; everything else it uses ships with Omarchy.
+
+| Dependency | | For | How the panel gets it |
+|---|---|---|---|
+| Bitwarden CLI (`bitwarden-cli`) | required | reading and writing your vault | `omarchy install app` |
+| `jq` | required | stripping SSH private keys before the panel reads your vault | `omarchy install app` |
+| `wtype` | optional | [auto-type](#auto-type), listed while it is on | `omarchy install app` |
+| `fprintd` | optional | [fingerprint unlock](#fingerprint-unlock), on a machine with a reader | `omarchy setup security fingerprint` |
+
+### Helper crates
 
 The helper's crates are updated by Dependabot under `versioning-strategy:
 lockfile-only`, so a proposed bump only ever moves `agent/Cargo.lock` within

@@ -120,8 +120,8 @@ for (const key of ["showWebsiteIcons", "sideBySide"]) {
   // Website icons are opt-in: each one names a saved site to the icon
   // service, and Qt names it in the journal when the icon is missing.
   const on = key === "sideBySide"
-  check(`${key} is a General bool, ${on ? "on by default as in Bitwarden desktop" : "off by default"}`,
-    !!entry && entry.group === "general" && entry.type === "bool" && entry.defaultValue === on,
+  check(`${key} is a Panel bool, ${on ? "on by default as in Bitwarden desktop" : "off by default"}`,
+    !!entry && entry.group === "panel" && entry.type === "bool" && entry.defaultValue === on,
     JSON.stringify(entry))
   check(`${key} matches the manifest`,
     !!inManifest && inManifest.type === "boolean" && inManifest.defaultValue === on

@@ -145,12 +145,35 @@ pub enum Request {
         stage: u64,
     },
     /// Open or close the secret socket (`secret_socket`), with the window
-    /// an "Approve for a while" answer lasts (0: never offered).
+    /// an "Approve for a while" answer lasts (0: never offered), and the
+    /// vault's state: "locked" holds requests for an unlock, "unlocked"
+    /// (once listed) sends them to the card. None is "unlocked".
     SecretSocket {
         v: u8,
         enabled: bool,
         #[serde(rename = "approvalWindowSec")]
         approval_window_sec: u32,
+        #[serde(default)]
+        vault: Option<String>,
+        /// Present only while unlocking and approving from a terminal is on.
+        #[serde(default)]
+        terminal: Option<TerminalCaps>,
+    },
+    /// The desktop cannot answer secret request (or unlock prompt) `id`: the
+    /// screen is locked.
+    SecretUnavailable {
+        v: u8,
+        id: u64,
+    },
+    /// How the panel took the PIN or password a terminal sent as `auth`.
+    SecretTerminalResult {
+        v: u8,
+        auth: u64,
+        outcome: TerminalOutcome,
+        #[serde(default)]
+        attempts: Option<u32>,
+        #[serde(default)]
+        max: Option<u32>,
     },
     /// The user's answer to the secret request `id`.
     SecretDecision {
@@ -167,6 +190,27 @@ pub enum Request {
     Shutdown {
         v: u8,
     },
+}
+
+/// What the panel offers a terminal: the master password always, the PIN
+/// when it is set up.
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct TerminalCaps {
+    #[serde(default)]
+    pub pin: bool,
+}
+
+/// The panel's answer to a terminal's PIN or password.
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub enum TerminalOutcome {
+    /// Unlocked, or (on an unlocked vault) verified.
+    Ok,
+    Wrong,
+    Failed,
+    /// A standalone unlock under a locked screen: only a request's may pass.
+    ScreenLocked,
 }
 
 /// An answer on the secret approval card.
@@ -204,6 +248,8 @@ impl Request {
             | Self::DiscardVault { v, .. }
             | Self::SecretSocket { v, .. }
             | Self::SecretDecision { v, .. }
+            | Self::SecretUnavailable { v, .. }
+            | Self::SecretTerminalResult { v, .. }
             | Self::SecretRevoke { v, .. }
             | Self::Shutdown { v } => *v,
         }
@@ -339,6 +385,31 @@ mod tests {
             })
         ));
         assert!(matches!(
+            parse(r#"{"type":"secretSocket","v":1,"enabled":true,"approvalWindowSec":0,"vault":"locked"}"#),
+            Ok(Request::SecretSocket { vault: Some(vault), .. }) if vault == "locked"
+        ));
+        assert!(matches!(
+            parse(
+                r#"{"type":"secretSocket","v":1,"enabled":true,"approvalWindowSec":0,"terminal":{"pin":true}}"#
+            ),
+            Ok(Request::SecretSocket {
+                terminal: Some(TerminalCaps { pin: true }),
+                ..
+            })
+        ));
+        assert!(matches!(
+            parse(
+                r#"{"type":"secretTerminalResult","v":1,"auth":2,"outcome":"wrong","attempts":2,"max":5}"#
+            ),
+            Ok(Request::SecretTerminalResult {
+                auth: 2,
+                outcome: TerminalOutcome::Wrong,
+                attempts: Some(2),
+                max: Some(5),
+                ..
+            })
+        ));
+        assert!(matches!(
             parse(r#"{"type":"secretDecision","v":1,"id":3,"decision":"allowWindow"}"#),
             Ok(Request::SecretDecision {
                 id: 3,
@@ -354,6 +425,7 @@ mod tests {
             r#"{"type":"secretDecision","v":1,"id":3,"decision":"allow"}"#,
             r#"{"type":"secretSocket","v":1,"enabled":true}"#,
             r#"{"type":"secretRevoke","v":1,"grant":1,"all":true}"#,
+            r#"{"type":"secretTerminalResult","v":1,"auth":2,"outcome":"maybe"}"#,
         ] {
             assert!(parse(bad).is_err(), "{bad}");
         }

@@ -42,15 +42,43 @@
   — computed locally inside `qs-bitwarden-vault` without returning secrets or
   hashes to QML. An explicit, opt-in Have I Been Pwned button fetches padded
   5-character SHA-1 prefixes and matches locally. **Rotate** opens the
-  generator for that login, copies the new password and opens the site, then
-  writes it to the vault on confirmation without passing the secret through
-  QML.
+  generator for that login; accepting the password (Enter, Copy, or **Copy,
+  Save & Open Site**) copies it and saves it to the vault in one step, after
+  any re-prompt, without passing the secret through QML. The old password
+  stays in the item's password history until the site has the new one, and a
+  failed save keeps the new one held for **Retry save**.
 - **Opt-in terminal secret injection (`qs-bitwarden-run`).** New Rust helper
   (`secret-run/`) and opt-in vault-helper socket (**Settings → Secret
   Injection**, off by default) let `qs-bitwarden-run run`, `read` and `inject`
   resolve `bw://item/field` references into a command's environment (masked in
   child stdout/stderr), stdout, or a `0600` file after approving each request
   on a peer-checked centered card with optional time-bounded program grants.
+- **A secret request on a locked vault asks you to unlock first.** The
+  socket now stays open while you are signed in, not only while the vault is
+  unlocked. A `qs-bitwarden-run` request on a locked vault is held, and the
+  panel shows its unlock prompt, naming the program that asks; after the
+  unlock the same request becomes the card. One two-minute limit covers both.
+  **Not now** refuses every waiting request and pauses the prompt for 30
+  seconds, then 2 minutes, then 5 minutes, until the next unlock. With the
+  screen locked the request is still refused. `qs-bitwarden-run` says what it
+  is waiting for on stderr; the protocol is now version 2, and version 1
+  clients are still answered.
+- **Unlock and approve from a terminal, for headless sessions.** A new
+  setting, **Unlock and approve from a terminal (headless sessions)**
+  (`secretInjectionHeadlessUnlock`), **off by default**, for when you reach
+  the logged-in desktop session over SSH, Herdr or T3 Code and nobody is at
+  the desktop. `qs-bitwarden-run unlock` unlocks with the PIN, or the master
+  password with `--password`, typed with echo off; `unlock --stdin` takes a
+  PIN only, for T3 Code's one-use secret file. `qs-bitwarden-run approve
+  [<id>]` shows the request as the helper sees it and approves it once with
+  the PIN, typed only at a terminal. A terminal unlock is an ordinary unlock
+  even under a locked screen: **Lock when the screen locks** does not undo it
+  while the screen stays locked, and until the vault locks every request is
+  approved once without a card ("unlock is enough"), each shown as a desktop
+  notification. Wrong attempts back off up to 5 minutes, and terminal PINs
+  count toward the panel's five-wrong-PIN limit. A program that has seen your
+  PIN can use it too: relay it to an agent only through T3 Code's one-use
+  secret file.
 - **Start `bw` faster with Node's compile cache, if you choose to.** A new
   setting, **Start bw faster with Node's compile cache** (`bwCompileCache`),
   **off by default**. On, the `bw` commands that are not handed a password
@@ -98,11 +126,12 @@
   revealed or copied (`passwordHistory:<n>`). This needs the rebuilt vault
   helper; with an older one the button does not appear. <kbd>Esc</kbd> /
   <kbd>b</kbd> / <kbd>q</kbd> go back to the detail.
-- **Cycle the vault and folder filters without opening a drawer.** Alt+V
-  steps the vault scope (all vaults, My Vault, each organization) and
-  Ctrl+Alt+F the folder (all, No Folder, each folder); Shift goes backwards.
-  Both work from the list and the search box. Folders take Ctrl as well
-  because Alt+F is already the Folders drawer.
+- **Cycle the vault and folder filters without opening a drawer.** One
+  scheme for all three filters: Alt+F steps the folder (all, No Folder, each
+  folder), Alt+O the vault scope (all vaults, My Vault, each organization)
+  and Alt+T the type; Shift goes backwards. Ctrl+Alt+F, Ctrl+Alt+O and
+  Ctrl+Alt+T open the Folders, Organizations and Types
+  drawers. All of them work from the list and the search box.
 - **Website icons, where Bitwarden shows them.** Logins carry their site's
   icon from the account server's icon service, as in Bitwarden's own apps
   (`icons.bitwarden.net` on the US cloud, `icons.bitwarden.eu` on the EU
@@ -136,7 +165,9 @@
   Edit `e`, Delete `x`), plus the card, identity and custom fields and notes
   that have a copy button. Typing filters, the arrows move, Enter runs it
   through the same handler as its letter, and Escape returns to where you
-  were. It opens from the search box as well.
+  were. It opens from the search box as well. On the list, its copies close
+  the panel as Enter's does (`closeOnCopy`), after any re-prompt, and Copy
+  password arms the TOTP follow-up as Enter does.
 - **A desktop notification for an SSH request nobody answered.** A signing
   request still waiting about eight seconds after its card appeared is repeated
   through `notify-send`. Deny is its only action that decides the request
@@ -380,6 +411,12 @@
 
 ### Changed
 
+- **Alt+F, Alt+O and Alt+T cycle their filter instead of opening its
+  drawer.** On the vault list they now step the folder, vault scope and type
+  (see "Cycle the vault and folder filters without opening a drawer");
+  Ctrl+Alt with the letter opens the drawer, from the search box too, with
+  the arrows then moving in it. The bare f, o and t still open the drawers,
+  and Tab still cycles types.
 - **Show website icons says that Google can be asked too.** By its published
   default, Bitwarden's icon service looks an icon up at Google.
 - **Item icons are a little larger.** The icons in the vault list, Quick

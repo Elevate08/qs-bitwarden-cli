@@ -55,7 +55,7 @@ if (!fs.existsSync(cli) || !fs.existsSync(vault)) {
   const parsed = Model.parseSecretRunInspection(execFileSync(command[0], command.slice(1)).toString())
   fs.rmSync(root, { recursive: true, force: true })
   eq("the panel's inspection accepts the built command", parsed.state + "/" + parsed.source + "/" + parsed.protocol,
-    "ok/development/1")
+    "ok/development/2")
 }
 
 // --- against the real vault helper ----------------------------------------------------

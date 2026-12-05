@@ -1591,13 +1591,13 @@ var AUTO_TYPE_KEYBIND = {
   ipc: "autoType", command: AUTO_TYPE_IPC_COMMAND, description: AUTO_TYPE_BIND_DESCRIPTION,
   comment: AUTO_TYPE_BIND_COMMENT, suggestions: AUTO_TYPE_CHORD_SUGGESTIONS, label: "auto-type",
   registered: "Arm a login, then press it in the window to type into.",
-  unbound: "No keybinding yet: register one under Settings > General > Auto-type logins."
+  unbound: "No keybinding yet: register one under Settings > Quick Access & auto-type."
 }
 var QUICK_ACCESS_KEYBIND = {
   ipc: "quickAccess", command: QUICK_ACCESS_IPC_COMMAND, description: QUICK_ACCESS_BIND_DESCRIPTION,
   comment: QUICK_ACCESS_BIND_COMMENT, suggestions: QUICK_ACCESS_CHORD_SUGGESTIONS, label: "Quick Access",
   registered: "Press it anywhere to open Quick Access.",
-  unbound: "No keybinding yet: register one under Settings > General."
+  unbound: "No keybinding yet: register one under Settings > Quick Access & auto-type."
 }
 // Hyprland's modmask bits.
 var CHORD_MODIFIER_BITS = { SUPER: 64, SHIFT: 1, CTRL: 4, ALT: 8 }
@@ -4665,6 +4665,9 @@ function searchToken(piece, folders, organizations) {
     if (lower === "attachment" || lower === "attachments" || lower === "file" || lower === "files") {
       return token("hasAttachment", true, "Has attachment")
     }
+    if (lower === "history" || lower === "oldpassword" || lower === "oldpasswords") {
+      return token("hasHistory", true, "Has password history")
+    }
     return null
   }
   if (key === "folder") {
@@ -4687,7 +4690,8 @@ function searchToken(piece, folders, organizations) {
 // are none); filters holds the last token of each kind, null where none.
 function parseSearchQuery(rawQuery, folders, organizations) {
   var raw = String(rawQuery === undefined || rawQuery === null ? "" : rawQuery)
-  var filters = { type: null, folder: null, org: null, hasTotp: false, hasAttachment: false, favoriteOnly: false }
+  var filters = { type: null, folder: null, org: null, hasTotp: false, hasAttachment: false, hasHistory: false,
+    favoriteOnly: false }
   var tokens = []
   var pieces = tokenizeSearchQuery(raw)
   for (var i = 0; i < pieces.length; i++) {
@@ -4699,6 +4703,7 @@ function parseSearchQuery(rawQuery, folders, organizations) {
     else if (token.kind === "org") filters.org = token.value
     else if (token.kind === "hasTotp") filters.hasTotp = true
     else if (token.kind === "hasAttachment") filters.hasAttachment = true
+    else if (token.kind === "hasHistory") filters.hasHistory = true
     else if (token.kind === "favorite") filters.favoriteOnly = true
   }
   if (tokens.length === 0) return { textQuery: raw.trim(), tokens: tokens, filters: filters }
@@ -4714,7 +4719,16 @@ function parseSearchQuery(rawQuery, folders, organizations) {
 
 function searchFiltersActive(filters) {
   return Boolean(filters && (filters.type || filters.folder || filters.org
-    || filters.hasTotp || filters.hasAttachment || filters.favoriteOnly))
+    || filters.hasTotp || filters.hasAttachment || filters.hasHistory || filters.favoriteOnly))
+}
+
+// Whether a list row is a login with previous passwords, as its detail's
+// "Password history" counts them: the dates the helper holds, else the
+// row's own item (entries without a password dropped).
+function itemHasPasswordHistory(it) {
+  if (!it || Number(it.typeCode) !== 1) return false
+  if (toList(it.historyDates).length > 0) return true
+  return Boolean(it.rawObject) && passwordHistoryEntries(it.rawObject.passwordHistory, false).length > 0
 }
 
 // The items the structured part of a parsed query lets through.
@@ -4730,6 +4744,7 @@ function applySearchFilters(items, filters) {
     if (filters.org && !matchesOrganizationFilter(it, filters.org)) continue
     if (filters.hasTotp && !it.hasTotp) continue
     if (filters.hasAttachment && !(it.hasAttachments || toList(it.attachments).length > 0)) continue
+    if (filters.hasHistory && !itemHasPasswordHistory(it)) continue
     if (filters.favoriteOnly && !it.favorite) continue
     out.push(it)
   }
@@ -4780,6 +4795,7 @@ function searchCompletionCandidates(key, folders, organizations) {
   } else if (key === "has") {
     add("totp", "Has TOTP", ["totp", "otp", "2fa", "mfa"])
     add("attachment", "Has attachment", ["attachment", "file"])
+    add("history", "Has password history", ["history", "oldpassword"])
   } else {
     var folderKey = key === "folder"
     if (folderKey) add("none", "No folder", ["none", "unfiled"])
@@ -7254,11 +7270,12 @@ function unlockKeyPath(pluginDir, source, arch) {
 // `qs-bitwarden-run` (secret-run/) asks the vault helper's secret socket for
 // `bw://<item>/<field>` values for a terminal command, a printed value or a
 // filled template (docs/secret-injection.md). The helper opens that socket
-// only while the panel asks it to: the setting is on, the vault is unlocked
-// and the helper holds it. Every request is a card here, and the decision
-// goes back to the helper, which alone holds the values: the card names
-// items and fields, never a value.
-var SECRET_RUN_PROTOCOL = 1
+// only while the panel asks it to: the setting is on and the user signed in.
+// A request on a locked vault waits for an unlock (protocol 2's "waiting"
+// line). Every request is a card here, and the decision goes back to the
+// helper, which alone holds the values: the card names items and fields,
+// never a value.
+var SECRET_RUN_PROTOCOL = 2
 var SECRET_RUN_DEVELOPMENT_RELATIVE = "secret-run/target/debug/qs-bitwarden-run"
 
 var SECRET_RUN_SPEC = {
@@ -7489,12 +7506,11 @@ function secretReferenceActions(item, items, envLine) {
 // Variables a well-known item name stands for; the first match wins.
 var SECRET_ENV_KNOWN = [
   { match: /\bgithub\b|\bgh\b/i, password: "GITHUB_TOKEN" },
-  { match: /\banthropic\b|\bclaude\b/i, password: "ANTHROPIC_API_KEY" },
-  { match: /\bopenai\b|\bcodex\b/i, password: "OPENAI_API_KEY" },
   { match: /\baws\b|\bamazon web services\b/i, password: "AWS_SECRET_ACCESS_KEY", username: "AWS_ACCESS_KEY_ID" },
   { match: /\bstripe\b/i, password: "STRIPE_API_KEY" },
   { match: /\bpostgres(ql)?\b|\bpsql\b/i, password: "PGPASSWORD" },
-  { match: /\bcloudflare\b|\bwrangler\b/i, password: "CLOUDFLARE_API_TOKEN" }
+  { match: /\bcloudflare\b|\bwrangler\b/i, password: "CLOUDFLARE_API_TOKEN" },
+  { match: /\bhome assistant\b|\bhass\b|\bhomeassistant\b/i, password: "HASS_TOKEN" }
 ]
 
 function secretEnvIdent(text) {
@@ -7541,10 +7557,6 @@ function secretMcpSnippet(item, field, items) {
 var SHELL_PLUGIN_PRESETS = [
   { id: "gh", command: "gh", label: "GitHub CLI", match: /\bgithub\b|\bgh\b/i,
     envs: [{ varName: "GH_TOKEN", field: "password" }] },
-  { id: "claude", command: "claude", label: "Claude Code", match: /\banthropic\b|\bclaude\b/i,
-    envs: [{ varName: "ANTHROPIC_API_KEY", field: "password" }] },
-  { id: "codex", command: "codex", label: "OpenAI Codex", match: /\bopenai\b|\bcodex\b/i,
-    envs: [{ varName: "OPENAI_API_KEY", field: "password" }] },
   { id: "aws", command: "aws", label: "AWS CLI", match: /\baws\b|\bamazon web services\b/i,
     envs: [{ varName: "AWS_ACCESS_KEY_ID", field: "username" },
            { varName: "AWS_SECRET_ACCESS_KEY", field: "password" }] },
@@ -7553,7 +7565,11 @@ var SHELL_PLUGIN_PRESETS = [
   { id: "psql", command: "psql", label: "PostgreSQL", match: /\bpostgres(ql)?\b|\bpsql\b/i,
     envs: [{ varName: "PGPASSWORD", field: "password" }] },
   { id: "wrangler", command: "wrangler", label: "Cloudflare Wrangler", match: /\bcloudflare\b|\bwrangler\b/i,
-    envs: [{ varName: "CLOUDFLARE_API_TOKEN", field: "password" }] }
+    envs: [{ varName: "CLOUDFLARE_API_TOKEN", field: "password" }] },
+  // The server's URL is not a secret or a field: HASS_SERVER is exported as usual.
+  { id: "hass-cli", command: "hass-cli", label: "Home Assistant CLI",
+    match: /\bhome assistant\b|\bhass\b|\bhomeassistant\b/i,
+    envs: [{ varName: "HASS_TOKEN", field: "password" }] }
 ]
 var SHELL_PLUGIN_CUSTOM = "custom"
 var SHELL_PLUGIN_MAX = 64
@@ -7923,8 +7939,60 @@ function secretWindowSec(value) {
 }
 
 // Opens or closes the helper's socket; `windowSec` bounds every grant.
-function secretSocketLine(enabled, windowSec) {
-  return vaultHelperLine("secretSocket", { enabled: enabled === true, approvalWindowSec: secretWindowSec(windowSec) })
+// `vault` is "locked" until the vault is unlocked and the first list of that
+// unlock is the helper's (so a request held for the unlock finds its items);
+// the helper holds requests until then. Unlocked is left out, as the helper
+// reads a line without it (one from before unlock on request).
+// `terminal`: { pin } while unlocking and approving from a terminal is on
+// (pin: PIN unlock is ready through the envelope); left out otherwise, and
+// the helper then refuses a terminal's unlock and approve.
+function secretSocketLine(enabled, windowSec, vault, terminal) {
+  var fields = { enabled: enabled === true, approvalWindowSec: secretWindowSec(windowSec) }
+  if (enabled === true && vault === "locked") fields.vault = "locked"
+  if (enabled === true && terminal && typeof terminal === "object") fields.terminal = { pin: terminal.pin === true }
+  return vaultHelperLine("secretSocket", fields)
+}
+
+// The desktop cannot answer request `id` (the screen is locked); the helper
+// keeps it for a terminal's approval.
+function secretUnavailableLine(id) {
+  return isRequestId(id) ? vaultHelperLine("secretUnavailable", { id: id }) : ""
+}
+
+var SECRET_TERMINAL_OUTCOMES = ["ok", "wrong", "failed", "screenLocked"]
+
+// How the panel took the PIN or password a terminal sent as `auth`; a wrong
+// PIN carries the shared attempt count.
+function secretTerminalResultLine(auth, outcome, attempts, max) {
+  if (!isRequestId(auth) || SECRET_TERMINAL_OUTCOMES.indexOf(outcome) === -1) return ""
+  var fields = { auth: auth, outcome: outcome }
+  if (isRequestId(attempts) && isRequestId(max)) {
+    fields.attempts = attempts
+    fields.max = max
+  }
+  return vaultHelperLine("secretTerminalResult", fields)
+}
+
+// The notify-send argv for a request approved from a terminal: the program
+// and the items, as the card would have named them. The text comes from the
+// requesting process, so it is escaped and kept after "--".
+// The notify-send argv for a request approved without a card because the
+// vault was unlocked from a terminal under a locked screen.
+function secretAutoApprovedNoticeCommand(message) {
+  var view = secretPromptView(message)
+  var program = view.processName || view.processPath || "A program"
+  var items = view.items.map(function(entry) { return entry.label }).join(", ")
+  return ["notify-send", "--app-name=Bitwarden", "--icon=dialog-password", "--",
+    "Secret injection", notifyEscape(program + " got " + (items || "no items")
+      + " (approved because the vault was unlocked from a terminal)")]
+}
+
+function secretTerminalApprovedNoticeCommand(message) {
+  var view = secretPromptView(message)
+  var program = view.processName || view.processPath || "A program"
+  var items = view.items.map(function(entry) { return entry.label }).join(", ")
+  return ["notify-send", "--app-name=Bitwarden", "--icon=dialog-password", "--",
+    "Secret injection", notifyEscape(program + " was approved from a terminal: " + (items || "no items"))]
 }
 
 var SECRET_DECISIONS = ["deny", "allowOnce", "allowWindow"]
@@ -8004,6 +8072,35 @@ function secretPromptView(message) {
   }
 }
 
+// A secretUnlockRequest event (a request held until the vault is unlocked)
+// reduced to what the unlock step draws: who asks and for what, as typed.
+function secretUnlockView(message) {
+  var request = message || {}
+  var view = secretPromptView({
+    id: request.id, processPath: request.processPath, command: request.command, mode: request.mode,
+    items: Array.isArray(request.refs) ? request.refs.map(function(ref) {
+      return { item: ref && ref.item, field: ref && ref.field, found: true }
+    }) : [],
+    deadlineMs: request.deadlineMs
+  })
+  return {
+    id: view.id,
+    processPath: view.processPath,
+    processName: view.processName,
+    command: view.command,
+    commandName: view.commandName,
+    mode: view.mode,
+    modeLabel: view.modeLabel,
+    items: view.items,
+    deadlineMs: view.deadlineMs
+  }
+}
+
+// How many requests wait on one unlock (the helper's `held`), at least one.
+function secretHeldCount(value) {
+  return Math.max(1, Math.min(SECRET_INJECTION_MAX_PENDING * 16, Math.floor(Number(value)) || 1))
+}
+
 // FIFO of secretRequest events, capped at the helper's MAX_PENDING.
 function secretEnqueue(queue, message) {
   var list = Array.isArray(queue) ? queue.slice() : []
@@ -8055,13 +8152,13 @@ function secretGrantsAt(views, nowMs) {
 
 // The settings screen's line about the socket: `socket` is the helper's last
 // secretSocket event ({ enabled, path, error }).
-function secretSocketStatus(enabled, socket, unlocked, helperActive) {
+function secretSocketStatus(enabled, socket, signedIn, helperActive) {
   var state = socket || {}
   if (!enabled) return { tone: "idle", text: "Off. No socket is open, and qs-bitwarden-run is refused." }
   if (!helperActive) {
     return { tone: "error", text: "Needs the vault helper, which is not running, so no socket is open." }
   }
-  if (!unlocked) return { tone: "idle", text: "The socket opens while the vault is unlocked." }
+  if (!signedIn) return { tone: "idle", text: "The socket opens while you are signed in." }
   if (state.enabled === true && typeof state.path === "string" && state.path !== "") {
     return { tone: "ok", text: "Socket open for approved requests" }
   }
@@ -9293,6 +9390,15 @@ function fingerprintSetupCommand() {
     "omarchy setup security fingerprint"]
 }
 
+// The button a blocked setting row offers for its dependency: "Set up" while
+// its setup step is still to do, "" when there is nothing to offer (no such
+// row, no reader).
+function settingSetupLabel(deps, requires) {
+  var d = requires ? dependencyByKey(deps, requires) : null
+  if (!d || !d.applicable || d.ready) return ""
+  return "Set up"
+}
+
 // -------------------------------------------------------------------------
 // Settings
 // -------------------------------------------------------------------------
@@ -9300,37 +9406,51 @@ function fingerprintSetupCommand() {
 // Stored in the widget's entry in ~/.config/omarchy/shell.json and written
 // with `omarchy bar set`, which the shell hot-reloads.
 
-// In screen order; Security opens expanded.
+// The settings screen's categories, in screen order. The screen opens on this
+// list; each entry opens a page holding its settings, in schema order, and any
+// block the panel draws for it (status, keybindings, version).
 var SETTINGS_GROUPS = [
-  { id: "general", label: "General" },
-  { id: "security", label: "Security" },
-  { id: "sshAgent", label: "SSH Agent" },
-  { id: "secretInjection", label: "Secret Injection" }
+  { id: "unlock", label: "Unlock", icon: "\u{F033E}",
+    summary: "PIN, fingerprint, FIDO2 key, unlock prompt" },
+  { id: "locking", label: "Lock & clipboard", icon: "\u{F097F}",
+    summary: "Auto-lock, lock triggers, clipboard clearing" },
+  { id: "panel", label: "Panel", icon: "\u{F062E}",
+    summary: "Suggestions, copying, layout and icons" },
+  { id: "keys", label: "Quick Access & auto-type", icon: "\u{F030C}",
+    summary: "Keys that reach the vault from any window" },
+  { id: "sync", label: "Sync", icon: "\u{F04E6}",
+    summary: "Background sync, and how bw starts" },
+  { id: "sshAgent", label: "SSH Agent", icon: "\u{F030B}",
+    summary: "Serve vault SSH keys to ssh, Git and signing" },
+  { id: "secretInjection", label: "Secret Injection", icon: "\u{F018D}",
+    summary: "Vault values for commands, via qs-bitwarden-run" },
+  { id: "about", label: "About", icon: "\u{F02FD}",
+    summary: "Version, updates, dependencies, plugin data" }
 ]
 
 var SETTINGS_SCHEMA = [
-  { key: "autoLockMinutes", group: "security", type: "int", label: "Auto-lock after", unit: "minutes",
+  { key: "autoLockMinutes", group: "locking", type: "int", label: "Auto-lock after", unit: "minutes",
     min: 0, max: 1440, step: 5, zeroLabel: "Never", defaultValue: 15,
     description: "Lock the vault after this long without activity." },
-  { key: "clearClipboardSec", group: "security", type: "int", label: "Clear clipboard after", unit: "seconds",
+  { key: "clearClipboardSec", group: "locking", type: "int", label: "Clear clipboard after", unit: "seconds",
     min: 0, max: 300, step: 5, zeroLabel: "Never", defaultValue: 30,
     description: "Wipe a copied password or code from the clipboard." },
-  { key: "lockOnScreenLock", group: "security", type: "bool", label: "Lock when the screen locks", defaultValue: true,
+  { key: "lockOnScreenLock", group: "locking", type: "bool", label: "Lock when the screen locks", defaultValue: true,
     description: "Lock as soon as the screen locks, rather than waiting out the auto-lock." },
-  { key: "lockOnSuspend", group: "security", type: "bool", label: "Lock when the machine suspends", defaultValue: true,
+  { key: "lockOnSuspend", group: "locking", type: "bool", label: "Lock when the machine suspends", defaultValue: true,
     description: "Lock before sleep, so no session key is left in the suspended machine's memory." },
-  { key: "rememberSession", group: "security", type: "bool", label: "Remember session in keyring", defaultValue: true,
+  { key: "rememberSession", group: "locking", type: "bool", label: "Remember session in keyring", defaultValue: true,
     description: "Keep the unlocked session in the OS keyring so it survives a shell restart." },
-  { key: "fingerprintUnlock", group: "security", type: "bool", label: "Unlock with fingerprint", defaultValue: false,
+  { key: "fingerprintUnlock", group: "unlock", type: "bool", label: "Unlock with fingerprint", defaultValue: false,
     requires: "fprintd", action: "fingerprint",
     description: "A verified fingerprint opens your master password, stored once, encrypted and sealed to this machine. Turning this off deletes the stored password, so PIN and security-key unlock need setting up again." },
-  { key: "fidoUnlock", group: "security", type: "bool", label: "Unlock with FIDO2 key", defaultValue: false,
+  { key: "fidoUnlock", group: "unlock", type: "bool", label: "Unlock with FIDO2 key", defaultValue: false,
     action: "fido",
     description: "A FIDO2 key touch opens your master password, stored once, encrypted and sealed to this machine. Requires 'omarchy setup security fido2'; the same registration also serves the system's own authentication prompts." },
-  { key: "pinUnlock", group: "security", type: "bool", label: "Unlock with PIN", defaultValue: false,
+  { key: "pinUnlock", group: "unlock", type: "bool", label: "Unlock with PIN", defaultValue: false,
     action: "pin",
     description: "A PIN of 6 digits or more opens your master password, stored once, encrypted and sealed to this machine. A program running as you can copy it and try every 6-digit PIN in about 16 hours, so use 8 or more (about 2 months)." },
-  { key: "usePinentry", group: "security", type: "bool", label: "Type secrets in a separate prompt", defaultValue: true,
+  { key: "usePinentry", group: "unlock", type: "bool", label: "Type secrets in a separate prompt", defaultValue: true,
     description: "Type your master password and PIN into the plugin's own unlock prompt, a card over the focused monitor drawn like the shell's password prompt, instead of the panel, so they never enter the shell. It is a separate, short-lived process under the vault helper and needs quickshell, node and a Wayland display; while the helper is not running, the panel waits for it instead of offering its own field." },
 
   { key: "sshAgentEnabled", group: "sshAgent", type: "bool", label: "Act as your SSH agent", defaultValue: false,
@@ -9348,89 +9468,100 @@ var SETTINGS_SCHEMA = [
     description: "How long one approval covers further signatures from the same process. Grants live only in the helper's memory and never survive a restart." },
 
   { key: "secretInjectionEnabled", group: "secretInjection", type: "bool", label: "Answer qs-bitwarden-run in terminals", defaultValue: false,
-    description: "Let 'qs-bitwarden-run run', 'read' and 'inject' ask for bw://item/field values while the vault is unlocked. Each request shows a card naming the program, the command and every item and field; nothing is given until you approve it. The values then sit in that command's environment, output or file, where any program running as you can read them, as with any secret you hand a command." },
+    description: "Let 'qs-bitwarden-run run', 'read' and 'inject' ask for bw://item/field values while you are signed in (on a locked vault, the request waits for you to unlock it). Each request shows a card naming the program, the command and every item and field; nothing is given until you approve it. The values then sit in that command's environment, output or file, where any program running as you can read them, as with any secret you hand a command." },
+  // `shownWith`: drawn only while that setting is on (Service settingsEntries).
+  { key: "secretInjectionHeadlessUnlock", group: "secretInjection", type: "bool", shownWith: "secretInjectionEnabled",
+    label: "Unlock and approve from a terminal (headless sessions)", defaultValue: false,
+    description: "Let 'qs-bitwarden-run unlock' and 'qs-bitwarden-run approve' unlock the vault and approve a waiting request when nobody is at the desktop, as over SSH into this signed-in session. Anyone who has seen your PIN can then unlock and approve from a terminal. A PIN may come from a pipe; the master password only when typed at a terminal. After a terminal unlock under a locked screen, any program running as you gets any value it asks for, without a card, until the vault locks; each is shown as a notification." },
   { key: "secretInjectionApprovalWindowSec", group: "secretInjection", type: "int", label: "Approve for this long", unit: "seconds",
     min: 0, max: SECRET_INJECTION_WINDOW_MAX_SEC, step: 30, zeroLabel: "Always ask", defaultValue: 120,
     description: "How long one approval covers the same request again from the same program and command. Grants live only in the vault helper's memory and end on lock, sync or exit." },
 
-  { key: "autoSyncMinutes", group: "general", type: "int", label: "Automatically sync every", unit: "minutes",
+  { key: "autoSyncMinutes", group: "sync", type: "int", label: "Automatically sync every", unit: "minutes",
     min: 0, max: 1440, step: 5, zeroLabel: "Off", defaultValue: 15,
     description: "Sync while the vault is unlocked and idle. If the server is offline, retry at this interval." },
-  { key: "closeOnCopy", group: "general", type: "bool", label: "Close panel on copy", defaultValue: true,
+  { key: "suggestOnOpen", group: "panel", type: "bool", label: "Suggest for active window", defaultValue: true,
+    description: "Match the focused window or browser tab against your vault." },
+  { key: "closeOnCopy", group: "panel", type: "bool", label: "Close panel on copy", defaultValue: true,
     description: "Return focus to your app as soon as Enter copies a credential." },
-  // Asks once more before it goes on (`confirm`, toggleBoolSetting()).
-  { key: "autoTypeEnabled", group: "general", type: "bool", label: "Auto-type logins", defaultValue: false,
-    confirm: "Auto-type types your password into whatever window has focus, and any program running as you can trigger it while an entry is armed. Press again to turn it on.",
-    description: "Off by default: whatever window has focus when it types gets your password, and while an entry is armed any program running as you can make it type. With it on, Ctrl+C in the panel copies the highlighted login's password and arms it for 30 seconds; the autoType command, bound to a key, then types its username, Tab and password into the focused window, once. Needs wtype." },
-  { key: "colorizeIcon", group: "general", type: "bool", label: "Colorize menu-bar icon", defaultValue: false,
-    description: "Use the active Omarchy theme accent for the primary menu-bar icon." },
-  { key: "showWebsiteIcons", group: "general", type: "bool", label: "Show website icons", defaultValue: false,
-    description: "Show a login's website icon, and card brand marks, as Bitwarden does. With this on, for each login whose first URI holds a website host name (none is sent for .onion, .i2p or non-ASCII names), that host name is sent to the icon service when its icon is shown for a list row or the detail header, or the setting is turned on: Bitwarden's icon service for your region (icons.bitwarden.net or icons.bitwarden.eu), or your own server when self-hosted. The service so learns which sites you have saved, and a site whose icon is missing or unreadable is named in the system journal by Qt. By its published default, Bitwarden's icon service looks the icon up at Google, so the host name can reach Google as well; a self-hosted server has this off by default. Android and Apple app marks are built in and show either way." },
-  { key: "sideBySide", group: "general", type: "bool", label: "Show details beside the list", defaultValue: true,
-    description: "Open items in a pane beside the vault list, as Bitwarden desktop does. Off keeps the compact panel, where an item replaces the list." },
-  { key: "checkForUpdates", group: "general", type: "bool", label: "Check for updates", defaultValue: true,
-    description: "Once a day, ask GitHub for the latest release and say in Settings when a newer one exists. GitHub sees your IP address and that you asked. Off makes no request at all." },
-  { key: "bwCompileCache", group: "general", type: "bool", label: "Start bw faster with Node's compile cache", defaultValue: false,
-    description: "Off by default. Lets Node keep the compiled form of bw's code in ~/.cache/qs-bitwarden-cli/node-compile-cache (under XDG_CACHE_HOME if that is set), so most bw starts take about a sixth less time. It holds compiled code, nothing of your vault. A program running as you that can write there can run code inside bw, as it already can by editing the plugin's own files; the directory is used only after a check that it is yours alone, and never by a bw that is given your master password (unlock and login). Turning this off stops using the cache and leaves the directory: docs/uninstall.md says where it is." },
-  { key: "autoCopyTotpSec", group: "general", type: "int", label: "Auto-copy TOTP after", unit: "seconds",
+  { key: "autoCopyTotpSec", group: "panel", type: "int", label: "Auto-copy TOTP after", unit: "seconds",
     min: 0, max: 30, step: 1, zeroLabel: "Off", defaultValue: 3,
     description: "Replace the clipboard with the 2FA code this long after the password." },
-
-  { key: "suggestOnOpen", group: "general", type: "bool", label: "Suggest for active window", defaultValue: true,
-    description: "Match the focused window or browser tab against your vault." }
+  // Asks once more before it goes on (`confirm`, toggleBoolSetting()).
+  { key: "autoTypeEnabled", group: "keys", type: "bool", label: "Auto-type logins", defaultValue: false,
+    confirm: "Auto-type types your password into whatever window has focus, and any program running as you can trigger it while an entry is armed. Press again to turn it on.",
+    description: "Off by default: whatever window has focus when it types gets your password, and while an entry is armed any program running as you can make it type. With it on, Ctrl+C in the panel copies the highlighted login's password and arms it for 30 seconds; the autoType command, bound to a key, then types its username, Tab and password into the focused window, once. Needs wtype." },
+  { key: "showWebsiteIcons", group: "panel", type: "bool", label: "Show website icons", defaultValue: false,
+    description: "Show a login's website icon, and card brand marks, as Bitwarden does. With this on, for each login whose first URI holds a website host name (none is sent for .onion, .i2p or non-ASCII names), that host name is sent to the icon service when its icon is shown for a list row or the detail header, or the setting is turned on: Bitwarden's icon service for your region (icons.bitwarden.net or icons.bitwarden.eu), or your own server when self-hosted. The service so learns which sites you have saved, and a site whose icon is missing or unreadable is named in the system journal by Qt. By its published default, Bitwarden's icon service looks the icon up at Google, so the host name can reach Google as well; a self-hosted server has this off by default. Android and Apple app marks are built in and show either way." },
+  { key: "sideBySide", group: "panel", type: "bool", label: "Show details beside the list", defaultValue: true,
+    description: "Open items in a pane beside the vault list, as Bitwarden desktop does. Off keeps the compact panel, where an item replaces the list." },
+  { key: "colorizeIcon", group: "panel", type: "bool", label: "Colorize menu-bar icon", defaultValue: false,
+    description: "Use the active Omarchy theme accent for the primary menu-bar icon." },
+  { key: "checkForUpdates", group: "about", type: "bool", label: "Check for updates", defaultValue: true,
+    description: "Once a day, ask GitHub for the latest release and say in Settings when a newer one exists. GitHub sees your IP address and that you asked. Off makes no request at all." },
+  { key: "bwCompileCache", group: "sync", type: "bool", label: "Start bw faster with Node's compile cache", defaultValue: false,
+    description: "Off by default. Lets Node keep the compiled form of bw's code in ~/.cache/qs-bitwarden-cli/node-compile-cache (under XDG_CACHE_HOME if that is set), so most bw starts take about a sixth less time. It holds compiled code, nothing of your vault. A program running as you that can write there can run code inside bw, as it already can by editing the plugin's own files; the directory is used only after a check that it is yours alone, and never by a bw that is given your master password (unlock and login). Turning this off stops using the cache and leaves the directory: docs/uninstall.md says where it is." }
 ]
 
-// Schema entries in group order; the first of each carries `groupLabel`.
-function groupedSettings() {
-  var out = []
-  for (var g = 0; g < SETTINGS_GROUPS.length; g++) {
-    var group = SETTINGS_GROUPS[g]
-    var first = true
-    for (var i = 0; i < SETTINGS_SCHEMA.length; i++) {
-      if (SETTINGS_SCHEMA[i].group !== group.id) continue
-      var entry = shallowCopy(SETTINGS_SCHEMA[i])
-      entry.groupLabel = first ? group.label : ""
-      out.push(entry)
-      first = false
-    }
-  }
-  return out
+// Whether a category is offered: SSH agent only once the CLI is known to
+// decrypt SSH keys, the gate the SSH type filter uses.
+function settingsGroupShown(id, deps, checked) {
+  return id !== "sshAgent" || sshUiAvailable(deps, checked)
 }
 
-// The rows the settings screen draws: a heading row per group, then its
-// settings. SSH agent rows only when the CLI supports SSH keys. Headings are
-// rows of their own because the panel reads section positions off this list.
-function visibleSettings(deps, checked) {
-  var showSsh = sshUiAvailable(deps, checked)
-  var rows = groupedSettings().filter(function(entry) {
-    return showSsh || entry.group !== "sshAgent"
+// The settings screen's top level: the categories it offers, in order.
+function settingsCategories(deps, checked) {
+  return SETTINGS_GROUPS.filter(function(group) {
+    return settingsGroupShown(group.id, deps, checked)
   })
-
-  var out = []
-  var seen = {}
-  for (var i = 0; i < rows.length; i++) {
-    var entry = rows[i]
-    if (!seen[entry.group]) {
-      seen[entry.group] = true
-      out.push({
-        kind: "group",
-        group: entry.group,
-        label: groupLabelFor(entry.group)
-      })
-    }
-    entry.kind = "setting"
-    // The heading row replaces the old label field.
-    entry.groupLabel = ""
-    // Lets a group's extra block (SSH status and routing) attach to its end.
-    entry.lastInGroup = (i + 1 >= rows.length) || rows[i + 1].group !== entry.group
-    out.push(entry)
-  }
-  return out
 }
 
-function groupLabelFor(id) {
-  var group = findBy(SETTINGS_GROUPS, "id", id)
-  return group ? group.label : ""
+function settingsGroup(id) {
+  return findBy(SETTINGS_GROUPS, "id", id)
+}
+
+// The rows of one category page, in schema order: none for the top level ("")
+// or a category not offered.
+// `on`, when given, holds the current values of the settings rows name as
+// `shownWith`: a row whose setting is off there is left out. Without it,
+// every row of the page.
+function pageSettings(page, deps, checked, on) {
+  if (!settingsGroup(page) || !settingsGroupShown(page, deps, checked)) return []
+  return SETTINGS_SCHEMA.filter(function(entry) {
+    return entry.group === page && (!on || !entry.shownWith || on[entry.shownWith] === true)
+  })
+}
+
+// The short state shown beside a category on the top level, so the common
+// questions (what unlocks it, when it locks, is the agent on) need no page.
+// `value(key)` reads a setting as its toggle shows it.
+function settingsCategoryStatus(id, value, updateVersion) {
+  switch (id) {
+    case "unlock": {
+      var methods = [["pinUnlock", "PIN"], ["fingerprintUnlock", "fingerprint"],
+        ["fidoUnlock", "FIDO2"]]
+      var on = methods.filter(function(m) { return value(m[0]) }).map(function(m) { return m[1] })
+      if (on.length > 2) return on.length + " methods"
+      return on.length ? on.join(", ") : "Password only"
+    }
+    case "locking": {
+      var lock = Number(value("autoLockMinutes"))
+      return lock > 0 ? "After " + lock + " min" : "Never auto-locks"
+    }
+    case "keys":
+      return value("autoTypeEnabled") ? "Auto-type on" : ""
+    case "sync": {
+      var sync = Number(value("autoSyncMinutes"))
+      return sync > 0 ? "Every " + sync + " min" : "Off"
+    }
+    case "sshAgent":
+      return value("sshAgentEnabled") ? "On" : "Off"
+    case "secretInjection":
+      return value("secretInjectionEnabled") ? "On" : "Off"
+    case "about":
+      return updateVersion ? "Update available" : ""
+  }
+  return ""
 }
 
 function settingSchemaEntry(key) {
@@ -10930,7 +11061,7 @@ function rotationSaveCommand(itemId) {
   return savePipelineScript("bw edit item -- " + shellQuote(itemId), prelude)
 }
 
-// What "Copy & Open Site" opens: the first website that can be opened, or "".
+// What "Copy, Save & Open Site" opens: the first website that can be opened, or "".
 function rotationSiteUrl(item) {
   var uris = item && Array.isArray(item.uris) ? item.uris : []
   for (var i = 0; i < uris.length; i++) {

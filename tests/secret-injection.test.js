@@ -19,6 +19,7 @@ const panel = read("Panel.qml")
 const manifest = JSON.parse(read("manifest.json")).barWidget
 for (const [key, type, manifestType, defaultValue] of [
   ["secretInjectionEnabled", "bool", "boolean", false],
+  ["secretInjectionHeadlessUnlock", "bool", "boolean", false],
   ["secretInjectionApprovalWindowSec", "int", "integer", 120]]) {
   const model = Model.settingSchemaEntry(key)
   const listed = manifest.schema.find(e => e.key === key)
@@ -30,6 +31,9 @@ for (const [key, type, manifestType, defaultValue] of [
         && listed.min === 0 && listed.max === 900 && listed.step === 30)),
     JSON.stringify({ model, listed, defaultValue: manifest.defaults[key] }))
 }
+eq("the terminal row is drawn only while secret injection is on",
+  [false, true].map(on => Model.pageSettings("secretInjection", {}, true, { secretInjectionEnabled: on })
+    .map(e => e.key).includes("secretInjectionHeadlessUnlock")).join(), "false,true")
 eq("secret injection is off unless shell.json holds a real true",
   [undefined, "true", 1, true].map(v => Model.boolSetting("secretInjectionEnabled", v)).join(), "false,false,false,true")
 eq("the window clamps to the helper's limit", Model.intSetting("secretInjectionApprovalWindowSec", 5000), 900)
@@ -40,6 +44,10 @@ eq("the settings screen heads the section SECRET INJECTION",
 
 eq("the socket request carries the clamped window",
   Model.secretSocketLine(true, 99999), '{"type":"secretSocket","v":1,"enabled":true,"approvalWindowSec":900}\n')
+eq("the socket request says the vault is locked until it is ready, and leaves unlocked out as before",
+  [Model.secretSocketLine(true, 120, "locked"), Model.secretSocketLine(true, 120, "unlocked")].map(l => l.trim()).join("|"),
+  '{"type":"secretSocket","v":1,"enabled":true,"approvalWindowSec":120,"vault":"locked"}|'
+    + '{"type":"secretSocket","v":1,"enabled":true,"approvalWindowSec":120}')
 eq("only the three decisions, for a request id, are sent",
   [Model.secretDecisionLine(4, "allowOnce"), Model.secretDecisionLine(4, "allow"), Model.secretDecisionLine("4", "deny")]
     .map(l => l.trim()).join("|"), '{"type":"secretDecision","v":1,"id":4,"decision":"allowOnce"}||')
@@ -69,18 +77,30 @@ check("nor with no window", !Model.secretPromptView(Object.assign({}, request, {
 // --- the service's handling ------------------------------------------------------
 
 const names = ["onSecretEvent", "showSecretPrompt", "advanceSecretPrompt", "dismissSecretPrompts",
-  "answerSecretRequest", "denySecretRequest", "approveSecretRequest", "syncSecretSocket"]
-function scope(locked) {
+  "answerSecretRequest", "denySecretRequest", "approveSecretRequest", "syncSecretSocket",
+  "secretScreenAllowsPrompt", "showSecretUnlock", "endSecretUnlock", "denySecretUnlock",
+  "secretSocketKey", "refuseSecretOnLockedScreen", "secretUnlockedFromTerminal", "autoApproveSecretRequest",
+  "onScreenLockState"]
+function scope(locked, extra) {
   const written = []
   const later = []
   const v = {
     Model, Date, Math, Qt: { callLater: f => later.push(f) }, root: null,
-    secretSocketWanted: true, secretInjectionApprovalWindowSec: 120, secretSocketSent: "1:120",
+    secretSocketWanted: true, secretVaultReady: true, secretInjectionApprovalWindowSec: 120,
+    secretSocketSent: "1:120:unlocked", status: "unlocked", vaultHelperInstance: 1, sshApprovalPopupOpen: false,
+    secretUnlockRequest: null, secretUnlockHeld: 0, secretUnlockStartedMs: 0, secretUnlockRemainingSec: 0,
+    secretUnlockPopupOpen: false, clearSshPopupUnlockState() {},
     secretSocket: {}, secretPrompt: null, secretPromptQueue: [], secretPromptStartedMs: 0, secretPromptRemainingSec: 0,
     secretGrantsAnnounced: [], secretGrantTick: 0, vaultHelperActive: true, screenIsLocked: locked,
     screenLockReadingFresh: () => true, written, later,
-    vaultHelperProc: { write: line => written.push(JSON.parse(line)) }
+    vaultHelperProc: { write: line => written.push(JSON.parse(line)) },
+    secretInjectionHeadlessUnlock: false, secretTerminalPin: false, secretTerminalRun: null,
+    secretTerminalUnlockEpoch: -1, vaultEpoch: 5, onSecretTerminalAuth() {}, notices: [],
+    Quickshell: { execDetached: argv => v.notices.push(argv) }, lockOnScreenLock: true, locks: 0,
+    lockVault() { this.locks += 1 },
+    closeLargeType() {}, screenLockCheckedAt: 0
   }
+  Object.assign(v, extra || {})
   v.root = v
   Object.assign(v, new Function("scope", "with (scope) {\n" + names.map(n => functionBody(service, n)).join("\n")
     + "\nreturn { " + names.join(", ") + " } }")(v))
@@ -106,16 +126,63 @@ function scope(locked) {
     v.secretPrompt === null && v.secretSocketSent === "0" && v.later.length === 1, JSON.stringify(v.later))
   v.later[0]()
   check("so a panel that still wants it reopens it",
-    v.written.pop().enabled === true && v.secretSocketSent === "1:120", v.secretSocketSent)
+    v.written.pop().enabled === true && v.secretSocketSent === "1:120:unlocked", v.secretSocketSent)
 }
 {
   const v = scope(true)
   v.onSecretEvent(request)
   check("over the lock screen a request is refused without a card",
     v.secretPrompt === null && v.written.length === 1 && v.written[0].decision === "deny", JSON.stringify(v.written))
+  v.onSecretEvent({ type: "secretUnlockRequest", id: 11, processPath: "/usr/bin/bash", mode: "read",
+    refs: [{ item: "Prod DB", field: "password" }], deadlineMs: 90000, held: 1 })
+  check("and so is a request waiting for an unlock, with no unlock step",
+    v.secretUnlockRequest === null && v.written.length === 2 && v.written[1].id === 11 && v.written[1].decision === "deny",
+    JSON.stringify(v.written))
 }
-check("the socket is wanted only with the setting on and the vault unlocked in the helper",
-  /readonly property bool secretSocketWanted: secretInjectionEnabled && status === "unlocked" && vaultHelperActive/.test(service), "")
+{
+  const v = scope(true, { secretInjectionHeadlessUnlock: true })
+  v.onSecretEvent({ type: "secretUnlockRequest", id: 12, processPath: "/usr/bin/bash", mode: "read",
+    refs: [{ item: "Prod DB", field: "password" }], deadlineMs: 90000, held: 1 })
+  check("with terminal unlock on, a request over the lock screen is kept for a terminal, not refused",
+    v.written.length === 1 && v.written[0].type === "secretUnavailable" && v.written[0].id === 12,
+    JSON.stringify(v.written))
+}
+{
+  const told = on => {
+    const v = scope(false, { secretInjectionHeadlessUnlock: on, secretTerminalPin: true, secretSocketSent: "" })
+    v.syncSecretSocket()
+    return JSON.stringify(v.written[0].terminal)
+  }
+  eq("the helper hears of terminal unlock (and the PIN) only while it is on", [told(false), told(true)].join("|"),
+    '|{"pin":true}')
+}
+{
+  const v = scope(false, { status: "locked", secretVaultReady: false })
+  v.onSecretEvent({ type: "secretUnlockRequest", id: 13, processPath: "/usr/bin/bash", mode: "read",
+    refs: [{ item: "Prod DB", field: "password" }], deadlineMs: 90000, held: 1 })
+  v.onSecretEvent({ type: "secretSocket", enabled: true, path: "/run/s", reason: "forget" })
+  check("a forget on a vault already locked keeps the unlock step it holds the request for",
+    v.secretUnlockRequest !== null && v.secretUnlockRequest.id === 13, JSON.stringify(v.secretUnlockRequest))
+}
+{
+  const locks = epoch => {
+    const v = scope(true, { secretTerminalUnlockEpoch: epoch })
+    v.onScreenLockState("true")
+    return v.locks
+  }
+  eq("a locked screen locks a vault unlocked at the desktop, not one a terminal unlocked", [locks(-1), locks(5)].join(), "1,0")
+}
+{
+  const answer = epoch => {
+    const v = scope(true, { secretInjectionHeadlessUnlock: true, secretTerminalUnlockEpoch: epoch })
+    v.onSecretEvent(request)
+    return v.written.map(w => w.decision || w.type).join() + (v.notices.length ? "+notice" : "")
+  }
+  eq("under a locked screen, a request is approved once only after a terminal unlock, and notified",
+    [answer(5), answer(-1)].join("|"), "allowOnce+notice|secretUnavailable")
+}
+check("the socket is wanted with the setting on while signed in (locked or unlocked) and the helper up",
+  /readonly property bool secretSocketWanted: secretInjectionEnabled && vaultHelperActive\s*&& \(status === "unlocked" \|\| status === "locked"\)/.test(service), "")
 check("a lost helper leaves nothing behind, and a ready one is told what the panel wants",
   /onVaultHelperActiveChanged: \{\s*if \(!vaultHelperActive\) resetSecretInjection\(\)\s*else syncSecretSocket\(\)/.test(service), "")
 check("a new list ends the grants the helper no longer honours",
@@ -124,9 +191,9 @@ check("a new list ends the grants the helper no longer honours",
 
 // --- the popup -------------------------------------------------------------------
 
-check("only the presenting view shows the card, and never over the SSH card or the unlock prompt",
+check("only the presenting view shows the card or its unlock step, and never over the SSH card or the unlock prompt",
   /readonly property bool presenting: vault\.presenter === panel/.test(popup)
-    && /readonly property bool open: presenting && vault\.secretPrompt !== null\s*&& !vault\.sshApprovalPopupOpen && !vault\.pinentryActive/.test(popup), "")
+    && /readonly property bool open: presenting && \(vault\.secretPrompt !== null \|\| vault\.secretUnlockPopupOpen\)\s*&& !vault\.sshApprovalPopupOpen && !vault\.pinentryActive/.test(popup), "")
 check("it arms after 800 ms with Deny focused, and the approvals wait for it",
   /readonly property int armDelayMs: 800/.test(popup) && /if \(popup\.armed\) denyButton\.forceActiveFocus\(\)/.test(popup)
     && (popup.match(/enabled: popup\.armed/g) || []).length === 2, "")

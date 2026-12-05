@@ -124,7 +124,7 @@ check("logging out sweeps the FIDO entry with the rest",
 
 const fidoRow = Model.SETTINGS_SCHEMA.find(e => e.key === "fidoUnlock")
 check("the settings row opens the FIDO setup form",
-  !!fidoRow && fidoRow.type === "bool" && fidoRow.group === "security" && fidoRow.action === "fido",
+  !!fidoRow && fidoRow.type === "bool" && fidoRow.group === "unlock" && fidoRow.action === "fido",
   JSON.stringify(fidoRow))
 // Deliberately no `requires`: there is no dependency-probe key for FIDO2, and
 // gating the row on one that does not exist would leave it permanently inert.

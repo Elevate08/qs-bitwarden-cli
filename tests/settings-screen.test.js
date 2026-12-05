@@ -72,81 +72,75 @@ check("the way out is pinned, not scrolled",
   screenAt < flickAt && screen.indexOf('text: "Back (Esc)"') < screen.indexOf("id: settingsFlick"),
   "the Back button must sit above the Flickable, not inside settingsCol")
 
-check("the pinned section indicator is also above the scroll area",
-  screen.indexOf("id: stickySection") >= 0
-    && screen.indexOf("id: stickySection") < screen.indexOf("id: settingsFlick"),
-  "stickySection must be outside the Flickable")
-
 check("the scrolling column no longer draws its own Back button",
   panelSrc.slice(colAt).indexOf('text: "Back (Esc)"') < 0
     || panelSrc.slice(colAt).indexOf('text: "Back (Esc)"') > panelSrc.slice(colAt).indexOf("SCREEN 1"),
   "settingsCol still contains a Back button")
 
-// The section name goes left, the way out goes right.
-check("the section indicator anchors left and the exit anchors right",
-  /id: stickySection[\s\S]{0,200}anchors\.left: parent\.left/.test(screen)
+// Where you are goes left, the way back goes right.
+check("the title anchors left above the scroll area, and the exit anchors right",
+  /id: settingsTitle[\s\S]{0,200}anchors\.left: parent\.left/.test(screen)
+    && screen.indexOf("id: settingsTitle") < screen.indexOf("id: settingsFlick")
     && screen.indexOf("anchors.right: parent.right") < screen.indexOf('text: "Back (Esc)"')
-    && screen.indexOf("anchors.right: parent.right") > screen.indexOf("id: stickySection"),
-  "expected section on the left, Back on the right")
+    && screen.indexOf("anchors.right: parent.right") > screen.indexOf("id: settingsTitle"),
+  "expected the title on the left, Back on the right")
 
-// --- the pinned indicator tracks the scroll ----------------------------------
+// --- categories, then pages ---------------------------------------------------
+//
+// Settings opens on a list of categories; Enter (or Right) opens one, and
+// Escape or Backspace steps back a level at a time.
+{
+  const { functionBody } = require("./harness")
+  const service = readPluginSource("Service.qml")
+  const Model = require("./harness").loadModule()
+  const deps = { items: [], sshCliStatus: "supported" }
+  const calls = []
+  const v = {
+    Model, settingsPage: "", settingsCategoryId: "unlock", settingsIndex: 0, settingConfirmKey: "",
+    get settingsCategories() { return Model.settingsCategories(deps, true) },
+    get settingsCategoryIndex() {
+      return Math.max(0, this.settingsCategories.findIndex(c => c.id === this.settingsCategoryId))
+    },
+    get settingsEntries() { return Model.pageSettings(this.settingsPage, deps, true) },
+    closeSettings() { calls.push("close") },
+    restoreScreenFocus() {},
+    activateSettingRow() { calls.push("activate:" + v.settingsEntries[v.settingsIndex].key) },
+    adjustSetting(d) { calls.push("adjust:" + d) }
+  }
+  for (const name of ["moveSettingsCursor", "moveSettingsCategory", "openSettingsPage", "settingsBack",
+    "settingsMove", "settingsActivate"]) {
+    v[name] = new Function("scope", "with(scope){" + functionBody(service, name) + "\nreturn " + name + "}")(v)
+  }
+  v.settingsMove(0, 1)
+  v.settingsActivate()
+  const opened = v.settingsPage
+  v.settingsMove(0, 1)
+  v.settingsMove(1, 0)
+  v.settingsActivate()
+  v.settingsBack()
+  const backTo = v.settingsPage
+  v.settingsMove(1, 0)
+  const reopened = v.settingsPage
+  // Left on a toggle goes back rather than switching it off.
+  v.settingsMove(0, 2)
+  v.settingsMove(-1, 0)
+  const leftTo = v.settingsPage
+  v.settingsBack()
+  check("the keyboard walks categories, opens one, works its rows and steps back out",
+    opened === "locking" && backTo === "" && reopened === "locking" && leftTo === ""
+      && JSON.stringify(calls) === JSON.stringify(["adjust:1", "activate:clearClipboardSec", "close"]),
+    JSON.stringify({ opened, backTo, reopened, leftTo, calls }))
+}
 
-check("the indicator is recomputed as the view scrolls",
-  /onContentYChanged: root\.updateSettingsSticky\(\)/.test(panelSrc),
-  "scrolling must update which section the bar names")
+check("Escape and Backspace both step back a level",
+  /\} else if \(currentScreen === "settings"\) \{\s*\n\s*settingsBack\(\)/.test(panelSrc)
+    && /event\.key === Qt\.Key_Backspace[\s\S]{0,160}root\.settingsBack\(\)/.test(panelSrc),
+  "expected handleEscape and the Backspace key to call settingsBack()")
 
-check("and when folding changes what is in the list",
-  /onContentHeightChanged: Qt\.callLater\(root\.updateSettingsSticky\)/.test(panelSrc),
-  "a fold changes contentHeight and must re-run the check after layout")
-
-// The bar names a section even at rest; the named section's in-list heading
-// is hidden instead.
-check("the bar names a section from the top of the list, before any scrolling",
-  /if \(row\.y > top \+ 1\) break/.test(panelSrc),
-  "a heading at the top edge is the section the view is in")
-
-check("the in-list heading yields to the bar rather than drawing alongside it",
-  /readonly property bool yieldsToBar: isGroup[\s\S]{0,140}root\.settingsStickyEntry\.group === modelData\.group/.test(panelSrc),
-  "the pinned section's own heading must not be drawn twice")
-
-// Going transparent hid the ink and kept the space, which left a
-// heading-sized hole directly under the bar. It gives up the row instead.
-check("it yields its space, not just its ink",
-  /visible: isGroup && !yieldsToBar/.test(panelSrc)
-    && !/opacity: \(root\.settingsStickyEntry/.test(panelSrc),
-  "a transparent row leaves a gap where the heading was")
-
-check("the gap above it goes too",
-  /visible: isGroup && index > 0 && !yieldsToBar/.test(panelSrc),
-  "the spacer above a hidden heading would leave a smaller hole in its place")
-
-check("and only while part of that section is still on screen",
-  /if \(top < settingsSectionEnd\(i\)\)/.test(panelSrc),
-  "past the end of a section the bar must let go of it")
-
-check("a section's extent is the next heading, or the last row for the final one",
-  /function settingsSectionEnd\(index\)/.test(panelSrc)
-    && /if \(next\) return next\.y/.test(panelSrc)
-    && /if \(last\) return last\.y \+ last\.height/.test(panelSrc),
-  "expected both the between-headings and the final-section cases")
-
-// A heading is in the list so the indicator has geometry to read, but it is
-// not something the cursor can act on -- stopping there and doing nothing on
-// Enter is worse than stepping over it.
-check("the keyboard cursor steps over headings",
-  /while \(i >= 0 && i < n && settingsEntries\[i\] && settingsEntries\[i\]\.kind === "group"\) i \+= step/.test(panelSrc),
-  "expected the cursor to skip group rows")
-
-check("the screen opens on a setting, not on a heading",
-  /settingsIndex = firstSettingIndex\(\)/.test(panelSrc),
-  "the first row in the list is a heading")
-
-// --- geometry access is funnelled ---------------------------------------------
-
-check("both helpers survive being called before the view exists",
-  /return settingsFlick \? settingsFlick\.contentY : 0/.test(panelSrc)
-    && /return settingsRepeater \? settingsRepeater\.itemAt\(i\) : null/.test(panelSrc),
-  "openSettings runs before the screen is built")
+check("a page's block loads only while that page is open",
+  ["keys", "sshAgent", "secretInjection"].every(page =>
+    new RegExp(`active: root\\.settingsPage === "${page}"`).test(screen)),
+  "expected the Quick Access, SSH and secret injection blocks gated on their page")
 
 // --- every scrollbar gets a lane of its own ----------------------------------
 //
@@ -199,7 +193,7 @@ check("bindings that also run for heading rows tolerate the missing fields",
 
 const keybindRow = readPluginSource("AutoTypeKeybind.qml")
 check("the keybinding row loads under the auto-type setting, and only while it is on",
-  /Loader \{[\s\S]{0,120}active: !settingDelegate\.isGroup && settingDelegate\.modelData\.key === "autoTypeEnabled"\s*&& root\.autoTypeEnabled[\s\S]{0,80}sourceComponent: AutoTypeKeybind \{ panel: root; vault: root\.vault \}/.test(screen)
+  /Loader \{[\s\S]{0,120}active: settingDelegate\.modelData\.key === "autoTypeEnabled"\s*&& root\.autoTypeEnabled[\s\S]{0,80}sourceComponent: AutoTypeKeybind \{ panel: root; vault: root\.vault \}/.test(screen)
     && (panelSrc.match(/AutoTypeKeybind \{/g) || []).length === 1,
   "expected one AutoTypeKeybind, loaded off the autoTypeEnabled row")
 check("it sits above that row's separator, inside the same delegate",

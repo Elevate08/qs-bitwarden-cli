@@ -84,7 +84,6 @@ Item {
     function syncLoginFields() {}
     function syncSensitiveFields() {}
     function revealListIndex(index) {}
-    function updateSettingsSticky() {}
   }
 
   function detachView(view) {
@@ -167,6 +166,7 @@ Item {
   readonly property int sshAgentApprovalWindowSec: Model.intSetting("sshAgentApprovalWindowSec", setting("sshAgentApprovalWindowSec"))
   // Opt-in: the helper opens no secret socket while false.
   readonly property bool secretInjectionEnabled: Model.boolSetting("secretInjectionEnabled", setting("secretInjectionEnabled", false))
+  readonly property bool secretInjectionHeadlessUnlock: Model.boolSetting("secretInjectionHeadlessUnlock", setting("secretInjectionHeadlessUnlock", false))
   readonly property int secretInjectionApprovalWindowSec: Model.intSetting("secretInjectionApprovalWindowSec", setting("secretInjectionApprovalWindowSec"))
 
   // State
@@ -252,8 +252,20 @@ Item {
   // A required tool was seen missing; cleared after the post-install probe.
   property bool setupWasGated: false
   property string settingsFlash: ""
+  // Settings opens on its categories (settingsPage ""); a category opens a
+  // page of its own. The highlighted category is kept by id across opens, so
+  // Enter goes back to where you were, and a category appearing once the
+  // probe finishes (SSH agent) does not move it.
+  property string settingsPage: ""
+  property string settingsCategoryId: Model.SETTINGS_GROUPS[0].id
+  readonly property var settingsCategories: Model.settingsCategories(dependencies, depsChecked)
+  readonly property int settingsCategoryIndex: Math.max(0,
+    settingsCategories.findIndex(function(c) { return c.id === settingsCategoryId }))
+  readonly property var settingsPageGroup: Model.settingsGroup(settingsPage)
   property int settingsIndex: 0
-  readonly property var settingsEntries: Model.visibleSettings(dependencies, depsChecked)
+  // The open page's rows; none on the category list.
+  readonly property var settingsEntries: Model.pageSettings(settingsPage, dependencies, depsChecked,
+    { secretInjectionEnabled: secretInjectionEnabled })
 
   // Vault data
   property var items: []
@@ -1390,6 +1402,9 @@ Item {
   readonly property int vaultHelperReadyMs: 10000
   property bool vaultHelperReadyTimedOut: false
   property bool vaultHelperRetryPending: false
+  // Which run of the helper this is: request ids mean something only to the
+  // run that gave them (secretUnlockRequest).
+  property int vaultHelperInstance: 0
   // What `session` holds while the helper has the key (not a secret).
   readonly property string heldSessionMarker: Model.vaultHeldSession()
   // Held values by name while falling back (the helper holds them otherwise).
@@ -1504,6 +1519,7 @@ Item {
     if (!message) return
     if (message.type === "ready") {
       if (vaultHelperState !== "starting" || vaultHelperReadyTimedOut) return
+      vaultHelperInstance += 1
       vaultHelperReadyTimer.stop()
       vaultHelperState = "active"
       vaultHelperWarning = ""
@@ -1832,19 +1848,58 @@ Item {
   //
   // qs-bitwarden-run asks the vault helper's secret socket for bw:// values
   // (docs/secret-injection.md). The helper holds the values and the socket;
-  // this side says when the socket is open (the setting on, the vault
-  // unlocked and held by the helper), shows each request on a card
-  // (SecretApprovalPopup.qml) and sends back the decision. No value passes
-  // through here: the card names items and fields.
-  readonly property bool secretSocketWanted: secretInjectionEnabled && status === "unlocked" && vaultHelperActive
+  // this side says when the socket is open (the setting on, signed in, the
+  // helper running) and whether the vault is ready, shows each request on a
+  // card (SecretApprovalPopup.qml) and sends back the decision. No value
+  // passes through here: the card names items and fields.
+  //
+  // On a locked vault the helper holds a request and asks for an unlock
+  // (secretUnlockRequest); the same request, by the same id, becomes the card
+  // once the vault is ready (docs/secret-injection.md).
+  readonly property bool secretSocketWanted: secretInjectionEnabled && vaultHelperActive
+    && (status === "unlocked" || status === "locked")
+  // The vault epoch whose first list the helper has taken (onListFinished()):
+  // until then a held request would look its items up in an empty store, so
+  // the helper is told "locked".
+  property int secretListEpoch: -1
+  readonly property bool secretVaultReady: status === "unlocked" && secretListEpoch === vaultEpoch
   // What this helper process was last asked: "" nothing yet, "0" closed, or
-  // "1:<window>" open with that approval window.
+  // "1:<window>:<locked|unlocked>" open with that approval window.
   property string secretSocketSent: ""
   // The helper's last secretSocket event.
   property var secretSocket: ({ enabled: false, path: "", error: "" })
   property var secretPrompt: null         // the request on the card (Model.secretPromptView)
   property var secretPromptQueue: []      // secretRequest events waiting behind it
   readonly property int secretPendingCount: (secretPrompt !== null ? 1 : 0) + secretPromptQueue.length
+  // The request waiting for an unlock (Model.secretUnlockView), stamped with
+  // the helper run that raised it: a helper numbers its requests itself, so
+  // an answer goes only to that run. How many wait on it is kept apart, so a
+  // count update does not re-arm the unlock step mid-typing.
+  property var secretUnlockRequest: null
+  property int secretUnlockHeld: 0
+  property double secretUnlockStartedMs: 0
+  property int secretUnlockRemainingSec: 0
+  // The unlock step is on screen (SecretUnlockScreen.qml), from the request
+  // until its card replaces it: an auth surface even with the panel closed.
+  readonly property bool secretUnlockPopupOpen: secretUnlockRequest !== null && secretPrompt === null
+  // Headless sessions (secretInjectionHeadlessUnlock): a PIN or password a
+  // terminal sent through the helper, which holds it as a secret `name`;
+  // the panel judges it with the unlock and check paths it already has and
+  // answers by `auth` (finishSecretTerminalRun()). One at a time:
+  // { auth, request, method, name, ref, instance, epoch, unlockRef, startedMs }.
+  // `unlockRef` is the password the unlock runs with (the terminal's own, or
+  // the envelope's output for a PIN): the unlock's outcome is attributed by
+  // it, never by a flag.
+  property var secretTerminalRun: null
+  // PIN unlock ready through the envelope: what a terminal is offered.
+  readonly property bool secretTerminalPin: pinReady && quickUnlockAvailable && accountId !== ""
+    && Boolean(envelopeSummary && envelopeSummary.pin)
+  // The vault epoch a terminal unlocked (-1: none). While it is the current
+  // one, the unlock came from a terminal: a locked screen does not lock it
+  // again (onScreenLockState()), and requests the desktop cannot answer are
+  // approved once (autoApproveSecretRequest()). Any lock or other unlock
+  // moves the epoch on, which ends both.
+  property int secretTerminalUnlockEpoch: -1
   property double secretPromptStartedMs: 0
   property int secretPromptRemainingSec: 0
   // As announced, and re-derived each tick so countdowns move.
@@ -1852,7 +1907,7 @@ Item {
   property double secretGrantTick: 0
   readonly property var secretGrants: Model.secretGrantsAt(secretGrantsAnnounced, secretGrantTick)
   readonly property var secretSocketStatus: Model.secretSocketStatus(secretInjectionEnabled, secretSocket,
-    status === "unlocked", vaultHelperActive)
+    status === "unlocked" || status === "locked", vaultHelperActive)
   // The command to run, for the settings screen to name; inspected once the
   // setting is on.
   property var secretRunHelper: Model.uninspectedHelper()
@@ -1863,10 +1918,38 @@ Item {
     if (!secretSocketWanted) {
       dismissSecretPrompts()
       secretGrantsAnnounced = []
+    } else if (!screenLockStateProc.running) {
+      // A request on a locked vault needs a fresh reading; do not wait a tick.
+      screenLockStateProc.running = true
     }
     syncSecretSocket()
   }
+  // The vault locked or another one took over: no card can be answered, and
+  // the grants went with the helper's items.
+  // Ready, the helper is told "unlocked" and wakes every request the unlock
+  // step stood for: each comes back as its own card (or is refused), so the
+  // step is over even if the one it named has gone meanwhile.
+  onSecretVaultReadyChanged: {
+    if (!secretVaultReady) {
+      secretPromptQueue = []
+      secretPrompt = null
+      secretGrantsAnnounced = []
+    }
+    syncSecretSocket()
+    if (secretVaultReady) endSecretUnlock()
+  }
+  // The end of an unlock request: the next one may ask pinentry on its own
+  // again, as for the SSH agent's (onSshUnlockRequestChanged).
+  onSecretUnlockRequestChanged: {
+    if (secretUnlockRequest !== null || pinentryActive) return
+    pinentryAutoAsked = false
+    resetPinentryChoice()
+  }
   onSecretInjectionApprovalWindowSecChanged: syncSecretSocket()
+  onSecretInjectionHeadlessUnlockChanged: syncSecretSocket()
+  // A PIN set up or removed (the fifth wrong one) changes what a terminal
+  // is offered.
+  onSecretTerminalPinChanged: syncSecretSocket()
   // A helper gone or not yet ready has no socket and no requests; a ready one
   // is told what the panel wants.
   onVaultHelperActiveChanged: {
@@ -2106,13 +2189,24 @@ Item {
     if (secretSnippetsItemId !== "") inspectShellPlugins()
   }
 
+  // What the helper is told, as a key: "0", or
+  // "1:<window>:<locked|unlocked>" and ":t" or ":tp" while a terminal may
+  // unlock (with the PIN).
+  function secretSocketKey(vault) {
+    if (!secretSocketWanted) return "0"
+    return "1:" + secretInjectionApprovalWindowSec + ":" + vault
+      + (secretInjectionHeadlessUnlock ? (secretTerminalPin ? ":tp" : ":t") : "")
+  }
+
   // Tells the helper what the panel wants, once per change.
   function syncSecretSocket() {
     if (!vaultHelperActive) return
-    var want = secretSocketWanted ? "1:" + secretInjectionApprovalWindowSec : "0"
+    var vault = secretVaultReady ? "unlocked" : "locked"
+    var want = secretSocketKey(vault)
     if (want === secretSocketSent || (want === "0" && secretSocketSent === "")) return
     secretSocketSent = want
-    vaultHelperProc.write(Model.secretSocketLine(secretSocketWanted, secretInjectionApprovalWindowSec))
+    vaultHelperProc.write(Model.secretSocketLine(secretSocketWanted, secretInjectionApprovalWindowSec, vault,
+      secretInjectionHeadlessUnlock ? { pin: secretTerminalPin } : null))
   }
 
   // A new or departed helper process has no socket and no requests.
@@ -2121,6 +2215,7 @@ Item {
     secretSocket = { enabled: false, path: "", error: "" }
     secretGrantsAnnounced = []
     dismissSecretPrompts()
+    if (secretTerminalRun !== null) finishSecretTerminalRun(secretTerminalRun, "failed")
   }
 
   function onSecretEvent(message) {
@@ -2130,7 +2225,19 @@ Item {
         path: typeof message.path === "string" ? message.path : "",
         error: typeof message.error === "string" ? message.error : ""
       }
-      if (message.enabled === true) return
+      if (message.enabled === true) {
+        // The helper locked with the vault (a forget): its cards are gone
+        // and it keeps the socket open, now locked. A request held for an
+        // unlock survives a forget on a vault already locked (the helper
+        // closes it otherwise), so the unlock step stays.
+        if (message.reason === "forget") {
+          secretPromptQueue = []
+          secretPrompt = null
+          secretSocketSent = secretSocketKey("locked")
+          Qt.callLater(syncSecretSocket)
+        }
+        return
+      }
       dismissSecretPrompts()
       // Closed by the helper itself. After a forget the panel may still
       // want it open (the next unlock asks anyway); an error is not retried
@@ -2139,23 +2246,217 @@ Item {
         secretSocketSent = "0"
         if (message.reason === "forget") Qt.callLater(syncSecretSocket)
       }
+    } else if (message.type === "secretUnlockRequest") {
+      if (!Model.isRequestId(message.id)) return
+      if (!secretSocketWanted) {
+        vaultHelperProc.write(Model.secretDecisionLine(message.id, "deny"))
+        return
+      }
+      if (!secretScreenAllowsPrompt()) {
+        refuseSecretOnLockedScreen(message.id)
+        return
+      }
+      // A later request joining the unlock already asked for: only the count.
+      if (secretUnlockRequest !== null && secretUnlockRequest.id === message.id
+          && secretUnlockRequest.instance === vaultHelperInstance) {
+        secretUnlockHeld = Model.secretHeldCount(message.held)
+        return
+      }
+      showSecretUnlock(message)
     } else if (message.type === "secretRequest") {
       if (!Model.isRequestId(message.id)) return
-      // Not over the lock screen: refused, as the SSH agent's are.
-      var fresh = screenLockReadingFresh()
-      if (!secretSocketWanted || !Model.sshAgentShouldPrompt(fresh ? { screenLocked: root.screenIsLocked } : null)) {
-        vaultHelperProc.write(Model.secretDecisionLine(message.id, "deny"))
+      // Not over the lock screen: refused, as the SSH agent's are. Nor over
+      // a vault that is not ready (locked since the helper raised it).
+      if (!secretVaultReady || !secretScreenAllowsPrompt()) {
+        if (secretUnlockRequest !== null && secretUnlockRequest.id === message.id) endSecretUnlock()
+        if (!secretVaultReady) vaultHelperProc.write(Model.secretDecisionLine(message.id, "deny"))
+        else if (secretUnlockedFromTerminal()) autoApproveSecretRequest(message)
+        else refuseSecretOnLockedScreen(message.id)
         return
       }
       if (secretPrompt === null) showSecretPrompt(message)
       else secretPromptQueue = Model.secretEnqueue(secretPromptQueue, message)
+      // The request an unlock was asked for is now the card (shown first, so
+      // the popup stays up from one to the other).
+      if (secretUnlockRequest !== null && secretUnlockRequest.id === message.id) endSecretUnlock()
     } else if (message.type === "secretRequestClosed") {
+      if (secretUnlockRequest !== null && secretUnlockRequest.id === message.id) endSecretUnlock()
       if (secretPrompt !== null && secretPrompt.id === message.id) advanceSecretPrompt()
       else secretPromptQueue = Model.secretRemove(secretPromptQueue, message.id)
     } else if (message.type === "secretGrants") {
       secretGrantTick = Date.now()
       secretGrantsAnnounced = Model.secretGrantViews(message.grants, secretGrantTick)
+    } else if (message.type === "secretTerminalAuth") {
+      onSecretTerminalAuth(message)
+    } else if (message.type === "secretTerminalApproved") {
+      if (!Model.isRequestId(message.id)) return
+      // Nothing was shown at the desktop: say so afterwards.
+      Quickshell.execDetached(Model.secretTerminalApprovedNoticeCommand(message))
     }
+  }
+
+  // The vault is open because a terminal unlocked it, and that setting is
+  // on: "unlock is enough" while the desktop cannot answer.
+  function secretUnlockedFromTerminal() {
+    return secretInjectionHeadlessUnlock && status === "unlocked" && secretTerminalUnlockEpoch === vaultEpoch
+  }
+
+  // Approved once, never a grant, and said at the desktop afterwards.
+  function autoApproveSecretRequest(message) {
+    vaultHelperProc.write(Model.secretDecisionLine(message.id, "allowOnce"))
+    Quickshell.execDetached(Model.secretAutoApprovedNoticeCommand(message))
+  }
+
+  // A request the desktop cannot answer, the screen being locked: kept for
+  // a terminal while that is allowed, refused otherwise.
+  function refuseSecretOnLockedScreen(id) {
+    vaultHelperProc.write(secretInjectionHeadlessUnlock ? Model.secretUnavailableLine(id)
+      : Model.secretDecisionLine(id, "deny"))
+  }
+
+  // -- Unlocking and approving from a terminal --------------------------------
+
+  // The run whose unlock is using `password`, if any.
+  function secretTerminalUnlockRun(password) {
+    var run = secretTerminalRun
+    return run !== null && run.unlockRef !== "" && run.unlockRef === String(password || "") ? run : null
+  }
+
+  function onSecretTerminalAuth(message) {
+    if (!Model.isRequestId(message.auth)) return
+    var name = typeof message.name === "string" ? message.name : ""
+    var run = {
+      auth: message.auth,
+      request: Model.isRequestId(message.request) ? message.request : null,
+      method: message.method === "pin" ? "pin" : "password",
+      name: name, ref: name ? Model.heldSecretRef(name) : "",
+      instance: vaultHelperInstance, epoch: vaultEpoch, unlockRef: "", startedMs: Date.now()
+    }
+    // One at a time; the helper sends no second while one is out.
+    if (!name || secretTerminalRun !== null || !secretInjectionHeadlessUnlock || !secretSocketWanted
+        || (run.method === "pin" && !secretTerminalPin)) {
+      finishSecretTerminalRun(run, "failed")
+      return
+    }
+    if (status === "unlocked") {
+      secretTerminalRun = run
+      if (run.method === "pin") verifyTerminalPin(run)
+      else verifyMasterPassword(run.ref, function(ok, refused) {
+        if (root.secretTerminalRun !== run) return
+        if (root.status !== "unlocked" || root.vaultEpoch !== run.epoch) ok = false
+        root.finishSecretTerminalRun(run, ok ? "ok" : (refused ? "failed" : "wrong"))
+      })
+      return
+    }
+    // An unlock from a terminal is an ordinary unlock, locked screen or not.
+    if (status !== "locked" || isUnlocking || pinBusy || unlockJobInFlight() || pinentryActive) {
+      finishSecretTerminalRun(run, "failed")
+      return
+    }
+    if (run.method === "password") run.unlockRef = run.ref
+    secretTerminalRun = run
+    if (run.method === "pin") {
+      submitPinUnlock(run.ref)
+      if (!pinUnlockSubmitted) finishSecretTerminalRun(secretTerminalRun !== null ? secretTerminalRun : run, "failed")
+      return
+    }
+    // The quick-unlock branch of onUnlockSuccess(): a password from a
+    // terminal is never stored as the accepted one.
+    pendingUnlockFrom = "terminal"
+    unlockVaultWithPassword(run.ref)
+  }
+
+  // The PIN on an unlocked vault: opened through the envelope and the
+  // password it yields forgotten unseen. A wrong one counts toward the
+  // shared limit, as at the desktop.
+  function verifyTerminalPin(run) {
+    var env = {}
+    env[Model.pinEnvVar()] = run.ref
+    queueEnvelopeJob({
+      command: Model.unlockEnvelopeOpenCommand(envelopeTool(), envelopeAccount(), { kind: "pin" }),
+      env: env, secretOutput: true, holdOutput: true, verify: true, alwaysDone: true,
+      onRefused: function() { root.finishSecretTerminalRun(run, "failed") },
+      onDone: function(code, out) {
+        root.forgetHeldPassword(out)
+        if (root.secretTerminalRun !== run) return
+        if (code === 0 && out && root.status === "unlocked" && root.vaultEpoch === run.epoch) {
+          root.pinAttempts = 0
+          root.finishSecretTerminalRun(run, "ok")
+        } else if (code === 3) {
+          // Counted before countWrongPin(), which resets it at the limit.
+          var attempts = root.pinAttempts + 1
+          root.countWrongPin()
+          root.finishSecretTerminalRun(run, "wrong", attempts, root.pinMaxAttempts)
+        } else {
+          root.finishSecretTerminalRun(run, "failed")
+        }
+      }
+    })
+  }
+
+  // Answers the terminal, once, to the helper run that asked.
+  function finishSecretTerminalRun(run, outcome, attempts, max) {
+    if (!run || run.finished) return
+    run.finished = true
+    if (secretTerminalRun === run) secretTerminalRun = null
+    if (run.name) forgetVaultSecret(run.name)
+    if (vaultHelperActive && run.instance === vaultHelperInstance) {
+      vaultHelperProc.write(Model.secretTerminalResultLine(run.auth, outcome, attempts, max))
+    }
+  }
+
+  // The helper waits a minute for the answer: a run still out near then is
+  // given up, and its unlock with it, so the vault cannot open after the
+  // terminal was told it failed.
+  function expireSecretTerminalRun() {
+    var run = secretTerminalRun
+    if (run === null) return
+    var unlocking = run.unlockRef !== "" || (run.method === "pin" && status === "locked")
+    finishSecretTerminalRun(run, "failed")
+    if (unlocking && status === "locked") {
+      clearSshPopupUnlockState()
+      isUnlocking = false
+    }
+  }
+
+  // A stale or missing screen-lock reading counts as locked.
+  function secretScreenAllowsPrompt() {
+    var fresh = screenLockReadingFresh()
+    return Model.sshAgentShouldPrompt(fresh ? { screenLocked: root.screenIsLocked } : null)
+  }
+
+  function showSecretUnlock(message) {
+    var view = Model.secretUnlockView(message)
+    view.instance = vaultHelperInstance
+    secretUnlockHeld = Model.secretHeldCount(message.held)
+    secretUnlockStartedMs = Date.now()
+    secretUnlockRemainingSec = Math.ceil(view.deadlineMs / 1000)
+    secretUnlockRequest = view
+  }
+
+  // The unlock step comes down: its card took over, the helper ended the
+  // request, it expired or was dismissed. An unlock it left half done (a
+  // prewarm, a scan, a typed PIN) goes with it, as for the SSH card's
+  // (clearSshPopupUnlockState()), unless the SSH card is using the same.
+  function endSecretUnlock() {
+    if (secretUnlockRequest === null) return
+    // A terminal's unlock in flight is its own (finishSecretTerminalRun()).
+    var popupWasUsed = secretUnlockPopupOpen && status !== "unlocked" && !sshApprovalPopupOpen
+      && secretTerminalRun === null
+    secretUnlockRequest = null
+    secretUnlockHeld = 0
+    if (popupWasUsed) clearSshPopupUnlockState()
+  }
+
+  // "Not now", Escape or a click outside the unlock step: the helper refuses
+  // every request waiting on this unlock. Only to the run that raised it.
+  function denySecretUnlock() {
+    var request = secretUnlockRequest
+    if (request === null) return
+    if (vaultHelperActive && request.instance === vaultHelperInstance) {
+      vaultHelperProc.write(Model.secretDecisionLine(request.id, "deny"))
+    }
+    endSecretUnlock()
   }
 
   function showSecretPrompt(message) {
@@ -2173,6 +2474,7 @@ Item {
   }
 
   function dismissSecretPrompts() {
+    endSecretUnlock()
     secretPromptQueue = []
     secretPrompt = null
   }
@@ -2186,7 +2488,11 @@ Item {
     advanceSecretPrompt()
   }
 
-  function denySecretRequest() { answerSecretRequest("deny") }
+  // The popup's Escape and outside click: the card, or the unlock before it.
+  function denySecretRequest() {
+    if (secretPrompt === null) denySecretUnlock()
+    else answerSecretRequest("deny")
+  }
 
   function approveSecretRequest(forWindow) { answerSecretRequest(forWindow === true ? "allowWindow" : "allowOnce") }
 
@@ -3360,7 +3666,8 @@ Item {
     && (sshPrompt !== null || sshUnlockRequest !== null)
   // Completion handlers treat the SSH popup as an auth surface even with the
   // panel closed.
-  readonly property bool sshAuthSurfaceActive: opened || sshApprovalPopupOpen || pinentryActive
+  readonly property bool sshAuthSurfaceActive: opened || sshApprovalPopupOpen || pinentryActive || secretUnlockPopupOpen
+    || secretTerminalRun !== null
   // The last announced grants, and a view re-derived each tick so countdowns
   // move and lapsed grants disappear.
   property var sshGrantsAnnounced: []
@@ -3522,7 +3829,7 @@ Item {
       root.currentScreen = root.screenBeforeSshApproval === "sshApproval"
         ? "main" : root.screenBeforeSshApproval
     }
-    if (popupWasUsed) clearSshPopupUnlockState()
+    if (popupWasUsed && root.secretTerminalRun === null) clearSshPopupUnlockState()
     // Close the panel if the request opened it; otherwise leave it as it was.
     if (openedForThis && root.opened) root.close()
   }
@@ -4798,6 +5105,7 @@ Item {
   // mid-typing once moved the cursor from the password to the email field.
   function focusAppropriateField() {
     if (sshApprovalPopupOpen) return
+    if (secretUnlockPopupOpen) return
     Qt.callLater(function() {
       // Setup and the account list have no field.
       if (currentScreen === "setup" || currentScreen === "accounts") return
@@ -4828,7 +5136,8 @@ Item {
       cancelFingerprintUnlock()
       // Not a cancel; see releaseSurface() in FidoUnlock.qml.
       fidoUnlocker.releaseSurface()
-      cancelAuthPrewarm()
+      // A terminal's unlock does not need the panel open.
+      if (secretTerminalRun === null) cancelAuthPrewarm()
       if (pendingSecondFactorLogin()) suspendPendingLogin()
       else abandonAuthSecrets()
       clearShareState()
@@ -5420,19 +5729,24 @@ Item {
   }
 
   function abandonAuthSecrets() {
-    cancelEnvelopeUnlockJobs()
+    // A terminal's unlock in flight is not the panel's to give up; it ends
+    // with its answer (finishSecretTerminalRun()).
+    var terminalUnlock = secretTerminalRun !== null
+    if (!terminalUnlock) cancelEnvelopeUnlockJobs()
     masterPassword = ""
     // Also dropped when the panel closes; see dropVaultSecrets().
     rotationOldPassword = ""
     clearLoginAttempt()
     pinentryMasterName = ""
-    forgetHeldPassword(pendingUnlockPassword)
-    pendingUnlockPassword = ""
-    releaseHeldPin()
-    pendingUnlockFrom = ""
-    authPasswordWriteValue = ""
+    if (!terminalUnlock) {
+      forgetHeldPassword(pendingUnlockPassword)
+      pendingUnlockPassword = ""
+      releaseHeldPin()
+      pendingUnlockFrom = ""
+      authPasswordWriteValue = ""
+      pinUnlockSubmitted = false
+    }
     pinEntry = ""
-    pinUnlockSubmitted = false
     fingerprintAuthorized = false
     syncLoginFieldsToState()
   }
@@ -5455,12 +5769,15 @@ Item {
     if (!target) return
 
     if (target === "unlock") {
+      var terminalRun = secretTerminalUnlockRun(pendingUnlockPassword)
       unlockSubmitted = false
       isUnlocking = false
       pinentryMasterName = ""
       forgetHeldPassword(pendingUnlockPassword)
       pendingUnlockPassword = ""
       if (unlockProc.running) unlockProc.running = false
+      if (terminalRun) finishSecretTerminalRun(terminalRun, "failed")
+      if (pendingUnlockFrom === "terminal") pendingUnlockFrom = ""
       errorMessage = "Could not deliver the password to Bitwarden. Please try again."
       Qt.callLater(prepareUnlock)
     } else if (target === "login") {
@@ -6627,6 +6944,12 @@ Item {
 
   function copyGenerated() {
     if (genBusy || !genValue) return
+    // During a rotation the website may take this copy too: it is the
+    // accept, copied and saved as Copy, Save & Open Site's is.
+    if (rotationActive && !generatorFeedsForm) {
+      acceptRotationPassword(false)
+      return
+    }
     copyToClipboard(genValue, genOpts.type === "passphrase" ? "Passphrase" : "Password")
   }
 
@@ -6839,13 +7162,17 @@ Item {
 
   // --- guided rotation --------------------------------------------------------
   //
-  // Rotate opens the generator for one login. "Copy & Open Site" copies the
-  // value (cleared after clearClipboardSec), hands it to the helper as a held
-  // secret and opens the login's website; the generator's copy is dropped.
-  // Save to vault writes it with the item's edit, the password reaching
-  // `bw edit` from the held secret (the model's rotationSaveCommand()). A lock
-  // drops the staged password with every other held secret: one the website
-  // has already accepted is then only in the clipboard until it clears.
+  // Rotate opens the generator for one login. Accepting a value (Enter, the
+  // generator's Copy, or "Copy, Save & Open Site", which also opens the login's
+  // website) asks any re-prompt once, then copies it (cleared after
+  // clearClipboardSec), hands it to the helper as a held secret and, once
+  // held, saves it: the item's edit, the password reaching `bw edit` from the
+  // held secret (the model's rotationSaveCommand()). The generator's copy is
+  // dropped once held. The vault then has the new password before the
+  // website does; `bw edit` keeps the old one in the item's password history
+  // (h on the login). A save that fails keeps the password held (and in the
+  // clipboard until it clears) for Retry save or Discard. A lock drops a held
+  // password with every other held secret.
 
   property string rotationItemId: ""
   property string rotationItemName: ""
@@ -6853,10 +7180,20 @@ Item {
   property string rotationSecretName: ""
   // A staging run in flight, by the name it holds under.
   property string rotationStagingName: ""
+  // The staging an accept started, by name: saved as soon as it is held,
+  // and the website opened then if `rotationOpenSite`.
+  property string rotationAutoSaveName: ""
+  property bool rotationOpenSite: false
+  // The accept opened the website, so the panel is likely behind it: the
+  // save's outcome is a desktop notice too.
+  property bool rotationSiteOpened: false
   property bool rotationSaving: false
   // Model.heldSecretRef() of the staged password, for itemEnv() during a
   // rotation's save only.
   property string rotationSaveRef: ""
+  // The last rotation saved, for the confirmation banner: an id, a name and
+  // the website to open, no password.
+  property var rotationSaved: null
   readonly property bool rotationActive: rotationItemId !== ""
   readonly property bool rotationStaged: rotationSecretName !== ""
 
@@ -6869,25 +7206,44 @@ Item {
     // A password already copied may be the website's now: never dropped
     // for another row's Rotate.
     if (rotationItemId !== String(item.id) && (rotationStaged || rotationStagingName !== "")) {
-      errorMessage = "Save or discard the new password for " + rotationItemName + " first"
+      errorMessage = "The new password for " + rotationItemName + " is not saved: Retry save or Discard first"
       return
     }
     if (rotationItemId !== String(item.id)) discardRotation()
+    rotationSaved = null
     rotationItemId = String(item.id)
     rotationItemName = String(item.name || "Untitled")
     genValue = ""
     openGenerator()
   }
 
-  function copyRotationAndOpen() {
-    // One staging at a time: its exit reads the name from the capture.
+  // Enter, the generator's Copy and "Copy, Save & Open Site" (`openSite`) during a
+  // rotation: one re-prompt, then copy, hold and save. A held password not
+  // yet saved (a failed save) is retried or discarded first, never replaced.
+  function acceptRotationPassword(openSite) {
     if (!rotationActive || genBusy || !genValue || rotationSaving || rotationStageProc.running) return
+    if (rotationStaged) {
+      errorMessage = "The new password for " + rotationItemName + " is not saved: Retry save or Discard first"
+      return
+    }
     var item = Model.findItemById(items, rotationItemId)
-    copyToClipboard(genValue, "Password", "New password copied -- change it on the website, then Save to vault")
+    if (!item) {
+      errorMessage = rotationItemName + " is no longer in the vault"
+      return
+    }
+    var id = String(item.id)
+    withReprompt(item, function() { root.acceptRotationNow(id, openSite) })
+  }
+
+  // Once any re-prompt has passed: whatever the generator shows now.
+  function acceptRotationNow(id, openSite) {
+    if (rotationItemId !== id || status !== "unlocked" || rotationStaged) return
+    // One staging at a time: its exit reads the name from the capture.
+    if (genBusy || !genValue || rotationSaving || rotationStageProc.running) return
+    copyToClipboard(genValue, "Password", "New password copied -- saving it to the vault")
     stageRotationPassword(genValue)
-    var url = Model.rotationSiteUrl(item)
-    if (url) openUrl(url)
-    if (currentScreen === "generator") closeGenerator()
+    rotationAutoSaveName = rotationStagingName
+    rotationOpenSite = openSite === true
   }
 
   function stageRotationPassword(value) {
@@ -6902,6 +7258,10 @@ Item {
     rotationStageProc.stdinText = ""
     var name = rotationStageProc.capture.indexOf("secret:") === 0 ? rotationStageProc.capture.slice(7) : ""
     if (!name) return
+    var save = name === rotationAutoSaveName
+    var openSite = save && rotationOpenSite
+    rotationAutoSaveName = ""
+    rotationOpenSite = false
     // Discarded, replaced or locked meanwhile: whatever it held goes.
     if (name !== rotationStagingName || !rotationActive) {
       forgetVaultSecret(name)
@@ -6910,21 +7270,31 @@ Item {
     rotationStagingName = ""
     if (exitCode !== 0 || !rotationStageProc.outputHeld) {
       forgetVaultSecret(name)
-      errorMessage = "Could not hold the new password. It is still in the clipboard; generate and copy again."
+      // The generator still shows it, and no website was opened.
+      rotationNotSaved("Could not hold the new password for " + rotationItemName
+        + ", so it was not saved. Accept it again.")
       return
     }
     if (rotationSecretName !== "") forgetVaultSecret(rotationSecretName)
     rotationSecretName = name
     // Held now: the generator's copy is not needed.
     genValue = ""
+    // Only once held, so a password that cannot be saved never reaches it.
+    if (openSite) {
+      var url = Model.rotationSiteUrl(Model.findItemById(items, rotationItemId))
+      if (url) {
+        openUrl(url)
+        rotationSiteOpened = true
+      }
+      if (currentScreen === "generator") closeGenerator()
+    }
+    // The accept that staged it passed any re-prompt.
+    if (save) saveRotationNow(rotationItemId)
   }
 
+  // Retry save, after a save that did not go through.
   function saveRotation() {
-    if (!rotationActive || rotationSaving) return
-    if (!rotationStaged) {
-      errorMessage = "Copy the new password first (Copy & Open Site)"
-      return
-    }
+    if (!rotationActive || rotationSaving || !rotationStaged) return
     var item = Model.findItemById(items, rotationItemId)
     if (!item) {
       errorMessage = rotationItemName + " is no longer in the vault"
@@ -6936,16 +7306,18 @@ Item {
 
   // The item's edit, through the save every edit takes (onSaveItemFinished()).
   // The command reads the item and sets the password itself: no payload is
-  // built here, so the item is never held in the panel for this.
+  // built here, so the item is never held in the panel for this. Refused
+  // here, the password stays held for Retry save.
   function saveRotationNow(id) {
     if (rotationItemId !== id || !rotationStaged || rotationSaving || status !== "unlocked") return
     if (pendingSave) {
-      errorMessage = "Still saving " + pendingSave.name + " -- one moment"
+      rotationNotSaved("Still saving " + pendingSave.name + ": the new password for " + rotationItemName
+        + " is not saved yet. Retry save in a moment.")
       itemChangeError = errorMessage
       return
     }
     if (vaultProcBusy(editItemProc) || vaultProcBusy(createItemProc)) {
-      errorMessage = "Still saving -- one moment"
+      rotationNotSaved("Still saving: the new password for " + rotationItemName + " is not saved yet. Retry save in a moment.")
       return
     }
     errorMessage = ""
@@ -6966,21 +7338,45 @@ Item {
     }
   }
 
-  // A rotation's save ended (from onSaveItemFinished()).
-  function finishRotationSave(save, ok) {
+  // A rotation's save ended (from onSaveItemFinished()); `reason` is what
+  // `bw` said of a failure. Saved, the rotation ends: a later generator Copy
+  // is a plain copy again, and another password for this login is another
+  // Rotate (the history keeps each one replaced).
+  function finishRotationSave(save, ok, reason) {
     rotationSaving = false
     rotationSaveRef = ""
     if (!ok) {
-      errorMessage = "Could not save the new password for " + save.name
-        + ". It is still staged: Save to vault to try again, or Discard."
+      rotationNotSaved("Could not save the new password for " + save.name
+        + (reason ? " (" + String(reason).trim() + ")" : "")
+        + ". It is still in the clipboard and held: Retry save, or Discard.")
       return
     }
-    if (rotationItemId === save.id) endRotation()
+    var item = Model.findItemById(items, save.id)
+    rotationSaved = { id: save.id, name: save.name, url: Model.rotationSiteUrl(item) }
+    if (!opened || rotationSiteOpened)
+      notifyRotation("Saved to vault -- the old password for " + save.name + " is kept in its history")
+    if (rotationItemId === save.id) {
+      endRotation()
+      if (currentScreen === "generator" && !generatorFeedsForm) closeGenerator()
+    }
     if (watchtowerBreached[save.id] !== undefined) {
       var marks = Object.assign({}, watchtowerBreached)
       delete marks[save.id]
       watchtowerBreached = marks
     }
+  }
+
+  // A rotation's password that is not saved: shown, and a desktop notice
+  // too, since the website may have the focus. Names only, no password.
+  function rotationNotSaved(message) {
+    errorMessage = message
+    notifyRotation(message)
+  }
+
+  // The outcome of a save when the panel may be out of sight (closed, or
+  // behind the website Copy, Save & Open Site opened).
+  function notifyRotation(text) {
+    Quickshell.execDetached(["omarchy-notification-send", "-g", "󰌾", "--app-name", "Bitwarden", "-t", "6000", "Password rotation", text])
   }
 
   function endRotation() {
@@ -6993,11 +7389,18 @@ Item {
     rotationItemName = ""
     rotationSecretName = ""
     rotationStagingName = ""
+    rotationAutoSaveName = ""
+    rotationOpenSite = false
+    rotationSiteOpened = false
   }
 
   function discardRotation() {
     if (rotationSaving || !rotationActive) return
     endRotation()
+  }
+
+  function dismissRotationSaved() {
+    rotationSaved = null
   }
 
   // -------------------------------------------------------------------------
@@ -7146,6 +7549,9 @@ Item {
   // on under it). A deliberate cancel has already cleaned up; anything else
   // must not leave the submit marked busy, which would ignore the next PIN.
   function onPinJobDropped(cancelled) {
+    // A terminal's PIN never reached the envelope.
+    var run = secretTerminalRun
+    if (run !== null && run.method === "pin" && run.unlockRef === "") finishSecretTerminalRun(run, "failed")
     if (cancelled || envelopeUnlockJobPending("pin")) return
     releaseHeldPin()
     if (!pinUnlockSubmitted && !pinBusy) return
@@ -7160,21 +7566,33 @@ Item {
     var accepting = pinUnlockSubmitted && sshAuthSurfaceActive && status === "locked"
     pinUnlockSubmitted = false
     pinBusy = false
+    // A terminal's PIN, by the name the helper holds it under.
+    var run = secretTerminalRun !== null && heldPinName !== "" && heldPinName === secretTerminalRun.name
+      ? secretTerminalRun : null
     // The PIN has done its work, right or wrong.
     var viaPinentry = releaseHeldPin()
-    if (!accepting) { forgetHeldPassword(out); return }
+    if (!accepting) {
+      forgetHeldPassword(out)
+      if (run) finishSecretTerminalRun(run, "failed")
+      return
+    }
     if (code === 0 && out) {
       pinAttempts = 0
       pinFromEnvelope = true
       pendingUnlockFrom = "pin"
+      if (run) run.unlockRef = String(out)
       unlockVaultWithPassword(out)
       return
     }
+    // Counted before countWrongPin(), which resets it at the limit.
+    var attempts = pinAttempts + 1
     if (code === 3) {
       countWrongPin()
-      if (viaPinentry) retryPinentryPin()
+      if (run) finishSecretTerminalRun(run, "wrong", attempts, pinMaxAttempts)
+      else if (viaPinentry) retryPinentryPin()
       return
     }
+    if (run) finishSecretTerminalRun(run, "failed")
     pinEntry = ""
     if (envelopeProc.refused) {
       pinUnlockError = vaultRunRefusedMessage
@@ -7402,6 +7820,17 @@ Item {
     flashNotification("Fingerprint setup opened -- this screen updates itself")
   }
 
+  // The button a blocked setting row offers, so its reason is not a dead end.
+  function settingSetupLabel(entry) {
+    if (!settingDependencyMissing(entry)) return ""
+    return Model.settingSetupLabel(dependencies, entry.requires)
+  }
+
+  function runSettingSetup(entry) {
+    if (settingSetupLabel(entry) === "") return
+    installOne(Model.dependencyByKey(dependencies, entry.requires))
+  }
+
   // A setting whose dependency is missing does nothing if changed.
   function settingBlocked(entry) {
     return settingDependencyMissing(entry) || quickUnlockToolMissing(entry)
@@ -7470,48 +7899,93 @@ Item {
     return ""
   }
 
-  // The cursor steps over group headings.
+  // The cursor stops at the ends rather than wrapping.
   function moveSettingsCursor(delta) {
-    var n = settingsEntries.length
-    if (n === 0) return
-    var step = delta < 0 ? -1 : 1
     var i = settingsIndex + delta
-    while (i >= 0 && i < n && settingsEntries[i] && settingsEntries[i].kind === "group") i += step
-    // Only a heading beyond: stay put.
-    if (i < 0 || i >= n) return
+    if (i < 0 || i >= settingsEntries.length) return
     settingsIndex = i
     settingConfirmKey = ""
   }
 
-  function firstSettingIndex() {
-    for (var i = 0; i < settingsEntries.length; i++) {
-      if (settingsEntries[i] && settingsEntries[i].kind === "setting") return i
-    }
-    return 0
+  function moveSettingsCategory(delta) {
+    var i = settingsCategoryIndex + delta
+    if (i < 0 || i >= settingsCategories.length) return
+    settingsCategoryId = settingsCategories[i].id
   }
 
-  // Left/right nudge a value: numbers by their step, switches off and on.
-  function adjustSetting(direction) {
-    var e = settingsEntries[settingsIndex]
-    if (!e || settingBlocked(e)) return
+  function openSettingsPage(id) {
+    if (!settingsCategories.some(function(c) { return c.id === id })) return
+    settingsCategoryId = id
+    settingConfirmKey = ""
+    settingsIndex = 0
+    settingsPage = id
+  }
 
-    if (e.type === "int") {
-      var cur = Number(settingValue(e))
-      var step = e.step || 1
-      var next = Math.max(e.min || 0, Math.min(e.max || 100, cur + direction * step))
-      if (next !== cur) writeSetting(e.key, next, "int")
+  // Back one level: a page to the categories, the categories out of Settings.
+  function settingsBack() {
+    if (settingsPage === "") {
+      closeSettings()
       return
     }
+    settingConfirmKey = ""
+    settingsPage = ""
+    restoreScreenFocus()
+  }
 
-    if (e.type === "bool") {
-      var want = direction > 0
-      if (Boolean(settingValue(e)) !== want) activateSettingRow()
+  // The keyboard on the settings screen. On the categories the arrows pick
+  // one and Right, Enter or Space opens it. On a page up and down pick a row;
+  // left and right nudge a number, and elsewhere Left goes back. Left never
+  // switches a toggle: after Right opened the page it reads as "back", and
+  // switching off fingerprint unlock can delete the stored password. Enter
+  // and Space flip toggles.
+  function settingsMove(dx, dy) {
+    if (settingsPage === "") {
+      if (dy !== 0) moveSettingsCategory(dy)
+      else if (dx > 0) settingsActivate()
+      return
     }
+    if (dy !== 0) {
+      moveSettingsCursor(dy)
+      return
+    }
+    var e = settingsEntries[settingsIndex]
+    if (e && e.type === "int") adjustSetting(dx)
+    else if (dx < 0) settingsBack()
+  }
+
+  function settingsActivate() {
+    if (settingsPage === "") {
+      var category = settingsCategories[settingsCategoryIndex]
+      if (category) openSettingsPage(category.id)
+      return
+    }
+    activateSettingRow()
+  }
+
+  function settingsCategoryStatus(id) {
+    return Model.settingsCategoryStatus(id, function(key) {
+      return settingValue(Model.settingSchemaEntry(key))
+    }, updateAvailableVersion)
+  }
+
+  // Left/right nudge a number by its step.
+  function adjustSetting(direction) {
+    var e = settingsEntries[settingsIndex]
+    if (!e || e.type !== "int" || settingBlocked(e)) return
+    var cur = Number(settingValue(e))
+    var step = e.step || 1
+    var next = Math.max(e.min || 0, Math.min(e.max || 100, cur + direction * step))
+    if (next !== cur) writeSetting(e.key, next, "int")
   }
 
   function activateSettingRow() {
     var e = settingsEntries[settingsIndex]
-    if (!e || settingBlocked(e)) return
+    if (!e) return
+    // Enter on a blocked row presses its Install or Set up button, if any.
+    if (settingBlocked(e)) {
+      runSettingSetup(e)
+      return
+    }
 
     // These two open a form rather than flipping a value.
     if (e.action === "pin") {
@@ -7537,7 +8011,9 @@ Item {
     if (currentScreen !== "settings") screenBeforeSettings = currentScreen
     settingsFlash = ""
     settingConfirmKey = ""
-    settingsIndex = firstSettingIndex()
+    // Always the categories, with the last one opened highlighted.
+    settingsPage = ""
+    settingsIndex = 0
     uwsmFlash = ""
     uwsmConfirmPending = false
     secretLinkFlash = ""
@@ -7555,7 +8031,6 @@ Item {
     else inspectQuickAccessKeybind()
     currentScreen = "settings"
     refreshVersionInfo()
-    Qt.callLater(function() { eachView(function(view) { view.updateSettingsSticky() }) })
   }
 
   function closeSettings() {
@@ -7669,6 +8144,7 @@ Item {
       case "sshAgentTerminalApproval": return sshAgentTerminalApproval
       case "sshAgentApprovalWindowSec": return sshAgentApprovalWindowSec
       case "secretInjectionEnabled": return secretInjectionEnabled
+      case "secretInjectionHeadlessUnlock": return secretInjectionHeadlessUnlock
       case "secretInjectionApprovalWindowSec": return secretInjectionApprovalWindowSec
     }
     return entry.type === "bool" ? Model.boolSetting(entry.key, setting(entry.key, entry.defaultValue)) : Number(setting(entry.key, 0))
@@ -8266,6 +8742,7 @@ Item {
     isUnlocking = false
     var out = String(stdoutText || "").trim()
     var err = String(stderrText || "").trim()
+    var terminalRun = secretTerminalUnlockRun(pendingUnlockPassword)
 
     // The helper's marker with no key kept behind it: a lock or another
     // forget overtook this run, and the helper let its key go. Nothing is
@@ -8277,7 +8754,11 @@ Item {
     if (exitCode === 0 && out && !keyDropped) {
       fingerprintFromEnvelope = false
       onUnlockSuccess(out)
+      // This epoch's unlock came from the terminal.
+      if (terminalRun && status === "unlocked") secretTerminalUnlockEpoch = vaultEpoch
+      if (terminalRun) finishSecretTerminalRun(terminalRun, status === "unlocked" ? "ok" : "failed")
     } else if (keyDropped || (exitCode === 0 && !err)) {
+      if (terminalRun) finishSecretTerminalRun(terminalRun, "failed")
       // `bw` exits 0 with nothing at all when it never got a password (it
       // falls back to a prompt it cannot show): not a wrong one.
       pinentryMasterName = ""
@@ -8297,6 +8778,21 @@ Item {
       // and asked for again. Any other failure is shown as it is.
       var askAgain = pinentryMasterName !== "" && Model.isWrongMasterPassword(err)
       pinentryMasterName = ""
+      if (terminalRun) {
+        finishSecretTerminalRun(terminalRun,
+          pendingUnlockFrom === "terminal" && Model.isWrongMasterPassword(err) ? "wrong" : "failed")
+      }
+      // A terminal's password: the answer went there, and the desktop's
+      // form is left as it was.
+      if (pendingUnlockFrom === "terminal") {
+        pendingUnlockFrom = ""
+        forgetHeldPassword(pendingUnlockPassword)
+        pendingUnlockPassword = ""
+        if (Model.isWrongMasterPassword(err)) {
+          Qt.callLater(prepareUnlock)
+          return
+        }
+      }
       var fromEnvelope = (pendingUnlockFrom === "fingerprint" && fingerprintFromEnvelope)
         || (pendingUnlockFrom === "pin" && pinFromEnvelope)
         || (pendingUnlockFrom === "fido" && fidoFromEnvelope)
@@ -8693,8 +9189,12 @@ Item {
     rotationItemName = ""
     rotationSecretName = ""
     rotationStagingName = ""
+    rotationAutoSaveName = ""
+    rotationOpenSite = false
+    rotationSiteOpened = false
     rotationSaving = false
     rotationSaveRef = ""
+    rotationSaved = null
     rotationStageProc.stdinText = ""
     if (rotationStageProc.running) rotationStageProc.running = false
     formPassword = ""
@@ -8973,6 +9473,9 @@ Item {
     items = vault.items
     vault = null
     itemsLoadedAt = Date.now()
+    // The helper has taken this list (commitStagedList()), so a request held
+    // for the unlock can find its items.
+    secretListEpoch = vaultEpoch
     refreshDerivedFromItems()
     if (watchtowerReport) runAudit()
     reconcileOpenDetail()
@@ -9309,7 +9812,7 @@ Item {
       pinUnlockError = ""
       currentScreen = "settings"
     } else if (currentScreen === "settings") {
-      closeSettings()
+      settingsBack()
     } else if (currentScreen === "accounts") {
       closeAccounts()
     } else if (currentScreen === "setup") {
@@ -10491,7 +10994,7 @@ Item {
         // A detail open on the row just removed has no item (the draft stays).
         if (save.isCreate) leaveProvisionalDetail(save.id)
         errorMessage = "Could not save " + save.name + ". " + (stderrText || "")
-        if (save.rotation) finishRotationSave(save, false)
+        if (save.rotation) finishRotationSave(save, false, stderrText)
       } else {
         errorMessage = stderrText || "Failed to save item"
       }
@@ -10503,7 +11006,7 @@ Item {
       flashNotification(save.favorite ? "Added to favorites" : "Removed from favorites")
       keepSelection()
     } else {
-      flashNotification(save && save.rotation ? "New password saved for " + save.name
+      flashNotification(save && save.rotation ? "Saved to vault -- the old password for " + save.name + " is kept in its history"
         : save && save.isCreate ? "Item created successfully!" : "Item updated successfully!")
       if (save && save.rotation) finishRotationSave(save, true)
     }
@@ -10827,7 +11330,7 @@ Item {
     rebuildFilter()
   }
 
-  // Alt+V (vault scope) and Ctrl+Alt+F (folder): step the filter without
+  // Alt+O (vault scope) and Alt+F (folder): step the filter without
   // opening its drawer, over the same rows the drawer lists.
   function cycleFilter(group, delta) {
     var id = Model.nextFilterOptionId(filterOptions(group), delta)
@@ -10850,7 +11353,8 @@ Item {
   }
 
   // Alt+letter, from inside the search box (bare letters are search text).
-  // Same table as the bare letters, except Alt+s is Sends and Alt+, Settings.
+  // Same table as the bare letters, except Alt+s is Sends and Alt+, Settings;
+  // on the list Panel takes Alt+f / Alt+o / Alt+t first, to cycle filters.
   function runAltShortcut(lower) {
     if (lower === "s") { openSends(); return true }
     if (lower === "a") { openAccounts(); return true }
@@ -11479,10 +11983,17 @@ Item {
     Quickshell.execDetached(["omarchy-notification-send", "-g", "󰥔", "--app-name", "Bitwarden", "-t", "4000", "TOTP Code Copied", "2FA verification code ready to paste"])
   }
 
-  function copyPassword(item) {
+  // `closeAfter` (the action palette's copies, here and below): close as
+  // Enter's copy does with closeOnCopy, once any re-prompt has passed. The
+  // letters leave the panel open. The palette's password copy is Enter's
+  // (smartCopy()): it arms the TOTP follow-up too.
+  function copyPassword(item, closeAfter) {
     closeFilterGroup()
     if (!item || !Model.isLoginItem(item)) return
-    withReprompt(item, function() { root.copyPasswordNow(item) })
+    withReprompt(item, function() {
+      if (closeAfter) root.smartCopy(item)
+      else root.copyPasswordNow(item)
+    })
   }
 
   // `notice` replaces the "Password copied!" notification.
@@ -11521,23 +12032,28 @@ Item {
     }
   }
 
-  function copyUsername(item) {
+  function copyUsername(item, closeAfter) {
     closeFilterGroup()
     if (!item || !item.username) return
     noteRecentItem(item)
     copyToClipboard(item.username, "Username")
+    if (closeAfter && closeOnCopy) close()
   }
 
-  function copyTotpCode(item) {
+  function copyTotpCode(item, closeAfter) {
     closeFilterGroup()
     if (!item || !Model.isLoginItem(item)) return
     noteRecentItem(item)
     // The follow-up to Enter's copy already passed any re-prompt.
     if (totpFollowupActive && totpFollowupItem && totpFollowupItem.id === item.id) {
       copyTotpCodeNow(item)
+      if (closeAfter && closeOnCopy) close()
       return
     }
-    withReprompt(item, function() { root.copyTotpCodeNow(item) })
+    withReprompt(item, function() {
+      root.copyTotpCodeNow(item)
+      if (closeAfter && root.closeOnCopy) root.close()
+    })
   }
 
   // The detail screen's TOTP copy: the code of a re-prompt item is fetched
@@ -11728,12 +12244,16 @@ Item {
   property bool screenIsLocked: false
   property double screenLockCheckedAt: 0
 
+  // Not an unlock a terminal made (secretTerminalUnlockEpoch) while the
+  // screen stays locked: that one lasts until the next lock. The screen
+  // seen unlocked ends the exception, so locking it again locks the vault.
   function onScreenLockState(raw) {
     root.screenIsLocked = Model.screenIsLocked(raw)
     root.screenLockCheckedAt = Date.now()
     if (root.screenIsLocked) closeLargeType()
+    else secretTerminalUnlockEpoch = -1
     if (!lockOnScreenLock || status !== "unlocked") return
-    if (root.screenIsLocked) lockVault()
+    if (root.screenIsLocked && secretTerminalUnlockEpoch !== vaultEpoch) lockVault()
   }
 
   function onSleepSignal(line) {
@@ -11779,8 +12299,10 @@ Item {
     interval: Model.screenLockPollMs()
     repeat: true
     // Only when it could matter: the setting is on and the vault unlocked,
-    // the agent is serving (it needs a current reading for prompts), or
-    // auto-type is armed (nothing may be typed onto the lock screen).
+    // the agent is serving (it needs a current reading for prompts),
+    // auto-type is armed (nothing may be typed onto the lock screen), or the
+    // secret socket is open, locked or not (a request is refused without a
+    // fresh reading).
     running: (root.lockOnScreenLock && root.status === "unlocked") || root.sshAgentGateOpen
       || (root.autoTypeEnabled && root.autoTypeItemId !== "") || root.secretSocketWanted
     onTriggered: {
@@ -12004,6 +12526,28 @@ Item {
       // The helper refuses it at the same moment and says so.
       if (remaining <= 0) root.advanceSecretPrompt()
     }
+  }
+
+  // The helper refuses a held request at its deadline and says so; this only
+  // stops showing it.
+  Timer {
+    id: secretUnlockCountdown
+    interval: 1000
+    repeat: true
+    running: root.live && root.secretUnlockRequest !== null
+    onTriggered: {
+      var remaining = Math.ceil((root.secretUnlockRequest.deadlineMs - (Date.now() - root.secretUnlockStartedMs)) / 1000)
+      root.secretUnlockRemainingSec = Math.max(0, remaining)
+      if (remaining <= 0) root.endSecretUnlock()
+    }
+  }
+
+  // A terminal's PIN or password is answered within the helper's minute.
+  Timer {
+    id: secretTerminalTimeout
+    interval: 55000
+    running: root.live && root.secretTerminalRun !== null
+    onTriggered: root.expireSecretTerminalRun()
   }
 
   Timer {

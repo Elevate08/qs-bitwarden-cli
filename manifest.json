@@ -47,6 +47,7 @@
       "sshAgentTerminalApproval": false,
       "sshAgentApprovalWindowSec": 120,
       "secretInjectionEnabled": false,
+      "secretInjectionHeadlessUnlock": false,
       "secretInjectionApprovalWindowSec": 120
     },
     "schema": [
@@ -244,7 +245,14 @@
         "key": "secretInjectionEnabled",
         "type": "boolean",
         "label": "Answer qs-bitwarden-run in terminals",
-        "description": "Let 'qs-bitwarden-run run', 'read' and 'inject' ask for bw://item/field values while the vault is unlocked, each request approved on a card that names the program, the command and every item and field, never a value. Off by default; turning it on opens a socket under your per-login runtime directory while the vault is unlocked. Once given, a value sits in that command's environment, output or file, where any program running as you can read it.",
+        "description": "Let 'qs-bitwarden-run run', 'read' and 'inject' ask for bw://item/field values, each request approved on a card that names the program, the command and every item and field, never a value. Off by default; turning it on opens a socket under your per-login runtime directory while you are signed in (on a locked vault, a request waits for you to unlock). Once given, a value sits in that command's environment, output or file, where any program running as you can read it.",
+        "defaultValue": false
+      },
+      {
+        "key": "secretInjectionHeadlessUnlock",
+        "type": "boolean",
+        "label": "Unlock and approve from a terminal (headless sessions)",
+        "description": "With secret injection on, let 'qs-bitwarden-run unlock' and 'qs-bitwarden-run approve' unlock the vault and approve a waiting request when nobody is at the desktop (SSH into this signed-in session). Anyone who has seen your PIN can then unlock and approve. A PIN may come from a pipe; the master password only when typed at a terminal. After a terminal unlock under a locked screen, any program running as you gets any value it asks for, without a card, until the vault locks; each is shown as a notification. Off by default.",
         "defaultValue": false
       },
       {

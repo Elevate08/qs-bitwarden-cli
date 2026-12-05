@@ -1,11 +1,14 @@
 //! qs-bitwarden-run: `run`, `read` and `inject` with `bw://` references, each
-//! request approved on the qs-bitwarden-cli panel. See `lib.rs` and
+//! request approved on the qs-bitwarden-cli panel; `unlock` and `approve`
+//! answer from a terminal when nobody is at the desktop. See `lib.rs` and
 //! docs/secret-injection.md.
 
-use qs_bitwarden_run::client::{self, Mode};
+use qs_bitwarden_run::client::{self, Method, Mode, Pending, PendingRequest};
 use qs_bitwarden_run::mask::Masker;
 use qs_bitwarden_run::reference::{Reference, MAX_REFS, SCHEME};
-use qs_bitwarden_run::{disable_core_dumps, envfile, self_test, template, NAME, PROTOCOL};
+use qs_bitwarden_run::{
+    disable_core_dumps, envfile, make_undumpable, self_test, template, tty, NAME, PROTOCOL,
+};
 use std::collections::BTreeMap;
 use std::ffi::{OsStr, OsString};
 use std::fs::OpenOptions;
@@ -22,12 +25,14 @@ const USAGE: &str = "\
 usage: qs-bitwarden-run run [--env-file <path>]... [--no-masking] -- <command> [args...]
        qs-bitwarden-run read [-n | --no-newline] <bw://item/field>
        qs-bitwarden-run inject [-i <template>] [-o <output>]
+       qs-bitwarden-run unlock [--stdin] [--pin | --password]
+       qs-bitwarden-run approve [<id>] [--password]
        qs-bitwarden-run --version | --self-test | --help
 
 A reference is bw://<item>/<field>: the item by id or exact name (it may hold
 slashes), the field one of password, username, totp, notes, number, code or
 custom:<name>. Every request is approved in the qs-bitwarden panel, which must
-have secret injection turned on and the vault unlocked.
+have secret injection turned on; a locked vault raises the unlock prompt first.
 
   run     Runs <command> with each environment variable whose whole value is a
           reference (from the environment or an --env-file) set to that value.
@@ -36,6 +41,15 @@ have secret injection turned on and the vault unlocked.
   inject  Replaces {{ bw://item/field }} in a template (stdin, or -i) and
           writes the result to stdout, or to -o as a new file only you can
           read (0600).
+  unlock  Unlocks the vault from this terminal with the PIN (or the master
+          password with --password), typed here with echo off. --stdin reads
+          a PIN from a pipe or file instead; never the master password.
+  approve Approves a request held for the panel, once, with the PIN (or
+          --password) typed here: for when nobody can answer at the desktop.
+          With several held, give the id the waiting message names.
+
+unlock and approve need \"Unlock and approve from a terminal (headless
+sessions)\" turned on in the panel, and a running desktop session.
 
 See docs/secret-injection.md.";
 
@@ -79,14 +93,18 @@ fn main() {
             println!("{USAGE}");
             Ok(0)
         }
-        Some(command @ ("run" | "read" | "inject")) => match disable_core_dumps() {
-            Err(why) => Err(Failure::Other(format!("{why}; refusing to run"))),
-            Ok(()) => match command {
-                "run" => run(&args[1..]),
-                "read" => read(&args[1..]),
-                _ => inject(&args[1..]),
-            },
-        },
+        Some(command @ ("run" | "read" | "inject" | "unlock" | "approve")) => {
+            match disable_core_dumps() {
+                Err(why) => Err(Failure::Other(format!("{why}; refusing to run"))),
+                Ok(()) => match command {
+                    "run" => run(&args[1..]),
+                    "read" => read(&args[1..]),
+                    "inject" => inject(&args[1..]),
+                    "unlock" => unlock(&args[1..]),
+                    _ => approve(&args[1..]),
+                },
+            }
+        }
         Some(other) => Err(usage(format!("unknown command {other:?}"))),
         None => Err(usage("a command is needed")),
     };
@@ -445,4 +463,185 @@ fn write_private(path: &Path, data: &[u8]) -> Result<(), String> {
         let _ = std::fs::remove_file(&temp);
         format!("{}: {why}", path.display())
     })
+}
+
+/// The method asked for, or the PIN when the panel has one set up.
+fn choose_method(pending: &Pending, asked: Option<Method>) -> Result<Method, String> {
+    let method = asked.unwrap_or(if pending.offers(Method::Pin) {
+        Method::Pin
+    } else {
+        Method::Password
+    });
+    if !pending.offers(method) {
+        return Err(match method {
+            Method::Pin => "no PIN is set up in the qs-bitwarden panel; use --password".into(),
+            Method::Password => "the master password cannot be used from a terminal now".into(),
+        });
+    }
+    Ok(method)
+}
+
+/// Refuses before anything is typed when the terminal path is off or still
+/// backing off after wrong attempts.
+fn check_terminal(pending: &Pending) -> Result<(), String> {
+    if !pending.terminal {
+        return Err("unlocking and approving from a terminal is off: turn on \"Unlock and approve from a terminal (headless sessions)\" in the qs-bitwarden panel's Secret Injection settings".into());
+    }
+    if pending.retry_in_sec > 0 {
+        return Err(format!(
+            "too many wrong attempts: try again in {} s",
+            pending.retry_in_sec
+        ));
+    }
+    Ok(())
+}
+
+fn label(method: Method) -> &'static str {
+    match method {
+        Method::Pin => "PIN",
+        Method::Password => "master password",
+    }
+}
+
+fn unlock(args: &[OsString]) -> Result<i32, Failure> {
+    let mut stdin = false;
+    let mut asked = None;
+    for arg in args {
+        let method = match arg.to_str() {
+            Some("--stdin") => {
+                stdin = true;
+                continue;
+            }
+            Some("--pin") => Method::Pin,
+            Some("--password") => Method::Password,
+            _ => {
+                return Err(usage(format!(
+                    "unexpected argument {:?}",
+                    arg.to_string_lossy()
+                )))
+            }
+        };
+        if asked.replace(method).is_some_and(|before| before != method) {
+            return Err(usage("--pin and --password together"));
+        }
+    }
+    if stdin {
+        if asked == Some(Method::Password) {
+            return Err(usage(
+                "--stdin takes a PIN only: the master password is typed at a terminal",
+            ));
+        }
+        asked = Some(Method::Pin);
+        if std::io::stdin().is_terminal() {
+            return Err("--stdin reads a PIN from a pipe or file, and stdin is a terminal: leave out --stdin to be asked for it".into());
+        }
+    }
+
+    let (session, pending) = client::pending()?;
+    if pending.vault == "unlocked" {
+        eprintln!("{NAME}: the vault is already unlocked");
+        return Ok(0);
+    }
+    check_terminal(&pending)?;
+    let method = choose_method(&pending, asked)?;
+    make_undumpable()?;
+    let secret = if stdin {
+        // fd 0 read directly: std's stdin buffers through memory it never
+        // wipes.
+        let fd = std::io::stdin()
+            .as_fd()
+            .try_clone_to_owned()
+            .map_err(|why| format!("could not read stdin: {why}"))?;
+        tty::read_piped(std::fs::File::from(fd))?
+    } else {
+        tty::prompt(&format!("Unlock the Bitwarden vault: {}: ", label(method)))?
+    };
+    if secret.is_empty() {
+        return Err(format!("no {} given", label(method)).into());
+    }
+    session.unlock(method, &secret)?;
+    eprintln!("{NAME}: the vault is unlocked");
+    Ok(0)
+}
+
+fn approve(args: &[OsString]) -> Result<i32, Failure> {
+    let mut id = None;
+    let mut asked = None;
+    for arg in args {
+        match arg.to_str() {
+            Some("--password") => asked = Some(Method::Password),
+            Some(text) if id.is_none() && !text.starts_with('-') => {
+                id = Some(
+                    text.parse::<u64>()
+                        .map_err(|_| usage(format!("{text:?} is not a request id")))?,
+                );
+            }
+            _ => {
+                return Err(usage(format!(
+                    "unexpected argument {:?}",
+                    arg.to_string_lossy()
+                )))
+            }
+        }
+    }
+
+    let (session, pending) = client::pending()?;
+    check_terminal(&pending)?;
+    let request = match (id, pending.requests.as_slice()) {
+        (_, []) => return Err("no request is waiting for approval".into()),
+        (None, [only]) => only,
+        (None, several) => {
+            for request in several {
+                eprintln!("{}", describe(request));
+            }
+            return Err(format!(
+                "{} requests are waiting: run `{NAME} approve <id>` with one of the ids above",
+                several.len()
+            )
+            .into());
+        }
+        (Some(id), all) => all
+            .iter()
+            .find(|request| request.id == id)
+            .ok_or_else(|| format!("no request {id} is waiting for approval"))?,
+    };
+    let method = choose_method(&pending, asked)?;
+    eprintln!("{}", describe(request));
+    make_undumpable()?;
+    let secret = tty::prompt(&format!(
+        "Approve request {} once with your {}: ",
+        request.id,
+        label(method)
+    ))?;
+    if secret.is_empty() {
+        return Err(format!("no {} given", label(method)).into());
+    }
+    session.authorize(request.id, method, &secret)?;
+    eprintln!("{NAME}: approved request {}", request.id);
+    Ok(0)
+}
+
+/// A held request as the helper sees it, control characters escaped: the
+/// user approves on the strength of this text.
+fn describe(request: &PendingRequest) -> String {
+    let shown = |text: &str| text.escape_debug().to_string();
+    let mut out = format!(
+        "{NAME}: request {} ({}, {} s left)",
+        request.id,
+        shown(&request.mode),
+        request.remaining_ms / 1000
+    );
+    if let Some(path) = &request.process_path {
+        out.push_str(&format!("\n  from:    {}", shown(path)));
+    }
+    if let Some(command) = &request.command {
+        out.push_str(&format!("\n  runs:    {}", shown(command)));
+    }
+    let items: Vec<String> = request
+        .items
+        .iter()
+        .map(|item| format!("{} / {}", shown(&item.item), shown(&item.field)))
+        .collect();
+    out.push_str(&format!("\n  values:  {}", items.join(", ")));
+    out
 }

@@ -25,7 +25,7 @@ function vault() {
     Model, Qt: { callLater: f => f() }, console: { log() {}, warn() {} },
     status: "locked", sshAuthSurfaceActive: false, pinUnlockSubmitted: true, pinBusy: true,
     fingerprintAuthorized: true, pinAttempts: 1, pendingUnlockFrom: "", pinFromEnvelope: false,
-    heldPinName: "", pinEntry: "", pendingPinForMigration: "", session: "", readEpochs: {},
+    heldPinName: "", pinEntry: "", pendingPinForMigration: "", session: "", readEpochs: {}, secretTerminalRun: null,
     forgotten: [], unlocks: [], refreshes: 0, activeSlot: "default", vaultEpoch: 4,
     logoutPending: false, allCredentialsClearPending: false, listProc: {},
     loginSubmitted: false, unlockSubmitted: false, statusRecheckAfterUnlock: false, statusChecks: 0,
