@@ -93,7 +93,7 @@ try {
     () => fs.readdirSync(keyring).sort().join() === "session,unlock_envelope")
   expect("B's directory is gone", () => addedDirs().length === 0)
 
-  // --- cancelling an add, a restart, the product IPC, a duplicate ---
+  // --- canceling an add, a restart, the product IPC, a duplicate ---
   q("addAccount")
   expect("adding again", s => s.adding && s.status === "unauthenticated")
   q("cancelAdd")

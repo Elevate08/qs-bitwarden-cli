@@ -111,7 +111,7 @@ function finish(v, code, held, stderr) {
       && v.proc.starts[0].capture !== run.capture, JSON.stringify(v.proc.starts))
   check("no error is shown in the panel for it", v.errorMessage === "" || /not logged in/.test(v.errorMessage), v.errorMessage)
 
-  // Cancelled: back to the unlock screen, nothing said.
+  // Canceled: back to the unlock screen, nothing said.
   const second = v.proc.starts[0].capture.slice("pinentry:".length)
   v.unlocks.length = 0
   finish(v, 1, false)
@@ -339,7 +339,7 @@ function withViews(v, count) {
     w.pinentryActive && /That is not your master password\./.test(w.proc.environment.QSBW_PE_ERR), JSON.stringify(w.proc.command && w.proc.environment.QSBW_PE_ERR))
 }
 
-// --- a run in the way, and being cancelled --------------------------------------------------
+// --- a run in the way, and being canceled --------------------------------------------------
 
 {
   const v = makeVault()
@@ -347,10 +347,10 @@ function withViews(v, count) {
   v.unlockWithPinentry()
   const name = v.pinentryRun.name
   v.cancelPinentry()
-  check("cancelling stops the run, forgets its name and brings the panel back",
+  check("canceling stops the run, forgets its name and brings the panel back",
     !v.proc.running && v.forgotten.includes(name) && v.opened && !v.pinentryActive && v.pinentryRun === null, "")
   v.onPinentryExited(1, false, "")
-  check("the cancelled run's own exit changes nothing", v.errorMessage === "" && v.pinentryNotice === "", "")
+  check("the canceled run's own exit changes nothing", v.errorMessage === "" && v.pinentryNotice === "", "")
   v.proc.runId = 5
   let answer = null
   v.requestPinentry("unlock", "", r => { answer = r })
@@ -367,7 +367,7 @@ function withViews(v, count) {
   v.cancelPinentry()
   v.cancelPinentry()
   v.onPinentryExited(1, false, "")
-  eq("a cancelled run is answered once, as cancelled, and its exit adds nothing", answers.join(), "cancelled")
+  eq("a canceled run is answered once, as canceled, and its exit adds nothing", answers.join(), "cancelled")
 
   const w = makeVault({ status: "unlocked", repromptPending: true, repromptItemId: "i1", repromptItemName: "Bank" })
   Object.defineProperty(w.proc, "running", { configurable: true, get() { return this._r === true }, set(x) { this._r = x } })
@@ -472,7 +472,7 @@ function withViews(v, count) {
   Object.defineProperty(w.proc, "running", { configurable: true, get() { return this._r === true }, set(x) { this._r = x } })
   w.submitRepromptWithPinentry()
   finish(w, 1, false)
-  check("cancelling leaves the question open and quiet",
+  check("canceling leaves the question open and quiet",
     w.repromptPending && !w.repromptBusy && w.repromptError === "" && w.verifies.length === 0, "")
   w.submitRepromptWithPinentry()
   finish(w, 4, false)

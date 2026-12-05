@@ -168,7 +168,7 @@ for f in "${FEATURES[@]}"; do
 done
 magick -background none "${parts[@]}" -gravity west -append "$work/features.png"
 FEATS_H="$(magick identify -format '%h' "$work/features.png")"
-# Centred on the screenshot (below its caption), or the screenshot on the list.
+# Centered on the screenshot (below its caption), or the screenshot on the list.
 SHOT_TOP=$CAP_H
 if [ "$FEATS_H" -gt $((HERO_H - SHOT_TOP)) ]; then
   echo "  warning: the feature list is taller than the screenshot" >&2
@@ -237,7 +237,7 @@ H=$((PANELS_Y + PANELS_H + MARGIN))
 # --- the ground -------------------------------------------------------------
 # Near-black with two faint amber glows, top left behind the title and bottom
 # right behind the panels: depth without a texture that fights the panels.
-# Opaque gradients that end in the ground colour, combined with lighten, so
+# Opaque gradients that end in the ground color, combined with lighten, so
 # no gradient's edge can show as a seam.
 magick -size "${W}x${H}" xc:"$BG" \
   \( -size 2200x2200 radial-gradient:"$GLOW_A-$BG" \) -geometry -700-1000 -compose lighten -composite \

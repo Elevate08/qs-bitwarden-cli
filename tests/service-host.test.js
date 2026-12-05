@@ -107,7 +107,7 @@ check("the private host polls for the service and stops once shared",
 check("the first lookup is polled until a vault is resolved, and is untouched by the hand-over",
   /function resolveVault\(\) \{\s*if \(root\.resolvedVault\) return/.test(panel)
     && /interval: 50\s*repeat: true\s*running: root\.resolvedVault === null && root\.vaultHost === "pending"/.test(panel),
-  "resolveVault and vaultResolveTimer must keep their first-resolution behaviour")
+  "resolveVault and vaultResolveTimer must keep their first-resolution behavior")
 check("the poll asks the model with the private vault's state",
   /Model\.vaultHandOverStep\(!!shared, \{\s*busy: localVault\.pinentryActive \|\| localVault\.authAttemptInFlight\(\),\s*held: localVault\.vaultStatePresent\(\) \|\| localVault\.isUnlocking,\s*locking: localVault\.lockRun !== null \|\| localVault\.lockQueue\.length > 0/.test(handOver),
   "busy, held and locking must come from the private vault")

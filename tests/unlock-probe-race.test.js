@@ -135,7 +135,7 @@ for (const how of ["queued", "running"]) {
   v.submitPinUnlock()
   v.envelopeProc.running = false
   v.onEnvelopeJobExited(143)
-  eq("a cancelled run's exit leaves the new attempt busy", v.pinBusy, true)
+  eq("a canceled run's exit leaves the new attempt busy", v.pinBusy, true)
   eq("and still marked submitted", v.pinUnlockSubmitted, true)
 }
 {
@@ -221,7 +221,7 @@ for (const how of ["queued", "running"]) {
   }
 }
 
-// --- a cancelled open still releases a held-back status ----------------------
+// --- a canceled open still releases a held-back status ----------------------
 for (const how of ["queued", "waiting for the helper", "running"]) {
   const v = vault({ vaultWaiting: [], vaultKill() {} })
   if (how === "queued") v.envelopeProc.running = true // another write holds the slot
@@ -233,7 +233,7 @@ for (const how of ["queued", "waiting for the helper", "running"]) {
   v.pinUnlockSubmitted = false // every caller clears it first
   v.cancelEnvelopeUnlockJobs()
   if (how === "running") {
-    eq(how + ": no recheck while the cancelled run is still exiting", v.statusChecks, 0)
+    eq(how + ": no recheck while the canceled run is still exiting", v.statusChecks, 0)
     v.envelopeProc.running = false
     v.onEnvelopeJobExited(143)
   }
@@ -251,7 +251,7 @@ for (const how of ["queued", "waiting for the helper", "running"]) {
 
 {
   const body = functionBody(service, "clearSshPopupUnlockState")
-  check("the popup clears the submitted flag before cancelling, so the recheck can run",
+  check("the popup clears the submitted flag before canceling, so the recheck can run",
     body.indexOf("pinUnlockSubmitted = false") !== -1
       && body.indexOf("pinUnlockSubmitted = false") < body.indexOf("cancelEnvelopeUnlockJobs()"))
 }

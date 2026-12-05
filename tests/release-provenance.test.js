@@ -43,7 +43,7 @@ check("only a v* tag reaches the publishing job",
   /^ {4}if: github\.ref_type == 'tag' && startsWith\(github\.ref_name, 'v'\)$/m.test(jobs.get("release") || "")
     && /steps:\n {6}- name: [^\n]*\n(?: {8}#[^\n]*\n)* {8}env:\n {10}TAG: \$\{\{ github\.ref_name \}\}\n {8}run: \|\n {10}case "\$TAG" in\n {12}v\[0-9\]\*\) ;;\n {12}\*\)\n[^\n]*\n {14}exit 1/.test(jobs.get("release") || ""),
   "a dispatch run on a branch or another tag could publish a release or sign an attestation")
-check("a release in flight is never cancelled",
+check("a release in flight is never canceled",
   /concurrency:[\s\S]{0,200}?cancel-in-progress: false/.test(release),
   "a second tag could cancel a half-published release")
 
@@ -200,7 +200,7 @@ for (const arch of ["x86_64", "aarch64"]) {
 // -------------------------------------------------------------------------
 
 check("an SBOM is published", /cyclonedx/.test(verify), "no SBOM is produced")
-check("a dependency and licence report is published",
+check("a dependency and license report is published",
   /cargo deny[\s\S]{0,140}?\blist\b/.test(verify) && /cargo tree/.test(verify),
   "users cannot see what is in the binary or under what terms")
 check("debug symbols are published separately from the shipped bytes",

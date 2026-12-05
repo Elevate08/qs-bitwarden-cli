@@ -180,7 +180,7 @@ pub struct Store {
     session: Option<Zeroizing<String>>,
     secrets: HashMap<String, Zeroizing<String>>,
     /// Names dropped by `forget_secret` since the last `forget`. A run that
-    /// was capturing one finishes after its answer was cancelled, so what it
+    /// was capturing one finishes after its answer was canceled, so what it
     /// captured is not kept. The panel never reuses a name while this helper
     /// runs (it numbers them, and the helper exits with the panel).
     forgotten: HashSet<String>,
@@ -201,7 +201,7 @@ pub struct Store {
     generation: u64,
     /// Counts every change to the held items: a lock, a read, a save, a
     /// delete. A secret request remembers the count its card was drawn
-    /// under, and a grant the count it was given under; neither is honoured
+    /// under, and a grant the count it was given under; neither is honored
     /// once it has moved on.
     revision: u64,
 }
@@ -622,7 +622,7 @@ fn hold(items: &mut Vec<Held>, index: &mut HashMap<String, usize>, item: &mut Ma
 /// Exactly the shape of a vault read: the three keys and no other, `items`
 /// an array of objects, `sshKeys` (if there) the same, `sshCapability` (if
 /// there) a string. Anything else may be decrypted items in a form
-/// `strip_item` would not recognise.
+/// `strip_item` would not recognize.
 fn is_vault_read(vault: &Value) -> bool {
     let objects = |value: &Value| {
         value

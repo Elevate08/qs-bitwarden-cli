@@ -45,7 +45,7 @@ try {
     check(cleanup + ': cancellation flips running before the exit', result.stopped && result.sameRun, '')
     check(cleanup + ': capture ownership survives the second submit', result.captureStable, '')
     check(cleanup + ': killed run stays busy without a replacement submission', result.busy && !result.submitted, '')
-    const settled = shell.expect(cleanup + ': cancelled native run settles', s => !s.legacyPin.busy && !s.legacyPin.submitted)
+    const settled = shell.expect(cleanup + ': canceled native run settles', s => !s.legacyPin.busy && !s.legacyPin.submitted)
     check(cleanup + ': cancellation charges no PIN attempts', settled.legacyPin.attempts === 0, '')
     check(cleanup + ': cancellation leaves the vault locked without a PIN error',
       settled.status === 'locked' && settled.pinUnlockError === '', '')

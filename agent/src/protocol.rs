@@ -26,7 +26,7 @@ const USERAUTH_REQUEST: u8 = 50;
 /// PROTOCOL.sshsig's preamble, which starts `ssh-keygen -Y sign` (Git) data.
 const SSHSIG_PREAMBLE: &[u8] = b"SSHSIG";
 /// Longest login name or namespace shown or granted. Longer is not something
-/// OpenSSH produces, so it is unrecognised rather than truncated.
+/// OpenSSH produces, so it is unrecognized rather than truncated.
 const MAX_SIGN_DETAIL: usize = 256;
 /// Largest session identifier a bind may carry: a key-exchange hash, 64 bytes
 /// at most today.
@@ -228,7 +228,7 @@ fn userauth(public_blob: &[u8], message: &[u8], binds: &[SessionBinding]) -> Opt
     })
 }
 
-/// Whether a character draws as nothing or changes how its neighbours are
+/// Whether a character draws as nothing or changes how its neighbors are
 /// drawn: controls, line and paragraph separators, zero-width and
 /// direction marks, bidi embeddings and isolates, and the byte order mark.
 /// Text containing one can pass for something else on a prompt.
@@ -717,7 +717,7 @@ mod tests {
     }
 
     #[test]
-    fn a_refused_bind_is_recognised_so_the_server_can_fail_closed() {
+    fn a_refused_bind_is_recognized_so_the_server_can_fail_closed() {
         // A host key past MAX_HOST_KEY: what a padded host certificate from a
         // hostile server looks like. Refused, but still known to be a bind.
         let mut oversized = vec![27];
@@ -923,7 +923,7 @@ mod tests {
             );
         }
         // A relayed bind that disagrees with the signed host is still
-        // unrecognised data, as a local one is.
+        // unrecognized data, as a local one is.
         assert_eq!(
             classify(key, &hostbound(key, b"some other host key"), &binds),
             Classified {

@@ -76,7 +76,7 @@ type never enters the shell.
   the address bar before you paste.
 - **Every item type**: logins, cards, identities, secure notes and SSH keys,
   with custom fields, password history (<kbd>h</kbd>) and attachments. Masked
-  fields reveal one at a time; **Master password re-prompt** is honoured.
+  fields reveal one at a time; **Master password re-prompt** is honored.
 - **Add and edit** logins, notes, cards and identities without the panel
   waiting on `bw`; a refused save offers to reopen what you typed.
 - **Generator** with every browser-extension option, from Bitwarden's own

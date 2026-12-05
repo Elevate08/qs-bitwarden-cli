@@ -46,7 +46,7 @@ check("a folder id returns only that folder", ids("a") === "1", ids("a"))
 // Existing callers pass four arguments; folders must not break them.
 check("omitting the folder argument behaves as 'all'",
   Model.filterItems(items, "", "all", "all").map(i => i.id).sort().join(",") === "1,2,3",
-  "regression: existing four-arg calls changed behaviour")
+  "regression: existing four-arg calls changed behavior")
 check("folder filter composes with search",
   Model.filterItems(items, "unfiled", "all", "all", "none").map(i => i.id).join(",") === "2",
   "expected only item 2")

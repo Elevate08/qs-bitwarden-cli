@@ -231,7 +231,7 @@ shot() { # shot <name>
 # open_detail <search text>
 #
 # Narrows the list to one item and opens it. Typing the name is steadier than
-# counting Down presses: the list is sorted favourites-first and then by name,
+# counting Down presses: the list is sorted favorites-first and then by name,
 # so an added fixture would silently shift every offset.
 open_detail() {
   key "/"; sleep 1

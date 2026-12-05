@@ -216,7 +216,7 @@ check("the socket is wanted with the setting on while signed in (locked or unloc
   /readonly property bool secretSocketWanted: secretInjectionEnabled && vaultHelperActive\s*&& \(status === "unlocked" \|\| status === "locked"\)/.test(service), "")
 check("a lost helper leaves nothing behind, and a ready one is told what the panel wants",
   /onVaultHelperActiveChanged: \{\s*if \(!vaultHelperActive\) resetSecretInjection\(\)\s*else syncSecretSocket\(\)/.test(service), "")
-check("a new list ends the grants the helper no longer honours",
+check("a new list ends the grants the helper no longer honors",
   /onItemsLoadedAtChanged: if \(secretGrantsAnnounced\.length > 0\) revokeSecretGrants\(\)/.test(service)
     && /function onListFinished[\s\S]{0,600}itemsLoadedAt = Date\.now\(\)/.test(service), "")
 

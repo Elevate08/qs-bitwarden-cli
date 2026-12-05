@@ -320,7 +320,7 @@ TestCase {
   //
   //
   // Instantiates the Flow containers the fix relies on: the header wraps, and
-  // the filter row stays centred while it fits and spans the panel when not.
+  // the filter row stays centered while it fits and spans the panel when not.
   // Chips stand in for qs.Ui.Button with the restated implicitWidth.
   Component {
     id: chip
@@ -414,13 +414,13 @@ TestCase {
     compare(headerFlow.height, oneLine, "and should return to one line")
   }
 
-  function test_the_filter_row_stays_centred_while_it_fits_and_wraps_when_it_does_not() {
+  function test_the_filter_row_stays_centered_while_it_fits_and_wraps_when_it_does_not() {
     fill(filterFlow, ["Unfiled", "Personal", "Favorites"], 10)
     verify(filterFlow.width < filterHost.width,
-      "the row should shrink-wrap so it can be centred, got " + filterFlow.width)
+      "the row should shrink-wrap so it can be centered, got " + filterFlow.width)
     var left = filterFlow.x
     var right = filterHost.width - (filterFlow.x + filterFlow.width)
-    verify(Math.abs(left - right) < 1.5, "not centred: left " + left + ", right " + right)
+    verify(Math.abs(left - right) < 1.5, "not centered: left " + left + ", right " + right)
 
     filterHost.width = 200
     wait(20)
@@ -429,7 +429,7 @@ TestCase {
 
     filterHost.width = tc.panelBudget
     wait(20)
-    verify(filterFlow.width < tc.panelBudget, "the row should shrink-wrap and re-centre")
+    verify(filterFlow.width < tc.panelBudget, "the row should shrink-wrap and re-center")
   }
 
   // The restated geometry above is only right while the kit's is unchanged.

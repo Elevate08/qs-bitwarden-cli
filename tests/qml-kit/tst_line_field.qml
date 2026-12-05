@@ -233,10 +233,10 @@ TestCase {
     compare(caret.visible, false, "unfocused field shows a caret")
   }
 
-  // The caret is centred from the editor's box. In the shell, a hidden field
+  // The caret is centered from the editor's box. In the shell, a hidden field
   // shown for editing once drew it high until the first keystroke; offscreen
   // Qt refreshes cursorRectangle at once, so this pins the invariant only.
-  function test_masked_caret_is_centred_after_a_resize() {
+  function test_masked_caret_is_centered_after_a_resize() {
     var field = Qt.createQmlObject('import QtQuick; import "../.."; LineField { width: 300; password: true; visible: false }', tc)
     field.text = "abc"
     field.visible = true
@@ -246,7 +246,7 @@ TestCase {
     var ed = editorOf(field)
     compare(caret.visible, true)
     var boxMid = ed.topPadding + (ed.height - ed.topPadding - ed.bottomPadding) / 2
-    fuzzyCompare(caret.y + caret.height / 2, boxMid, 1, "caret is not vertically centred")
+    fuzzyCompare(caret.y + caret.height / 2, boxMid, 1, "caret is not vertically centered")
     field.destroy()
   }
 

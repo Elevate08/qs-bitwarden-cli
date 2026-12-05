@@ -176,7 +176,7 @@ check("forgetting fingerprint deletes the envelope, whose key its wrap exposed, 
   /requestMasterCredentialClear\(\)[\s\S]{0,300}?envelopeSummary\.fingerprint\) \{\s*removeQuickUnlockMethod\(\{ kind: "delete" \}\)/
     .test(bodyOf("forgetFingerprintUnlock")) && !/method: "fingerprint"/.test(bodyOf("forgetFingerprintUnlock")),
   bodyOf("forgetFingerprintUnlock"))
-check("a wrap from a cancelled setup is still a plain removal",
+check("a wrap from a canceled setup is still a plain removal",
   /epochOperationIsStale\("fingerprintAdd"\)[\s\S]{0,300}?removeQuickUnlockMethod\(\{ kind: "remove", method: "fingerprint" \}\)/
     .test(bodyOf("submitFingerprintSetup")), bodyOf("submitFingerprintSetup"))
 check("settings state the floor rule where it applies",

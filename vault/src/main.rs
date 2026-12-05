@@ -174,7 +174,7 @@ fn main() {
     // typing goes first: what it has not typed yet stays untyped. The runs
     // get SIGTERM before SIGKILL, so the scripts' traps stop the `bw` they
     // started in their own groups.
-    // Signalled with the runs lock held: a run takes itself off the list
+    // Signaled with the runs lock held: a run takes itself off the list
     // before it is reaped, so a group listed here is still ours.
     helper.secret.shutdown();
     helper.stop_typing();
@@ -1379,7 +1379,7 @@ mod tests {
         assert!(!refused);
         assert_eq!(shown.as_str(), SAVED_UNSANITIZED);
 
-        // A read that already failed, or outlived a lock, is not relabelled.
+        // A read that already failed, or outlived a lock, is not relabeled.
         let (_, _, _, refused, _) = keep(&store, now, &Capture::Vault, 1, &text(""));
         assert!(!refused);
         store.lock().unwrap().forget(&[]);

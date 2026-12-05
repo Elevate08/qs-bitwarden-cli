@@ -176,7 +176,7 @@ impl LoadWindow {
 /// Picks one load's payload out of whatever else is in the FIFO.
 ///
 /// The FIFO lives as long as the helper, so a payload written for an earlier
-/// load stays buffered in it: one a lock cancelled before it arrived, or one
+/// load stays buffered in it: one a lock canceled before it arrived, or one
 /// that outlived its reader's deadline. Taken first-come, that stale payload
 /// was read in place of the next load's own, failed its nonce check, and left
 /// the new payload behind for the load after it to fail on in turn -- every

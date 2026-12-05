@@ -162,7 +162,7 @@ const item = (v, id) => v.items.find(i => i.id === id)
     v.calls.join())
   v.repromptPending = false
   v.repromptCallback = null
-  check("so a cancelled prompt leaves nothing armed and copies nothing", !v.autoTypeArmed() && v.calls.length === 0, "")
+  check("so a canceled prompt leaves nothing armed and copies nothing", !v.autoTypeArmed() && v.calls.length === 0, "")
   const w = makeVault()
   w.copyPasswordAndArm(item(w, "r"))
   w.repromptActionId = "r"

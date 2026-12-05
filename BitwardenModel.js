@@ -1112,7 +1112,7 @@ function sanitizeInteractiveStderr(raw, secret) {
 }
 
 // The shape of a login attempt for the journal, never its content: stdout is
-// counted, stderr is sanitised.
+// counted, stderr is sanitized.
 function loginDiagnostic(stdoutText, stderrText, exitCode, branch) {
   return "exit=" + String(exitCode)
     + " stdout=" + String(stdoutText || "").length + "b"
@@ -1619,7 +1619,7 @@ function autoTypeChordSuggestions() { return AUTO_TYPE_CHORD_SUGGESTIONS.slice()
 
 // The chord grammar o.bind() takes: modifiers from SUPER, SHIFT, CTRL and ALT
 // joined by " + ", then one key name. Case and spacing are forgiven and
-// normalised; anything else is refused with the reason. One of SUPER, CTRL or
+// normalized; anything else is refused with the reason. One of SUPER, CTRL or
 // ALT is required, so plain typing (Shift included) can never set it off.
 function autoTypeChord(raw) { return keybindChord(AUTO_TYPE_KEYBIND, raw) }
 
@@ -1911,7 +1911,7 @@ function keybindState(spec, inspection) {
   return state
 }
 
-// The chord field's verdict: the normalised chord, or why it cannot be used,
+// The chord field's verdict: the normalized chord, or why it cannot be used,
 // a key already taken included (named by its description, and by its command
 // when bindings.lua has it).
 function autoTypeChordCheck(text, state) { return keybindChordCheck(AUTO_TYPE_KEYBIND, text, state) }
@@ -3206,7 +3206,7 @@ function repairedKeyringNoticeCommand() {
 // PIN and FIDO2 ways in included; the next unlock with the master password
 // stores the password again under a new key. An envelope without the wrap is
 // left alone, and a wrap removed for any other reason (a setup that was
-// cancelled as its wrap landed) is a plain `remove`.
+// canceled as its wrap landed) is a plain `remove`.
 
 // The legacy keyring entry each method used before the envelope.
 var LEGACY_ENTRY_FOR_METHOD = { pin: KEYRING_PIN, fingerprint: KEYRING_MASTER, fido: KEYRING_FIDO }
@@ -3781,7 +3781,7 @@ function attachmentDownloadEnv(fileName) {
 // symlink and fails if the name exists, so there is no check-then-write race.
 // Without hard links (some removable/FUSE filesystems) the bytes are copied
 // into the descriptor that O_EXCL created: rename() could replace an entry
-// raced in after the claim. A failed or cancelled copy empties that
+// raced in after the claim. A failed or canceled copy empties that
 // descriptor rather than unlink the name, which by then may be another
 // file, so it leaves an empty file. The signal handlers go in before the
 // claim and act only between copy steps, so no write lands after the
@@ -3920,7 +3920,7 @@ function attachmentDownloadCommand(attachmentId, itemId, declaredSize) {
     "out=$(" + NODE_UNCACHED + " -e " + shellQuote(ATTACHMENT_CLAIM_SCRIPT) + " \"$dir\" \"$tmp\")",
     "printf %s \"$out\" | head -c 4096"
   ].join("\n")
-  // Its own process group, so cancelling on lock reaches bw, timeout and the
+  // Its own process group, so canceling on lock reaches bw, timeout and the
   // cleanup trap.
   return supervisedProcessCommand(script)
 }
@@ -5687,7 +5687,7 @@ function itemActions(item, context) {
     if (identity.phone) push("copyPhone", "Copy phone")
     if (identity.ssn) push("copySsn", "Copy social security number")
     if (identity.passportNumber) push("copyPassport", "Copy passport number")
-    if (identity.licenseNumber) push("copyLicense", "Copy licence number")
+    if (identity.licenseNumber) push("copyLicense", "Copy license number")
     if (nonEmptyParts([identity.address1, identity.address2, identity.address3, identity.city,
       identity.state, identity.postalCode, identity.country]).length > 0) push("copyAddress", "Copy address")
   }
@@ -5721,7 +5721,7 @@ function largeTypePrimary(item) {
 }
 
 // One cell per code point of `text` for the large type view: what to draw,
-// its class (which picks the colour) and its 1-based position. Anything that
+// its class (which picks the color) and its 1-based position. Anything that
 // would be invisible gets a visible stand-in: a mark for a space, tab or line
 // break, the code point in hex for the rest (a no-break space is "U+A0"), so
 // none passes for another. Plain ranges rather than \p{...}, which Qt's
@@ -6110,12 +6110,12 @@ var DEPENDENCIES = [
     purpose: "Types the armed login into the focused window for auto-type."
   },
   {
-    // Set up by `omarchy setup security fingerprint` (packages, enrolment,
+    // Set up by `omarchy setup security fingerprint` (packages, enrollment,
     // PAM), not a package install: `ready` needs an enrolled finger too.
     key: "fprintd", label: "Fingerprint unlock", binary: "fprintd-list", pkg: "fprintd", aur: false,
     required: false, setup: true,
     // Only shown on a machine with a reader; see `applicable` below.
-    purpose: "Unlock the vault with your finger. Omarchy sets up the reader and enrols you."
+    purpose: "Unlock the vault with your finger. Omarchy sets up the reader and enrolls you."
   }
 ]
 
@@ -6616,7 +6616,7 @@ function sshAgentLoggedOutLine() {
   return agentControlLine("vault_logged_out")
 }
 
-// UWSM reads env.d fragments at login. The plugin owns one file, recognised by
+// UWSM reads env.d fragments at login. The plugin owns one file, recognized by
 // its exact contents, never by name alone.
 var UWSM_FRAGMENT_REL = ".config/uwsm/env.d/50-qs-bitwarden-ssh-agent"
 
@@ -6771,7 +6771,7 @@ function parseUwsmInspection(raw) {
       + "so it is left untouched. Remove or edit it yourself to change routing."
   }
   var verdict = String(raw === undefined || raw === null ? "" : raw).trim()
-  // An unrecognised verdict reads as a file that is not this plugin's.
+  // An unrecognized verdict reads as a file that is not this plugin's.
   var state = messages.hasOwnProperty(verdict) ? verdict : "foreign"
   return { state: state, removable: state === "managed", message: messages[state] }
 }
@@ -8547,7 +8547,7 @@ var SSH_AGENT_MAX_PATH_CHARS = 512
 
 function sshAgentRequestDeadlineMs() { return SSH_AGENT_REQUEST_DEADLINE_MS }
 
-// Characters that draw as nothing or change how their neighbours are drawn: C0
+// Characters that draw as nothing or change how their neighbors are drawn: C0
 // and C1 controls, line and paragraph separators, zero-width and direction
 // marks, bidi embeddings and isolates, the byte order mark, and the other
 // default-ignorable code points (soft hyphen, combining grapheme joiner,
@@ -8722,7 +8722,7 @@ function sshAgentOperationLabel(operation, detail) {
     return "Signature for \"" + text + "\""
   }
   if (operation === "ssh-auth") return "SSH login as " + text
-  if (operation === "ssh-sign") return "Unrecognised data -- approve only if you expect it"
+  if (operation === "ssh-sign") return "Unrecognized data -- approve only if you expect it"
   return ""
 }
 
@@ -9465,7 +9465,7 @@ function dependencyInstallHint(deps, pkgs) {
     + pkgs.join(" ")
 }
 
-// Omarchy's interactive fingerprint setup (packages, enrolment, PAM stack),
+// Omarchy's interactive fingerprint setup (packages, enrollment, PAM stack),
 // in a floating terminal.
 function fingerprintSetupCommand() {
   return ["omarchy", "launch", "floating", "terminal", "with", "presentation",
@@ -10302,7 +10302,7 @@ function shareSendOptions(item) {
     option("card", "Confirm Share", "cardholder, brand, number, expiry and security code", cardKeys)
   } else if (type === 4 && item.identity) {
     option("identity", "Confirm Share",
-      "name, username, company, email, phone and address (no SSN, passport or licence number)", [])
+      "name, username, company, email, phone and address (no SSN, passport or license number)", [])
   } else if (type === 5) {
     if (item.publicKey || item.fingerprint) {
       option("sshPublic", "Confirm Share", "the public key and fingerprint only", [])

@@ -57,7 +57,7 @@ check("hostile probe values are dropped", hostile.version === "" && !hostile.git
 check("empty probe output is harmless",
   Model.parsePluginVersionProbe("").version === "" && Model.parsePluginVersionProbe(null).git === false)
 
-check("a release build is labelled with branch and commit", Model.versionLabel(release) === "1.13.0 (master @ abc1234)")
+check("a release build is labeled with branch and commit", Model.versionLabel(release) === "1.13.0 (master @ abc1234)")
 check("a feature branch is a dev build",
   Model.versionLabel({ ...release, branch: "feat/x" }) === "dev build (branch feat/x @ abc1234)")
 check("uncommitted changes are named",

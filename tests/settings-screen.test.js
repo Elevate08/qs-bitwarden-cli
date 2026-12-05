@@ -60,7 +60,7 @@ check("status badges sit inside the icon's bottom-right corner",
   "expected both badges sized from the shield and not pushed outside the icon")
 
 // NativeRendering, like the rest of Omarchy (QtRendering fringed the glyph
-// with colour).
+// with color).
 check("shield renders the way the rest of the bar does",
   shield.includes("renderType: Text.NativeRendering")
     && !shield.includes("renderType: Text.QtRendering"),
@@ -237,7 +237,7 @@ check("destructive actions are separated from maintenance ones",
   /text: "MAINTENANCE"/.test(panelSrc) && /text: "DANGER ZONE"/.test(panelSrc),
   "expected both headings")
 
-check("the danger heading is drawn in the urgent colour",
+check("the danger heading is drawn in the urgent color",
   /text: "DANGER ZONE"[\s\S]{0,120}foreground: Color\.urgent/.test(panelSrc),
   "a destructive section should not look like every other heading")
 

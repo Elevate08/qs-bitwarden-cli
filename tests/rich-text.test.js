@@ -61,7 +61,7 @@ for (const file of qmlFiles) {
   const src = read(file)
   const bare = []
   // The element's own body, not a line window: a window lets a bare Text pass
-  // on a neighbour's textFormat. Nested blocks are left out for the same reason.
+  // on a neighbor's textFormat. Nested blocks are left out for the same reason.
   for (const m of src.matchAll(/(?<![A-Za-z0-9_.])Text\s*\{/g)) {
     let depth = 0
     let own = ""

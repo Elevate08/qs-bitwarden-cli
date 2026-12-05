@@ -330,7 +330,7 @@ check("an idle failure gives up the port without generating anything",
   idle.giveUp === true && idle.useCli === false, JSON.stringify(idle))
 
 // A process already answering an older option set must not have its callback
-// relabelled as the newest request. Queue one regeneration and discard the old
+// relabeled as the newest request. Queue one regeneration and discard the old
 // result; the follow-up reads the latest root.genOpts.
 const regenerate = bodyOf("regenerate")
 const generated = bodyOf("onGenerated")

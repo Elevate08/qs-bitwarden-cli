@@ -59,7 +59,7 @@ Column {
   }
 
   onShownChanged: rearm()
-  // A Loader may build the card already shown, when no change is signalled.
+  // A Loader may build the card already shown, when no change is signaled.
   Component.onCompleted: rearm()
 
   Connections {

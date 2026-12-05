@@ -45,7 +45,7 @@ enum Output {
         fingerprint: String,
         pid: u32,
         process_path: String,
-        /// `sshsig`, `ssh-auth`, or `ssh-sign` for data not recognised.
+        /// `sshsig`, `ssh-auth`, or `ssh-sign` for data not recognized.
         operation: &'static str,
         /// The SSHSIG namespace or the login name; empty for `ssh-sign`.
         operation_detail: String,
@@ -710,7 +710,7 @@ fn approval_required(
 }
 
 /// Release requests held for an unlock. Each goes through the ordinary
-/// approval path at the new epoch; an unlock authorises nothing by itself.
+/// approval path at the new epoch; an unlock authorizes nothing by itself.
 fn release_held(
     held: &mut HashMap<RequestId, HeldSign>,
     store: &KeyStore,

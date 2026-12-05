@@ -41,7 +41,7 @@ Item {
 
   // What is typed, shown as typed rather than masked.
   property bool revealed: false
-  // Submitted or cancelled: the field takes nothing more.
+  // Submitted or canceled: the field takes nothing more.
   property bool done: false
   property bool errorFlash: false
   property int shakeOffset: 0
