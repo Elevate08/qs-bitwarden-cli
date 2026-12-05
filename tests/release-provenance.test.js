@@ -275,7 +275,7 @@ const ARCHES = ["x86_64", "aarch64"]
 const PACKAGES = ["", "unlock-key-", "vault-", "secret-run-"]
 const artifacts = {
   "release-reports": [
-    ...PACKAGES.map(p => `${p}dependency-licences.json`),
+    ...PACKAGES.map(p => `${p}dependency-licenses.json`),
     ...ARCHES.flatMap(a => PACKAGES.map(p => `${p}dependency-tree-${a}-linux.txt`)),
     ...ARCHES.flatMap(a => HELPERS.map(h => `${h}-${a}-linux.cdx.json`))],
   "release-symbols-x86_64": ["DEBUG-SYMBOLS.md", ...HELPERS.map(h => `${h}-x86_64-linux.debug.gz`)],
@@ -400,8 +400,8 @@ const badListings = {
   "a file fewer": dist => fs.rmSync(path.join(dist, "release-symbols-aarch64", `${HELPERS[0]}-aarch64-linux.debug.gz`)),
   "an artifact more": dist => fs.mkdirSync(path.join(dist, "release-extra")),
   "a link for a file": dist => {
-    fs.rmSync(path.join(dist, "release-reports", "dependency-licences.json"))
-    fs.symlinkSync("/etc/hostname", path.join(dist, "release-reports", "dependency-licences.json"))
+    fs.rmSync(path.join(dist, "release-reports", "dependency-licenses.json"))
+    fs.symlinkSync("/etc/hostname", path.join(dist, "release-reports", "dependency-licenses.json"))
   },
   "one artifact's file in another": dist =>
     fs.renameSync(path.join(dist, "release-symbols-x86_64", "DEBUG-SYMBOLS.md"), path.join(dist, "release-symbols-aarch64", "DEBUG-SYMBOLS.md")),

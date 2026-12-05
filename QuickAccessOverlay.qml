@@ -2,6 +2,7 @@ import QtQuick
 import Quickshell
 import Quickshell.Wayland
 import qs.Commons
+import qs.Commons as Commons
 
 // Quick Access: a centered search over the whole vault on the focused
 // monitor, summoned by the quickAccess IPC. The full-screen layer window
@@ -76,7 +77,7 @@ PanelWindow {
 
   Rectangle {
     anchors.fill: parent
-    color: Color.menu.scrim
+    color: Commons.Color.menu.scrim
   }
 
   // A click outside the card closes it.

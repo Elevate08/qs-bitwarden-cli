@@ -1,5 +1,6 @@
 import QtQuick
 import qs.Commons
+import qs.Commons as Commons
 import qs.Ui
 import "BitwardenModel.js" as Model
 
@@ -27,8 +28,8 @@ Column {
     width: parent.width
     implicitHeight: Style.space(30)
     radius: Style.cornerRadius
-    color: Util.alpha(Color.accent, 0.15)
-    borderSpec: Border.controlSpec("normal", Color.accent, Color.accent)
+    color: Util.alpha(Commons.Color.accent, 0.15)
+    borderSpec: Border.controlSpec("normal", Commons.Color.accent, Commons.Color.accent)
 
     Text {
       textFormat: Text.PlainText

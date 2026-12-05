@@ -1,11 +1,11 @@
 #!/usr/bin/env node
 // Virtual time drives the actual startup functions; a baseline with no
 // deadline keeps waiting and fails on state, without requiring any new API.
-const { createSuite, functionBody } = require("./harness")
+const { createSuite, functionBody, serviceFiles } = require("./harness")
 const fs = require("fs")
 const path = require("path")
 const sourceRoot = process.env.REVIEW_SOURCE_ROOT || path.join(__dirname, "..")
-const service = fs.readFileSync(path.join(sourceRoot, "Service.qml"), "utf8")
+const service = serviceFiles.map(f => fs.readFileSync(path.join(sourceRoot, f), "utf8")).join("\n")
 const model = fs.readFileSync(path.join(sourceRoot, "BitwardenModel.js"), "utf8").replace(/^\.pragma library\s*$/m, "")
 const exportsList = [...model.matchAll(/^(?:function\s+(\w+)|var\s+(\w+))/gm)].map(m => m[1] || m[2])
 const Model = new Function(model + "\nreturn {" + exportsList.join(",") + "}")()

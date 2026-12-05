@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls
 import qs.Commons
+import qs.Commons as Commons
 import qs.Ui
 import "BitwardenModel.js" as Model
 
@@ -23,7 +24,7 @@ BorderSurface {
   readonly property color fg: panel.fg
   readonly property color dim: panel.dim
   readonly property color urgent: panel.urgent
-  readonly property color accent: Color.accent
+  readonly property color accent: Commons.Color.accent
 
   readonly property real rowHeight: Style.space(44)
   // The selected row, and whether the detail beside it has loaded for it:
@@ -179,8 +180,8 @@ BorderSurface {
   }
 
   radius: Style.cornerRadius
-  color: Color.popups.background
-  borderSpec: Border.surfaceSpec("popups", "border", Color.popups.border,
+  color: Commons.Color.popups.background
+  borderSpec: Border.surfaceSpec("popups", "border", Commons.Color.popups.border,
     Math.max(1, Style.space(2)))
   padding: Style.spacing.panelPadding
 
@@ -734,7 +735,7 @@ BorderSurface {
 
       Rectangle {
         anchors.fill: parent
-        color: Color.menu.scrim
+        color: Commons.Color.menu.scrim
         radius: Style.cornerRadius
       }
 
@@ -751,7 +752,7 @@ BorderSurface {
         width: Math.min(parent.width - Style.space(24), Style.space(380))
         implicitHeight: paletteContent.implicitHeight + Style.space(24)
         radius: Style.cornerRadius
-        color: Color.popups.background
+        color: Commons.Color.popups.background
         borderSpec: Border.surfaceSpec("popups", "border", qa.accent, 1)
 
         MouseArea { anchors.fill: parent }

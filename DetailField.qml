@@ -1,5 +1,6 @@
 import QtQuick
 import qs.Commons
+import qs.Commons as Commons
 import qs.Ui
 import "BitwardenModel.js" as Model
 
@@ -47,8 +48,8 @@ Column {
     width: parent.width
     implicitHeight: Style.space(34)
     radius: Style.cornerRadius
-    color: Style.hoverFillFor(root.foreground, Color.accent)
-    borderSpec: Border.controlSpec("normal", root.foreground, Color.accent)
+    color: Style.hoverFillFor(root.foreground, Commons.Color.accent)
+    borderSpec: Border.controlSpec("normal", root.foreground, Commons.Color.accent)
 
     // Beneath the buttons, which take their own clicks.
     CopyArea {

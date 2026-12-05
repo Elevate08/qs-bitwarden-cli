@@ -2,6 +2,7 @@ import QtQuick
 import Quickshell
 import Quickshell.Wayland
 import qs.Commons
+import qs.Commons as Commons
 import qs.Ui
 
 // A centered SSH authorization card on the bar's screen. The full-screen layer
@@ -101,7 +102,7 @@ PanelWindow {
 
   Rectangle {
     anchors.fill: parent
-    color: Color.menu.scrim
+    color: Commons.Color.menu.scrim
   }
 
   MouseArea {
@@ -115,8 +116,8 @@ PanelWindow {
     height: popup.cardHeight
     anchors.centerIn: parent
     radius: Style.cornerRadius
-    color: Color.popups.background
-    borderSpec: Border.surfaceSpec("popups", "border", Color.popups.border,
+    color: Commons.Color.popups.background
+    borderSpec: Border.surfaceSpec("popups", "border", Commons.Color.popups.border,
       Math.max(1, Style.space(2)))
     padding: Style.spacing.panelPadding
 

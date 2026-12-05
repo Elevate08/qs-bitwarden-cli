@@ -47,7 +47,9 @@ Shared helpers live in `tests/harness.js`: `loadModule()` evaluates a
 `.pragma library` file and exposes its top-level names, `createSuite()` records
 and reports checks, and `readPluginSource()` returns QML as text. The vault
 lives in `Service.qml` (loaded once per shell) and `Panel.qml` is the per-monitor
-view; for `Panel.qml`, `readPluginSource()` returns the vault followed by the
+view. `Service.qml` derives from `ServiceCore.qml`, a split that only keeps each
+file under the marketplace scanner's 512 KiB limit (`marketplace-limits.test.js`
+checks it), and `read("Service.qml")` returns both, base first. For `Panel.qml`, `readPluginSource()` returns the vault followed by the
 view with `root.vault.` folded back to `root.`, and `service-host.test.js` keeps
 that fold exact. `tests/legacy-keyring.js` writes the pre-envelope keyring
 entries that migration tests start from.

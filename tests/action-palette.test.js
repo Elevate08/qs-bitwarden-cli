@@ -312,7 +312,7 @@ function saving(open, screen) {
     v.detailItem === detail && v.items.length === 1 && v.items[0].id === existingRow.id
     && makePanel(v.items, v.detailItem).paletteItem("detail", existingRow.id) === v.detailItem)
 }
-const paletteConn = panel.slice(panel.indexOf("// Closed when the vault locks"), panel.indexOf("color: Color.menu.scrim"))
+const paletteConn = panel.slice(panel.indexOf("// Closed when the vault locks"), panel.indexOf("color: Commons.Color.menu.scrim"))
 {
   // That handler, run: same id stays open, another id or none closes.
   const run = (palette, detailItem) => {

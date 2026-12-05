@@ -1,5 +1,6 @@
 import QtQuick
 import qs.Commons
+import qs.Commons as Commons
 import qs.Ui
 import "BitwardenModel.js" as Model
 
@@ -61,7 +62,7 @@ Column {
     visible: vault.watchtowerError !== ""
     width: parent.width
     text: vault.watchtowerError
-    color: Color.urgent
+    color: Commons.Color.urgent
     font.family: panel.fontFamily
     font.pixelSize: Style.font.bodySmall
     wrapMode: Text.WordWrap
@@ -81,7 +82,7 @@ Column {
         visible: modelData.id !== "breached" || vault.breachRan || vault.breachBusy
         text: modelData.label + " (" + (screen.counts[modelData.id] || 0) + ")"
         selected: vault.watchtowerFilter === modelData.id
-        accent: Color.accent
+        accent: Commons.Color.accent
         fontFamily: panel.fontFamily
         fontSize: Style.font.caption
         onClicked: vault.setWatchtowerFilter(modelData.id)
@@ -143,7 +144,7 @@ Column {
           ? "Checking: " + vault.breachChecked + " of " + vault.breachTotal + " lookups"
           : vault.breachChecked + " of " + vault.breachTotal + " lookups checked"
             + (vault.breachFailed > 0 ? ", " + vault.breachFailed + " failed" : "")
-        color: vault.breachFailed > 0 ? Color.urgent : panel.dim
+        color: vault.breachFailed > 0 ? Commons.Color.urgent : panel.dim
         font.family: panel.fontFamily
         font.pixelSize: Style.font.caption
       }
@@ -154,7 +155,7 @@ Column {
       visible: vault.breachError !== ""
       width: parent.width
       text: vault.breachError
-      color: Color.urgent
+      color: Commons.Color.urgent
       font.family: panel.fontFamily
       font.pixelSize: Style.font.caption
       wrapMode: Text.WordWrap
@@ -199,7 +200,7 @@ Column {
           Rectangle {
             anchors.fill: parent
             radius: Style.cornerRadius
-            color: rowMouse.containsMouse ? Util.alpha(Color.accent, 0.12) : "transparent"
+            color: rowMouse.containsMouse ? Util.alpha(Commons.Color.accent, 0.12) : "transparent"
           }
 
           // A click opens the item, as from the list.
@@ -250,7 +251,7 @@ Column {
               textFormat: Text.PlainText
               width: parent.width
               text: row.modelData.badges.join("  ·  ")
-              color: row.modelData.rank <= 2 ? Color.urgent : panel.dim
+              color: row.modelData.rank <= 2 ? Commons.Color.urgent : panel.dim
               font.family: panel.fontFamily
               font.pixelSize: Style.font.caption
               wrapMode: Text.WordWrap

@@ -5,7 +5,13 @@ const fs = require("fs")
 const path = require("path")
 
 const repoRoot = path.join(__dirname, "..")
-const read = file => fs.readFileSync(path.join(repoRoot, file), "utf8")
+const readFile = file => fs.readFileSync(path.join(repoRoot, file), "utf8")
+
+// Service.qml derives from ServiceCore.qml (the split keeps each file under the
+// marketplace scanner's 512 KiB limit), so the service's text is both, base
+// first.
+const serviceFiles = ["ServiceCore.qml", "Service.qml"]
+const read = file => file === "Service.qml" ? serviceFiles.map(readFile).join("\n") : readFile(file)
 
 // Evaluates a QML JavaScript library and returns every top-level function and
 // variable it declares.
@@ -119,5 +125,5 @@ function qmlFiles(dir, out = []) {
   return out
 }
 
-module.exports = { repoRoot, read, qmlFiles, loadModule, readPluginSource, readView, viewFiles, functionBody, createSuite,
+module.exports = { repoRoot, read, serviceFiles, qmlFiles, loadModule, readPluginSource, readView, viewFiles, functionBody, createSuite,
   privateChain, privateScratchDir }

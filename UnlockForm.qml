@@ -1,5 +1,6 @@
 import QtQuick
 import qs.Commons
+import qs.Commons as Commons
 import qs.Ui
 
 // The lock-screen unlock controls (FIDO2, fingerprint, PIN, master password),
@@ -184,7 +185,7 @@ Column {
       anchors.horizontalCenter: parent.horizontalCenter
       text: form.method === "fido" ? "󰟵" : (form.fingerprintBusy ? "󰈷" : "󰌋")
       // Accent the key glyph on the PIN and password screens too.
-      color: Color.accent
+      color: Commons.Color.accent
       opacity: 0.85
       font.pixelSize: Style.space(38)
 
@@ -228,7 +229,7 @@ Column {
   FormNote {
     visible: form.method === "fido" && form.vault.fidoMessage !== ""
     text: form.vault.fidoMessage
-    color: form.fidoBusy ? Color.accent : form.panel.dim
+    color: form.fidoBusy ? Commons.Color.accent : form.panel.dim
     font.pixelSize: Style.font.bodySmall
   }
 
@@ -236,7 +237,7 @@ Column {
     visible: form.method === "fingerprint" && form.vault.fingerprintMessage !== ""
     text: form.vault.fingerprintMessage
     // Accented for the whole attempt, verification included.
-    color: form.fingerprintBusy ? Color.accent : form.panel.dim
+    color: form.fingerprintBusy ? Commons.Color.accent : form.panel.dim
     font.pixelSize: Style.font.bodySmall
   }
 
@@ -284,7 +285,7 @@ Column {
     iconText: form.vault.isUnlocking ? "󰑐" : "󰈷"
     iconSpinning: form.vault.isUnlocking
     selected: true
-    accent: Color.accent
+    accent: Commons.Color.accent
     fontFamily: form.panel.fontFamily
     focusable: form.buttonsFocusable
     enabled: !form.vault.isUnlocking && !form.vault.fingerprintScanning
@@ -300,7 +301,7 @@ Column {
     iconText: (form.vault.fidoAuthorized || form.vault.isUnlocking) ? "󰑐" : "󰟵"
     iconSpinning: form.vault.fidoAuthorized || form.vault.isUnlocking
     selected: true
-    accent: Color.accent
+    accent: Commons.Color.accent
     fontFamily: form.panel.fontFamily
     focusable: form.buttonsFocusable
     enabled: !form.vault.isUnlocking && !form.vault.fidoScanning
@@ -433,7 +434,7 @@ Column {
     iconText: form.busy || !form.canSubmit || form.waitingForHelper ? "󰑐" : "󰌋"
     iconSpinning: form.busy || !form.canSubmit || form.waitingForHelper
     selected: true
-    accent: Color.accent
+    accent: Commons.Color.accent
     fontFamily: form.panel.fontFamily
     focusable: form.buttonsFocusable
     enabled: !form.busy && form.canSubmit && !form.waitingForHelper

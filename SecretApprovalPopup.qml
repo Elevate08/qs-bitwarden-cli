@@ -2,6 +2,7 @@ import QtQuick
 import Quickshell
 import Quickshell.Wayland
 import qs.Commons
+import qs.Commons as Commons
 import qs.Ui
 
 // A centered card for a qs-bitwarden-run request (docs/secret-injection.md):
@@ -142,7 +143,7 @@ PanelWindow {
 
   Rectangle {
     anchors.fill: parent
-    color: Color.menu.scrim
+    color: Commons.Color.menu.scrim
   }
 
   MouseArea {
@@ -156,8 +157,8 @@ PanelWindow {
     height: popup.cardHeight
     anchors.centerIn: parent
     radius: Style.cornerRadius
-    color: Color.popups.background
-    borderSpec: Border.surfaceSpec("popups", "border", Color.popups.border,
+    color: Commons.Color.popups.background
+    borderSpec: Border.surfaceSpec("popups", "border", Commons.Color.popups.border,
       Math.max(1, Style.space(2)))
     padding: Style.spacing.panelPadding
 
@@ -229,7 +230,7 @@ PanelWindow {
                 textFormat: Text.PlainText
                 anchors.verticalCenter: parent.verticalCenter
                 text: "󰆍"
-                color: Color.accent
+                color: Commons.Color.accent
                 font.family: popup.panel.fontFamily
                 font.pixelSize: Style.font.body
               }
@@ -253,7 +254,7 @@ PanelWindow {
                 visible: popup.vault.secretPendingCount > 1
                 anchors.verticalCenter: parent.verticalCenter
                 text: "1 of " + popup.vault.secretPendingCount
-                color: Color.accent
+                color: Commons.Color.accent
                 font.family: popup.panel.fontFamily
                 font.pixelSize: Style.font.caption
                 font.bold: true
@@ -346,7 +347,7 @@ PanelWindow {
                   visible: picking || itemEntry.modelData.problem !== "" || itemEntry.modelData.reprompt
                   text: picking ? "More than one item has this name: pick the one to give"
                     : (itemEntry.modelData.problem !== "" ? itemEntry.modelData.problem : "Master password re-prompt")
-                  color: picking ? Color.accent : (itemEntry.modelData.problem !== "" ? popup.panel.urgent : Color.accent)
+                  color: picking ? Commons.Color.accent : (itemEntry.modelData.problem !== "" ? popup.panel.urgent : Commons.Color.accent)
                 }
 
                 Repeater {
@@ -361,10 +362,10 @@ PanelWindow {
                     width: itemEntry.width
                     height: choiceRow.implicitHeight + Style.space(12)
                     radius: Style.cornerRadius
-                    color: chosen ? Util.alpha(Color.accent, 0.18)
-                      : (choiceMouse.containsMouse || activeFocus ? Util.alpha(Color.popups.text, 0.08) : Util.alpha(Color.popups.text, 0.03))
+                    color: chosen ? Util.alpha(Commons.Color.accent, 0.18)
+                      : (choiceMouse.containsMouse || activeFocus ? Util.alpha(Commons.Color.popups.text, 0.08) : Util.alpha(Commons.Color.popups.text, 0.03))
                     border.width: chosen || activeFocus ? Math.max(1, Style.space(1)) : 0
-                    border.color: Color.accent
+                    border.color: Commons.Color.accent
                     opacity: armed ? 1 : 0.45
                     activeFocusOnTab: armed
                     Keys.forwardTo: [keyGuard]
@@ -389,7 +390,7 @@ PanelWindow {
                         item: choice.modelData.row
                         showWebsiteIcons: popup.vault.showWebsiteIcons
                         serverUrl: popup.vault.accountServer
-                        color: choice.chosen ? Color.accent : popup.panel.fg
+                        color: choice.chosen ? Commons.Color.accent : popup.panel.fg
                         fontFamily: popup.panel.fontFamily
                         size: Style.space(24)
                       }
@@ -426,7 +427,7 @@ PanelWindow {
                         anchors.verticalCenter: parent.verticalCenter
                         width: Style.space(18)
                         text: choice.chosen ? "󰄬" : ""
-                        color: Color.accent
+                        color: Commons.Color.accent
                         font.family: popup.panel.fontFamily
                         font.pixelSize: Style.font.body
                       }

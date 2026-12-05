@@ -1,5 +1,6 @@
 import QtQuick
 import qs.Commons
+import qs.Commons as Commons
 import qs.Ui
 import "BitwardenModel.js" as Model
 
@@ -36,7 +37,7 @@ Column {
         : (vault.sshAgentSetup.state === "error" ? "󰀪" : "󰅘")
       color: vault.sshAgentSetup.state === "error"
         ? panel.urgent
-        : (vault.sshAgentSetup.state === "enabled" && !vault.sshAgentSetup.busy ? Color.accent : panel.dim)
+        : (vault.sshAgentSetup.state === "enabled" && !vault.sshAgentSetup.busy ? Commons.Color.accent : panel.dim)
       font.family: panel.fontFamily
       font.pixelSize: Style.font.body
     }
@@ -101,7 +102,7 @@ Column {
     textFormat: Text.PlainText
     width: parent.width
     text: "  " + vault.sshRouting.terminalCheck
-    color: Color.accent
+    color: Commons.Color.accent
     font.family: panel.fontFamily
     font.pixelSize: Style.font.caption
     wrapMode: Text.WrapAnywhere

@@ -1190,7 +1190,7 @@ impl Inner {
             self.emit_raise(&state);
         } else if let Some(standing) = state.raise.standing.take() {
             self.emit(json!({
-                "type": "secretRequestClosed", "id": standing.id, "reason": "cancelled",
+                "type": "secretRequestClosed", "id": standing.id, "reason": "canceled",
             }));
         }
         true
@@ -1839,7 +1839,7 @@ fn exchange(
             }
             let session = wait_for_unlock(inner, id, &wake, stream, v, deadline)?;
             if client_gone(stream) && inner.unhold(id, false) {
-                return Err(failed("cancelled"));
+                return Err(failed("canceled"));
             }
             (session, Some(id))
         }
@@ -1863,7 +1863,7 @@ fn exchange(
                     && (held.is_some() || inner.terminal_on())
                     && tell_waiting(inner, stream, id, "approval", deadline).is_err()
                 {
-                    inner.withdraw(id, "cancelled", false);
+                    inner.withdraw(id, "canceled", false);
                     return Err(failed("the requesting program went away"));
                 }
                 let (decision, picks) = wait(inner, id, &answer, stream, v, deadline)?;
@@ -2047,8 +2047,8 @@ fn wait(
         match answer.recv_timeout(POLL) {
             Ok(Answer::Unavailable) => {
                 if v >= 2 && tell_waiting(inner, stream, id, "approval", deadline).is_err() {
-                    inner.withdraw(id, "cancelled", false);
-                    return Err(failed("cancelled"));
+                    inner.withdraw(id, "canceled", false);
+                    return Err(failed("canceled"));
                 }
             }
             Ok(told) => return settled(told).unwrap_or_else(|| Err(failed(inner.stale_reason()))),
@@ -2058,7 +2058,7 @@ fn wait(
                 if !expired && !client_gone(stream) {
                     continue;
                 }
-                let reason = if expired { "timeout" } else { "cancelled" };
+                let reason = if expired { "timeout" } else { "canceled" };
                 if !inner.withdraw(id, reason, expired) {
                     // Answered as it was withdrawn.
                     while let Ok(told) = answer.try_recv() {
@@ -2071,7 +2071,7 @@ fn wait(
                 return Err(if expired {
                     denied("no answer in the panel in time")
                 } else {
-                    failed("cancelled")
+                    failed("canceled")
                 });
             }
         }
@@ -2106,7 +2106,7 @@ fn wait_for_unlock(
             Ok(Wake::Unavailable) => {
                 if v >= 2 && tell_waiting(inner, stream, id, "unlock", deadline).is_err() {
                     inner.unhold(id, false);
-                    return Err(failed("cancelled"));
+                    return Err(failed("canceled"));
                 }
             }
             Err(RecvTimeoutError::Disconnected) => return Err(failed(inner.stale_reason())),
@@ -2125,7 +2125,7 @@ fn wait_for_unlock(
                     continue;
                 }
                 if inner.unhold(id, false) {
-                    return Err(failed("cancelled"));
+                    return Err(failed("canceled"));
                 }
                 // Woken or refused as it went.
                 return drained();

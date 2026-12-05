@@ -1,5 +1,6 @@
 import QtQuick
 import qs.Commons
+import qs.Commons as Commons
 import qs.Ui
 import "BitwardenModel.js" as Model
 
@@ -124,7 +125,7 @@ Column {
         width: parent.width
         height: loadingText.implicitHeight + Style.space(20)
         radius: Style.cornerRadius
-        color: Util.alpha(Color.popups.text, 0.06)
+        color: Util.alpha(Commons.Color.popups.text, 0.06)
 
         Text {
           id: loadingText
