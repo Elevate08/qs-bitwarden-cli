@@ -8,20 +8,9 @@
 
 const fs = require("fs")
 const path = require("path")
-const { createSuite, repoRoot, read, functionBody } = require("./harness")
+const { createSuite, repoRoot, read, functionBody, qmlFiles } = require("./harness")
 
 const { check, done } = createSuite("line-field")
-
-function qmlFiles(dir, out = []) {
-  for (const name of fs.readdirSync(dir)) {
-    if (name === "tests" || name === "node_modules" || name.startsWith(".")) continue
-    const full = path.join(dir, name)
-    const stat = fs.statSync(full)
-    if (stat.isDirectory()) qmlFiles(full, out)
-    else if (name.endsWith(".qml")) out.push(path.relative(repoRoot, full))
-  }
-  return out
-}
 
 const production = qmlFiles(repoRoot).filter(file => file !== "LineField.qml")
 for (const file of production) {

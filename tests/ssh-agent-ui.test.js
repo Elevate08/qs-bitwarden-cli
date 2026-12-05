@@ -546,7 +546,7 @@ check("a withdrawn request takes its prompt down",
 // program, both known before the vault read finishes. Waiting for the read
 // and only then asking is delay with nothing behind it.
 check("unlocking promotes the held request straight to an approval",
-  /function promoteUnlockToApproval\(\)[\s\S]{0,600}?showSshApproval\(raw\)/.test(panelSrc),
+  /function promoteUnlockToApproval\(\)[\s\S]{0,1200}?showSshApproval\(raw\)/.test(panelSrc),
   "unlocking never promotes the held request")
 check("the promotion happens as soon as the vault unlocks",
   /onStatusChanged:[\s\S]{0,200}?promoteUnlockToApproval\(\)/.test(panelSrc),

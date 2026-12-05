@@ -2244,13 +2244,9 @@ Item {
         return
       }
       dismissSecretPrompts()
-      // Closed by the helper itself. After a forget the panel may still
-      // want it open (the next unlock asks anyway); an error is not retried
-      // until the wish changes.
-      if (typeof message.reason === "string") {
-        secretSocketSent = "0"
-        if (message.reason === "forget") Qt.callLater(syncSecretSocket)
-      }
+      // Closed by the helper itself ("disabled", "exit"); an error is not
+      // retried until the wish changes.
+      if (typeof message.reason === "string") secretSocketSent = "0"
     } else if (message.type === "secretUnlockRequest") {
       if (!Model.isRequestId(message.id)) return
       if (!secretSocketWanted) {
@@ -2309,9 +2305,16 @@ Item {
   // Approved once, never a grant, and said at the desktop afterwards. A
   // name several items share needs a pick nobody is here to make: the
   // helper refuses it, saying to use the id, so nothing is said as given.
+  // An item that re-prompts for the master password is never approved
+  // unseen: that request waits for a terminal's approval, or is refused.
   function autoApproveSecretRequest(message) {
+    var view = Model.secretPromptView(message)
+    if (view.reprompt || view.items.some(function(entry) { return entry.reprompt })) {
+      refuseSecretOnLockedScreen(message.id)
+      return
+    }
     vaultHelperProc.write(Model.secretDecisionLine(message.id, "allowOnce"))
-    if (Model.secretPromptView(message).ambiguousCount === 0) {
+    if (view.ambiguousCount === 0) {
       Quickshell.execDetached(Model.secretAutoApprovedNoticeCommand(message))
     }
   }
@@ -4530,6 +4533,19 @@ Item {
     if (root.status !== "unlocked" || !root.sshUnlockRaw || root.sshPrompt) return
     // A listing is answered by the load itself; nothing to approve.
     if (root.sshUnlockRaw.reason === "list-identities") return
+    // No card may show (as after a terminal unlock under a locked screen,
+    // or in a cooldown): the requests that waited for the unlock are
+    // refused, not promoted.
+    if (!sshAgentMayPrompt()) {
+      sshAgentDecide(Model.sshAgentUnlockCancelledLine(root.sshUnlockRaw.requestId))
+      for (var i = 0; i < root.sshUnlockQueue.length; i++) {
+        if (root.sshUnlockQueue[i] && root.sshUnlockQueue[i].requestId) {
+          sshAgentDecide(Model.sshAgentUnlockCancelledLine(root.sshUnlockQueue[i].requestId))
+        }
+      }
+      dismissSshApproval()
+      return
+    }
     var raw = root.sshUnlockRaw
     root.sshPromotedOldId = raw.requestId
     root.sshPromotedRaw = raw
@@ -8780,8 +8796,9 @@ Item {
     if (exitCode === 0 && out && !keyDropped) {
       fingerprintFromEnvelope = false
       onUnlockSuccess(out)
-      // This epoch's unlock came from the terminal.
-      if (terminalRun && status === "unlocked") secretTerminalUnlockEpoch = vaultEpoch
+      // This epoch's unlock came from the terminal, under a screen not seen
+      // unlocked: one at an unlocked desktop is an ordinary unlock.
+      if (terminalRun && status === "unlocked" && !secretScreenAllowsPrompt()) secretTerminalUnlockEpoch = vaultEpoch
       if (terminalRun) finishSecretTerminalRun(terminalRun, status === "unlocked" ? "ok" : "failed")
     } else if (keyDropped || (exitCode === 0 && !err)) {
       if (terminalRun) finishSecretTerminalRun(terminalRun, "failed")

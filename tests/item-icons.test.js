@@ -21,7 +21,14 @@ const hosts = [
   ["https://user:pw@vault.example.org/", "vault.example.org"],
   ["github.com", "github.com"],          // no scheme, has a dot: a website
   ["github.com/login", "github.com"],
-  ["https://10.0.0.1/", "10.0.0.1"],
+  ["https://10.0.0.1/", ""],              // private and local addresses are never named
+  ["http://10.1:8080/", ""],
+  ["https://nas.local/", ""],
+  ["router.lan", ""],
+  ["https://git.corp.internal/", ""],
+  ["https://nas.home.arpa/", ""],
+  ["http://app.localhost/", ""],
+  ["https://site.test/", ""],
   ["https://example.com./", "example.com"],
   ["localhost", ""],                      // no dot
   ["https://localhost/", ""],

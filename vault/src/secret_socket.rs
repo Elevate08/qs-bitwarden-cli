@@ -598,11 +598,11 @@ impl TerminalGuard {
                 self.failures = self.failures.saturating_add(1);
                 self.retry_at = Some(now + Self::backoff(self.failures));
             }
-            TerminalOutcome::Failed | TerminalOutcome::ScreenLocked if answered => {
+            TerminalOutcome::Failed if answered => {
                 let floor = now + Self::backoff(self.failures.max(1));
                 self.retry_at = Some(self.retry_at.map_or(floor, |at| at.max(floor)));
             }
-            TerminalOutcome::Failed | TerminalOutcome::ScreenLocked => {}
+            TerminalOutcome::Failed => {}
         }
     }
 
@@ -1342,9 +1342,6 @@ impl Inner {
                 };
                 Err(Refusal::Retry(reason, state.guard.retry_in(now)))
             }
-            TerminalOutcome::ScreenLocked => Err(denied(
-                "the screen is locked: run your command; it will ask you to approve with your PIN",
-            )),
             TerminalOutcome::Failed if result.is_none() => {
                 Err(failed("the panel did not answer in time"))
             }

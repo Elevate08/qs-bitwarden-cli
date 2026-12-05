@@ -17,7 +17,7 @@
 //   node tests/e2e/ssh-lock.e2e.js
 
 const { createSuite } = require("../harness")
-const { createShell, sleep } = require("./shell")
+const { createShell, waitFor, helperPid } = require("./shell")
 const fs = require("fs")
 const path = require("path")
 const { spawnSync } = require("child_process")
@@ -27,18 +27,6 @@ const { check, done, failures } = createSuite("e2e-ssh-lock")
 if (spawnSync("ssh-keygen", ["-?"]).error) {
   console.error("e2e-ssh-lock: needs ssh-keygen")
   process.exit(1)
-}
-
-function childHelperPid(parent) {
-  for (const entry of fs.readdirSync("/proc")) {
-    if (!/^\d+$/.test(entry)) continue
-    try {
-      const stat = fs.readFileSync(`/proc/${entry}/stat`, "utf8")
-      const ppid = Number(stat.slice(stat.lastIndexOf(")") + 2).split(" ")[1])
-      if (ppid === parent && /^qs-bitwarden-va/.test(fs.readFileSync(`/proc/${entry}/comm`, "utf8"))) return Number(entry)
-    } catch (e) {}
-  }
-  return 0
 }
 
 const shell = createShell("e2e-ssh-lock", check, { env: { QSBW_E2E_SSH_AGENT: "1" } })
@@ -61,15 +49,6 @@ function sign(seconds = 10) {
   return () => (fs.existsSync(rc) && fs.readFileSync(rc, "utf8").trim() !== "" ? Number(fs.readFileSync(rc, "utf8")) : null)
 }
 
-function waitFor(poll, ms = 15000) {
-  for (let t = 0; t < ms; t += 100) {
-    const v = poll()
-    if (v !== null) return v
-    sleep(100)
-  }
-  return null
-}
-
 function cleanSigs() {
   for (const f of fs.readdirSync(shell.root)) if (f.endsWith(".sig")) fs.rmSync(path.join(shell.root, f))
 }
@@ -81,9 +60,9 @@ function signUnderGrant(label) {
   const first = sign()
   shell.expect(`${label}: the signature asks for approval`, s => s.ssh.prompt)
   shell.q("approveSsh", "300")
-  signed(`${label}: approved, the agent signs`, waitFor(first))
+  signed(`${label}: approved, the agent signs`, waitFor(first, 15000))
   cleanSigs()
-  signed(`${label}: inside the grant it signs again without asking`, waitFor(sign()))
+  signed(`${label}: inside the grant it signs again without asking`, waitFor(sign(), 15000))
   cleanSigs()
 }
 
@@ -94,7 +73,7 @@ function refusedAfterLock(label) {
   // Held for an unlock, so this client gives up after a few seconds.
   const poll = sign(3)
   shell.expect(`${label}: the agent asks for an unlock, not an approval`, s => s.ssh.unlock && !s.ssh.prompt)
-  const rc = waitFor(poll)
+  const rc = waitFor(poll, 15000)
   check(`${label}: the same client, inside its grant, gets no signature`, rc !== null && rc !== 0, `exit ${rc}`)
   // The client gave up, so the agent withdraws the request.
   shell.expect(`${label}: the unlock request goes with the client`, s => !s.ssh.unlock)
@@ -133,8 +112,8 @@ try {
   const before = statusRuns()
   fs.writeFileSync(path.join(data, "fake-status-delay"), "5")
   shell.q("refresh")
-  check("a status check is running", waitFor(() => (statusRuns() > before ? true : null)) === true, "")
-  const helper = childHelperPid(shell.pid())
+  check("a status check is running", waitFor(() => (statusRuns() > before ? true : null), 15000) === true, "")
+  const helper = helperPid(shell.pid())
   check("the helper runs under the shell", helper > 0, "")
   if (helper) process.kill(helper, "SIGKILL")
   fs.rmSync(path.join(data, "fake-status-delay"))

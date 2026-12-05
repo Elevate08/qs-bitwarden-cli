@@ -470,6 +470,18 @@ for (const line of [Model.sshAgentVaultLockedLine(3), Model.sshAgentLoggedOutLin
       [twin.sshPrompt.requestId, twin.sshNotifyRequestId].join(), "21,-1")
   }
 
+  // Unlocked from a terminal under a locked screen: nothing is promoted.
+  {
+    const locked = makeVault({ requestId: 1, raw: a })
+    Object.assign(locked, { status: "unlocked", sshPrompt: null, sshUnlockRaw: a, sshUnlockQueue: [unlockMessage(2)],
+      sshAgentMayPrompt() { return false } })
+    locked.promoteUnlockToApproval()
+    eq("an unlock no card may follow cancels the requests that waited for it, and shows none",
+      [locked.shownNew.length, locked.sshUnlockRaw, locked.sshUnlockQueue.length,
+        locked.writes.map(w => JSON.parse(w).type + JSON.parse(w).requestId).join("|")].join(),
+      "0,,0,unlock_cancelled1|unlock_cancelled2")
+  }
+
   // Each field that tells two requests apart is compared.
   const differing = [["fingerprint", "SHA256:Z"], ["pid", 99], ["processPath", "/tmp/x"],
     ["operation", "ssh-auth"], ["operationDetail", "file"], ["hostKey", "SHA256:" + "h".repeat(43)],

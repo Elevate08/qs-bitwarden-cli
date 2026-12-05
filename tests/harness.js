@@ -106,5 +106,18 @@ function createSuite(name) {
   return { check, eq, done, failures, get pass() { return pass } }
 }
 
-module.exports = { repoRoot, read, loadModule, readPluginSource, readView, viewFiles, functionBody, createSuite,
+// Every .qml file of the plugin under `dir` (outside tests/, node_modules and
+// dot directories), relative to the repo root.
+function qmlFiles(dir, out = []) {
+  for (const name of fs.readdirSync(dir)) {
+    if (name === "tests" || name === "node_modules" || name.startsWith(".")) continue
+    const full = path.join(dir, name)
+    const stat = fs.statSync(full)
+    if (stat.isDirectory()) qmlFiles(full, out)
+    else if (name.endsWith(".qml")) out.push(path.relative(repoRoot, full))
+  }
+  return out
+}
+
+module.exports = { repoRoot, read, qmlFiles, loadModule, readPluginSource, readView, viewFiles, functionBody, createSuite,
   privateChain, privateScratchDir }
