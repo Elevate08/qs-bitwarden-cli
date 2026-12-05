@@ -219,6 +219,15 @@ jobs:
         if: steps.found.outputs.any == 'yes'
         run: |
           set -euo pipefail
+          # A lone matching artifact is unpacked straight into candidate/,
+          # without its own folder: put it back in one, named for its arch.
+          if [ -f candidate/SHA256SUMS ]; then
+            set -- candidate/*-linux
+            [ "$#" -eq 1 ] && [ -d "$1" ] || { echo "::error::unexpected flat artifact layout"; exit 1; }
+            arch="${1#candidate/}"; arch="${arch%-linux}"
+            mkdir "candidate/helper-rebuild-$arch"
+            mv candidate/SHA256SUMS "$1" "candidate/helper-rebuild-$arch/"
+          fi
           staged=()
           for dir in candidate/helper-rebuild-*; do
             arch="${dir#candidate/helper-rebuild-}"

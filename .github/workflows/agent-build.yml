@@ -16,7 +16,7 @@ on:
   # A push that only creates a branch at a commit already on the remote
   # (cutting release/X.Y.Z from master) skips every job: that tree already
   # passed, and the branch's next push would cancel the run part-way,
-  # leaving cancelled checks on master's commit. A new branch pushed with
+  # leaving canceled checks on master's commit. A new branch pushed with
   # new commits lists them in `commits`, so it still runs. Only this
   # workflow's own push trigger is affected; release.yml's tag-push gates
   # run as `release` and are never skipped.
@@ -36,7 +36,7 @@ permissions:
 
 concurrency:
   # Scoped by calling workflow too, so a branch build and release.yml's gates
-  # never cancel each other. Release gates are never cancelled.
+  # never cancel each other. Release gates are never canceled.
   group: agent-build-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: ${{ github.workflow != 'release' }}
 
@@ -271,8 +271,8 @@ jobs:
             ( cd "$package" && cargo clippy --locked --all-targets -- -D warnings ) || exit 1
           done
 
-      - name: Dependency and licence policy
-        # Advisories, licences, registries and duplicates for a binary that
+      - name: Dependency and license policy
+        # Advisories, licenses, registries and duplicates for a binary that
         # holds private keys. `--config` is explicit (cargo-deny would otherwise
         # silently use defaults from agent/). The version is the one
         # release.yml installs, and the published static musl binary (not
@@ -373,7 +373,7 @@ jobs:
             echo "::warning::pacman attempt $attempt failed; retrying in $((attempt * 30))s"
             sleep $((attempt * 30))
           done
-          # Log what was installed, so behaviour changes can be traced.
+          # Log what was installed, so behavior changes can be traced.
           pacman -Q quickshell qt6-declarative nodejs argon2 jq diffutils openssh dbus gnome-keyring libsecret
 
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -463,7 +463,7 @@ jobs:
             qml6-module-qtquick-window \
             qml6-module-qtquick-controls \
             qml6-module-qtquick-templates
-          # Log the resolved versions, so behaviour changes can be traced.
+          # Log the resolved versions, so behavior changes can be traced.
           dpkg -l qt6-declarative-dev-tools qml6-module-qttest | tail -2
           # The import paths qmltestrunner searches, for debugging.
           /usr/lib/qt6/bin/qmltestrunner -help 2>&1 | head -3 || true

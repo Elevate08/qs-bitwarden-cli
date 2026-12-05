@@ -18,10 +18,10 @@ checkout qs-bitwarden-ssh-agent-aarch64-linux
 checkout qs-bitwarden-unlock-key-aarch64-linux
 checkout qs-bitwarden-vault-aarch64-linux
 checkout qs-bitwarden-run-aarch64-linux
-release-reports dependency-licences.json
-release-reports unlock-key-dependency-licences.json
-release-reports vault-dependency-licences.json
-release-reports secret-run-dependency-licences.json
+release-reports dependency-licenses.json
+release-reports unlock-key-dependency-licenses.json
+release-reports vault-dependency-licenses.json
+release-reports secret-run-dependency-licenses.json
 release-reports dependency-tree-x86_64-linux.txt
 release-reports unlock-key-dependency-tree-x86_64-linux.txt
 release-reports vault-dependency-tree-x86_64-linux.txt
