@@ -41,8 +41,8 @@ function fixture() {
     "editItemProc", "deleteItemProc", "createFolderProc", "syncProc"])
     c[proc] = { running: false, command: [] }
   for (const name of ["cancelEnvelopeUnlockJobs", "cancelPinentry", "resetPinentryChoice",
-    "cancelFingerprintUnlock", "cancelFaceUnlock", "cancelFidoUnlock", "stopLegacyMasterLookup",
-    "cancelAttachmentDownloads", "forgetVault", "resetItemForm", "dropVaultSecrets"]) c[name] = () => {}
+    "cancelFingerprintUnlock", "cancelFidoUnlock", "cancelAttachmentDownloads",
+    "forgetVault", "resetItemForm", "dropVaultSecrets"]) c[name] = () => {}
   c.Date = { now: () => c.now }
   c.root = c
   vm.createContext(c)
@@ -173,9 +173,9 @@ for (const proc of ["listProc", "listOrgsProc", "listFoldersProc", "createItemPr
   eq("dropping the vault forgets it", c.lastSyncAt, 0)
 
   const s = fixture()
-  for (const name of ["restartStaleStatusProbe", "cancelAuthPrewarm", "cancelFingerprintUnlock", "cancelFaceUnlock",
-    "cancelFidoUnlock", "abandonAuthSecrets", "ensureItemsFresh", "loadPendingMetadata", "resetAutoLockTimer",
-    "focusAppropriateField", "noteActiveAccount", "maybeMigrateLegacyFingerprint"]) s[name] = () => {}
+  for (const name of ["restartStaleStatusProbe", "cancelAuthPrewarm", "cancelFingerprintUnlock", "cancelFidoUnlock",
+    "abandonAuthSecrets", "ensureItemsFresh", "loadPendingMetadata", "resetAutoLockTimer", "focusAppropriateField",
+    "noteActiveAccount", "maybeMigrateLegacyFingerprint"]) s[name] = () => {}
   vm.runInContext(functionBody(source, "onStatusFinished"), s)
   Object.assign(s, { items: [], statusCheckAuthoritative: true, accountId: "", userEmail: "", loginEmail: "",
     initialSyncAttempted: true, Qt: { callLater() {} } })

@@ -27,26 +27,16 @@ function vault(extra) {
     Model, Qt: { callLater: f => f() },
     status: "locked", sshAuthSurfaceActive: true, pinReady: true, isUnlocking: false,
     pinUnlockSubmitted: false, pinBusy: false, pinEntry: "123456", pinUnlockError: "",
-    heldPinName: "",
-    fingerprintReady: true, fingerprintAuthorized: false, fingerprintMessage: "", fingerprintError: "",
-    faceReady: true, faceAuthorized: false, faceMessage: "", faceError: "",
-    pamUnlockKind: "fingerprint", fingerprintFromEnvelope: false, fingerprintStored: true,
-    legacyFingerprintStored: false, pendingUnlockFrom: "",
-    facePam: { active: false, abort() { this.active = false } },
-    facePamPreflightProc: { running: false, seq: 0, epoch: 0 },
-    keyringLookupMasterProc: { running: false, requestKind: "", requestSlot: "", requestEpoch: 0, command: null, capture: "" },
+    heldPinName: "", fingerprintAuthorized: false, fingerprintMessage: "", fingerprintError: "",
     loginSubmitted: false, unlockSubmitted: false, statusRecheckAfterUnlock: false, statusChecks: 0,
     quickUnlockAvailable: true, accountId: "id", activeSlot: "default", vaultEpoch: 3,
     envelopeSummary: { pin: {}, fingerprint: {} }, envelopeJobs: [], envelopeJob: null,
     envelopeProc: { running: false, outputHeld: true }, envelopeStdout: { text: "" },
-    logoutPending: false, allCredentialsClearPending: false, forgotten: [], unlocks: [], clearedCollectors: 0,
-    refreshes: 0, seq: 0,
+    logoutPending: false, allCredentialsClearPending: false, forgotten: [], seq: 0,
     pinUnlockProc: { running: false, runId: 0 },
     newHeldName() { return "pw" + (++this.seq) },
     forgetVaultSecret(name) { this.forgotten.push(name) },
-    unlockVaultWithPassword(pw) { this.unlocks.push(pw) },
-    refreshEnvelope() { this.refreshes++ },
-    clearProcessCollectorSoon() { this.clearedCollectors++ }, finishScrubRun() { return false },
+    clearProcessCollectorSoon() {}, finishScrubRun() { return false },
     envelopeTool() { return "/synthetic/tool" },
     envelopeAccount() { return { slot: "default", id: "id", server: "https://synthetic.invalid" } },
     runStatusCheck: () => { v.statusChecks++ },
@@ -55,8 +45,8 @@ function vault(extra) {
   v.root = v
   bind(v, ["forgetHeldPassword", "queueEnvelopeJob", "pumpEnvelopeJobs", "onEnvelopeJobExited",
     "authAttemptInFlight", "unlockJobInFlight", "envelopeUnlockJobPending", "recheckStatusAfterUnlock",
-    "onPinJobDropped", "submitPinUnlock", "releaseHeldPin", "openEnvelopeForPam", "onPamPasswordRetrieved",
-    "pamText", "startLegacyMasterLookup", "cancelEnvelopeUnlockJobs"])
+    "onPinJobDropped", "submitPinUnlock", "releaseHeldPin", "openEnvelopeForFingerprint",
+    "cancelEnvelopeUnlockJobs"])
   return v
 }
 
@@ -71,7 +61,7 @@ function vault(extra) {
   w.queueEnvelopeJob({ command: ["x"], writes: true })
   eq("a maintenance write is not an unlock attempt", w.authAttemptInFlight(), false)
   const f = vault()
-  f.openEnvelopeForPam("fingerprint")
+  f.openEnvelopeForFingerprint()
   eq("a fingerprint envelope open is an attempt in flight", f.authAttemptInFlight(), true)
   const l = vault({ pinUnlockSubmitted: true })
   eq("the legacy PIN run counts too", l.authAttemptInFlight(), true)
@@ -150,115 +140,12 @@ for (const how of ["queued", "running"]) {
 {
   const v = vault({ fingerprintAuthorized: true })
   v.envelopeProc.running = true
-  v.openEnvelopeForPam("fingerprint")
+  v.openEnvelopeForFingerprint()
   v.vaultEpoch += 1
   v.envelopeProc.running = false
   v.pumpEnvelopeJobs()
   eq("a dropped fingerprint open clears the authorization", v.fingerprintAuthorized, false)
   check("and says to try again", /interrupted/.test(v.fingerprintError), v.fingerprintError)
-}
-// --- openEnvelopeForPam drops stale/unready completions and never falls back -
-for (const kind of ["fingerprint", "face"]) {
-  for (const drop of ["unauthorized", "unready"]) {
-    const v = vault({ legacyFingerprintStored: true })
-    v[kind + "Authorized"] = true
-    v[kind + "Ready"] = true
-    v.openEnvelopeForPam(kind)
-    const heldName = v.envelopeJob.heldName
-    if (drop === "unauthorized") v[kind + "Authorized"] = false
-    else v[kind + "Ready"] = false
-    v.envelopeProc.running = false
-    v.onEnvelopeJobExited(0)
-    eq(`${kind} openEnvelopeForPam (${drop}, exit 0): no unlock`, v.unlocks.length, 0)
-    eq(`${kind} openEnvelopeForPam (${drop}, exit 0): Authorized cleared`, v[kind + "Authorized"], false)
-    check(`${kind} openEnvelopeForPam (${drop}, exit 0): held secret forgotten`,
-      v.forgotten.includes(heldName), v.forgotten.join())
-    eq(`${kind} openEnvelopeForPam (${drop}, exit 0): no legacy fallback`, v.keyringLookupMasterProc.running, false)
-
-    // Even on absent/7 with legacyFingerprintStored, must NOT fall back to startLegacyMasterLookup.
-    const fb = vault({ legacyFingerprintStored: true })
-    fb[kind + "Authorized"] = true
-    fb[kind + "Ready"] = true
-    fb.openEnvelopeForPam(kind)
-    if (drop === "unauthorized") fb[kind + "Authorized"] = false
-    else fb[kind + "Ready"] = false
-    fb.envelopeProc.running = false
-    fb.onEnvelopeJobExited(Model.envelopeExitCodes().absent)
-    eq(`${kind} openEnvelopeForPam (${drop}, absent): no legacy fallback`, fb.keyringLookupMasterProc.running, false)
-    eq(`${kind} openEnvelopeForPam (${drop}, absent): Authorized cleared`, fb[kind + "Authorized"], false)
-  }
-}
-
-// --- startLegacyMasterLookup refuses overlapping runs instead of hanging -----
-for (const kind of ["face", "fingerprint"]) {
-  const v = vault()
-  v[kind + "Authorized"] = true
-  v[kind + "Message"] = v.pamText(kind).name + " verified"
-  v.keyringLookupMasterProc.running = true
-  v.keyringLookupMasterProc.requestKind = "fingerprint"
-  v.keyringLookupMasterProc.requestSlot = "default"
-  v.keyringLookupMasterProc.requestEpoch = v.vaultEpoch
-  v.startLegacyMasterLookup(kind)
-  eq(`${kind} overlapping legacy lookup: clears Authorized`, v[kind + "Authorized"], false)
-  eq(`${kind} overlapping legacy lookup: clears verified message`, v[kind + "Message"], "")
-  check(`${kind} overlapping legacy lookup: reports busy error`, /busy/i.test(v[kind + "Error"]), v[kind + "Error"])
-}
-
-// --- keyringLookupMasterProc.onExited drops mismatched slot/epoch/auth/ready -
-{
-  const procIdx = service.indexOf("id: keyringLookupMasterProc")
-  const exitIdx = service.indexOf("onExited:", procIdx)
-  const openBrace = service.indexOf("{", exitIdx)
-  let depth = 0, exitBody = ""
-  for (let i = openBrace; i < service.length; i++) {
-    if (service[i] === "{") depth++
-    else if (service[i] === "}" && --depth === 0) { exitBody = service.slice(openBrace + 1, i); break }
-  }
-  const runLookupExited = (v, exitCode, heldRef) => {
-    const proc = v.keyringLookupMasterProc
-    const stdout = { text: "" }
-    v.heldOutput = () => heldRef
-    new Function("root", "keyringLookupMasterProc", "keyringLookupMasterStdout", "exitCode",
-      "with(keyringLookupMasterProc){" + exitBody + "}")(v, proc, stdout, exitCode)
-  }
-  for (const [label, mutate] of [
-    ["empty requestKind", v => { v.keyringLookupMasterProc.requestKind = "" }],
-    ["mismatched slot", v => { v.activeSlot = "other-slot" }],
-    ["mismatched epoch", v => { v.vaultEpoch += 1 }],
-    ["unauthorized", v => { v.faceAuthorized = false }],
-    ["unready", v => { v.faceReady = false }],
-  ]) {
-    const v = vault({ faceAuthorized: true, faceReady: true })
-    v.startLegacyMasterLookup("face")
-    const heldName = v.keyringLookupMasterProc.capture.slice(7)
-    mutate(v)
-    runLookupExited(v, 0, Model.heldSecretRef(heldName))
-    eq(`legacy lookup exit (${label}): no unlock`, v.unlocks.length, 0)
-    check(`legacy lookup exit (${label}): held secret forgotten`,
-      v.forgotten.includes(heldName), v.forgotten.join())
-    eq(`legacy lookup exit (${label}): request fields reset`,
-      v.keyringLookupMasterProc.requestKind + "|" + v.keyringLookupMasterProc.requestSlot + "|" + v.keyringLookupMasterProc.requestEpoch, "||0")
-    check(`legacy lookup exit (${label}): collector cleared`, v.clearedCollectors >= 1, String(v.clearedCollectors))
-    if (label !== "empty requestKind") {
-      eq(`legacy lookup exit (${label}): faceAuthorized cleared`, v.faceAuthorized, false)
-    }
-  }
-  // Happy path accepts the held password and unlocks once.
-  const ok = vault({ faceAuthorized: true, faceReady: true })
-  ok.startLegacyMasterLookup("face")
-  const okRef = Model.heldSecretRef(ok.keyringLookupMasterProc.capture.slice(7))
-  runLookupExited(ok, 0, okRef)
-  eq("legacy lookup exit (valid): unlocks once", ok.unlocks.length, 1)
-  eq("legacy lookup exit (valid): passes held ref", ok.unlocks[0], okRef)
-  eq("legacy lookup exit (valid): forgotten list empty", ok.forgotten.length, 0)
-  // Failure path clears Authorized, clears Message, sets Error.
-  const fail = vault({ faceAuthorized: true, faceReady: true, faceMessage: "Face verified" })
-  fail.startLegacyMasterLookup("face")
-  runLookupExited(fail, 1, "")
-  eq("legacy lookup exit (non-zero): clears Authorized", fail.faceAuthorized, false)
-  eq("legacy lookup exit (non-zero): clears fingerprintStored", fail.fingerprintStored, false)
-  eq("legacy lookup exit (non-zero): clears faceMessage", fail.faceMessage, "")
-  check("legacy lookup exit (non-zero): writes faceError", /unavailable/i.test(fail.faceError), fail.faceError)
 }
 
 // --- a remembered session is not trusted until bw status says so -------------

@@ -97,10 +97,6 @@ Column {
     panel: screen.panel
     vault: screen.vault
     buttonsFocusable: true
-    // Passive face unlock requires an explicit click or selection on
-    // unsolicited SSH unlock requests so background ssh/git fetch cannot
-    // silently unlock the vault while the user happens to look at the screen.
-    autoArmPassive: false
     // Nothing to unlock until `bw status` answers; the "Checking vault
     // status..." box says so. Focus follows the fields in.
     fieldsOffered: screen.vault.status === "locked"

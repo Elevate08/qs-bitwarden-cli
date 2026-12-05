@@ -147,7 +147,7 @@ if (fs.existsSync(sample)) {
 // Only quick unlock depends on it
 // -------------------------------------------------------------------------
 
-for (const key of ["fingerprintUnlock", "faceUnlock", "pinUnlock", "fidoUnlock"]) {
+for (const key of ["fingerprintUnlock", "pinUnlock", "fidoUnlock"]) {
   eq(`${key} goes through the unlock tool`, Model.isQuickUnlockSetting(key), true)
 }
 for (const key of ["rememberSession", "sshAgentEnabled", "autoLockMinutes"]) {

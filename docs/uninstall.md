@@ -8,12 +8,9 @@ FIFO and routing file with it, turning secret injection off removes its
 `~/.local/bin/qs-bitwarden-run` link and its shell wrapper files (disconnect
 bash or zsh there first, if you connected them), and the button clears the keyring entries, the
 learned suggestions, the exported public keys and the sign-ins of any accounts
-added beside the first. If you set up face unlock, also run
-`scripts/setup-face-pam.sh --remove` from the plugin's folder before removing
-the plugin to delete `/etc/pam.d/qs-bitwarden-face` (it asks before running
-`sudo`). Turning **Unlock with face** off while fingerprint is off clears the stored password envelope, and so does **Remove Plugin Data**. (If you turned on **Start bw faster with Node's
+added beside the first. (If you turned on **Start bw faster with Node's
 compile cache**, its directory of compiled code, which holds no account or
-vault data, stays; the last command below shows where it is.) These steps have to happen before
+vault data, stays; the last command below shows where it is.) Both have to happen before
 the next step, because `omarchy plugin remove` has no uninstall hook -- once
 the folder is gone there is no code left to run.
 
@@ -21,7 +18,7 @@ the folder is gone there is no code left to run.
 omarchy plugin remove io.github.elevate08.qs-bitwarden-cli
 ```
 
-That removes the plugin folder and its bar entry. If you skipped the steps
+That removes the plugin folder and its bar entry. If you skipped the two steps
 above, or you are cleaning up after a plugin that is already gone, this is the
 same work by hand:
 
@@ -57,11 +54,6 @@ rm -f ~/.config/qs-bitwarden/shell-plugins.json ~/.config/qs-bitwarden/shell-plu
 rmdir ~/.config/qs-bitwarden 2>/dev/null
 rm -f ~/.config/fish/conf.d/qs-bitwarden-plugins.fish
 
-# Face unlock PAM service, if you set it up. Prefer running
-# scripts/setup-face-pam.sh --remove from the plugin directory before removing
-# the plugin; if the plugin directory is already gone, remove the file directly:
-sudo rm -f /etc/pam.d/qs-bitwarden-face
-
 # Node's compiled-code cache for bw, if you had that setting on (no account
 # or vault data): the directory qs-bitwarden-cli in your cache home. The
 # plugin only uses it when it holds nothing but node-compile-cache, and
@@ -96,10 +88,8 @@ and a `.qsbw-` staging directory inside your download folder, which exists only
 for the length of an attachment download and is removed however that download
 ends. Saved attachments themselves stay where you saved them, mode `600`.
 
-Beyond those (including `/etc/pam.d/qs-bitwarden-face`, the one root-owned file,
-written only if you ran `scripts/setup-face-pam.sh`), the plugin writes nothing
-outside the paths above and your `shell.json` entry, and it never modifies your
-Bitwarden vault on removal. Your vault is untouched -- log out of the `bw` CLI
-separately with `bw logout` if you also want that cleared.
+Beyond those, the plugin writes nothing outside the paths above and your
+`shell.json` entry, and it never modifies your Bitwarden vault on removal. Your vault is untouched -- log
+out of the `bw` CLI separately with `bw logout` if you also want that cleared.
 
 ---

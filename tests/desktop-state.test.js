@@ -24,8 +24,8 @@ if (focus) {
   check('never includes field contents', !JSON.stringify(state).includes('secret-canary'), '')
 }
 const root = { status: 'locked', currentScreen: 'locked', opened: true, pinentryActive: false,
-  isUnlocking: false, pinReady: true, fingerprintReady: false, faceReady: true, fidoReady: true,
-  fingerprintScanning: false, faceScanning: true, fidoScanning: false, typedSecretEntry: 'pinentry',
+  isUnlocking: false, pinReady: true, fingerprintReady: false, fidoReady: true,
+  fingerprintScanning: false, fidoScanning: false, typedSecretEntry: 'pinentry',
   autoSyncMinutes: 15, lastSyncAt: 5, lastSyncAttemptAt: 6, isSyncing: false,
   autoSyncReloadPending: false, autoSyncIdle: () => true,
   masterPassword: 'secret-canary', accountId: 'secret-canary',
@@ -36,8 +36,6 @@ if (state) {
   const raw = state(); const result = JSON.parse(raw)
   eq('reports lock state', result.status, 'locked')
   eq('reports real hardware readiness', result.fidoReady, true)
-  eq('reports face readiness', result.faceReady, true)
-  eq('reports face scanning state', result.faceScanning, true)
   eq('reports auto-sync health', [result.lastSyncAt, result.autoSyncIdle].join(), '5,true')
   eq('reports each view', result.views.length, 2)
   eq('headless view is supported', result.views[1], null)
