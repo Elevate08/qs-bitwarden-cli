@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+### Changed
+
+- **qs-bitwarden-run says "canceled" either way.** A request the vault
+  helper withdrew printed "cancelled" while a canceled terminal prompt said
+  "canceled"; the helper now uses the American spelling too.
+
 ## [2.0.0] - 2026-12-05
 
 ### Added
