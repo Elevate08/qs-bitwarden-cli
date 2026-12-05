@@ -66,9 +66,6 @@ eq("helper command is empty without a plugin dir", Model.sshAgentHelperCommand("
 const env = Model.sshAgentHelperEnv("/run/user/1000")
 eq("helper environment carries only XDG_RUNTIME_DIR", Object.keys(env).sort().join(","), "XDG_RUNTIME_DIR")
 eq("helper environment points at the runtime dir", env.XDG_RUNTIME_DIR, "/run/user/1000")
-for (const banned of ["PATH", "HOME", "BW_SESSION", "BW_PASSWORD", "QSBW_SECRET", "SSH_AUTH_SOCK"]) {
-  check("helper environment omits " + banned, !(banned in env), JSON.stringify(env))
-}
 eq("helper environment refuses a relative runtime dir", Model.sshAgentHelperEnv("run/user/1000"), null)
 eq("helper environment refuses an empty runtime dir", Model.sshAgentHelperEnv(""), null)
 
@@ -99,9 +96,9 @@ eq("a non-object line fails closed", Model.parseAgentEvent('"ready"').code, "MAL
 eq("a ready missing its socket path fails closed",
   Model.parseAgentEvent('{"v":1,"type":"ready","fifoPath":"/f","agentVersion":"1"}').code, "MALFORMED")
 
-const overlong = '{"v":1,"type":"error","message":"' + "x".repeat(Model.sshAgentMaxLineBytes()) + '"}'
+const overlong = '{"v":1,"type":"error","message":"' + "x".repeat(Model.SSH_AGENT_MAX_LINE_BYTES) + '"}'
 eq("an overlong line fails closed before parsing", Model.parseAgentEvent(overlong).code, "LINE_TOO_LONG")
-const multibyte = '{"v":1,"type":"error","message":"' + "é".repeat(Model.sshAgentMaxLineBytes() - 100) + '"}'
+const multibyte = '{"v":1,"type":"error","message":"' + "é".repeat(Model.SSH_AGENT_MAX_LINE_BYTES - 100) + '"}'
 eq("the line cap counts bytes, not characters", Model.parseAgentEvent(multibyte).code, "LINE_TOO_LONG")
 const justUnder = JSON.stringify({ v: 1, type: "error", code: "X", message: "y".repeat(1024), recoverable: true })
 eq("a line under the cap still parses", Model.parseAgentEvent(justUnder).ok, true)
@@ -246,7 +243,7 @@ let loop = Model.sshAgentInitialState()
 let loopActions = []
 let clock = 0
 loop = Model.sshAgentReduce(loop, { kind: "enabled", value: true, nowMs: clock }).state
-for (let i = 0; i < Model.sshAgentMaxRestarts() + 2; i++) {
+for (let i = 0; i < Model.SSH_AGENT_MAX_RESTARTS + 2; i++) {
   clock += 10
   loop = Model.sshAgentReduce(loop, { kind: "started", nowMs: clock }).state
   clock += 10
@@ -262,7 +259,7 @@ eq("a crash loop is reported", loop.errorCode, "CRASH_LOOP")
 check("a crash loop leaves the gate closed", loop.gateOpen === false, JSON.stringify(loop))
 eq("a crash loop schedules no further restart", loopActions[loopActions.length - 1].restartInMs, -1)
 check("a crash loop is bounded by the restart cap",
-  loopActions.filter(a => a.restartInMs > 0).length === Model.sshAgentMaxRestarts(),
+  loopActions.filter(a => a.restartInMs > 0).length === Model.SSH_AGENT_MAX_RESTARTS,
   String(loopActions.filter(a => a.restartInMs > 0).length))
 
 const failedIgnores = drive(loop, [
@@ -280,7 +277,7 @@ check("a failed supervisor starts nothing", failedIgnores.actions.every(a => !a.
   let scheduled = 0
   let t = 0
   crashy = Model.sshAgentReduce(crashy, { kind: "enabled", value: true, nowMs: t }).state
-  for (let i = 0; i < Model.sshAgentMaxRestarts() + 3; i++) {
+  for (let i = 0; i < Model.SSH_AGENT_MAX_RESTARTS + 3; i++) {
     t += 10
     crashy = Model.sshAgentReduce(crashy, { kind: "started", nowMs: t }).state
     t += 10
@@ -296,7 +293,7 @@ check("a failed supervisor starts nothing", failedIgnores.actions.every(a => !a.
   }
   eq("a helper that handshakes then dies still trips the bound", crashy.phase, "failed")
   eq("that loop is reported as a crash loop", crashy.errorCode, "CRASH_LOOP")
-  eq("that loop is bounded by the same restart cap", scheduled, Model.sshAgentMaxRestarts())
+  eq("that loop is bounded by the same restart cap", scheduled, Model.SSH_AGENT_MAX_RESTARTS)
   check("that loop leaves the gate closed", crashy.gateOpen === false, JSON.stringify(crashy))
 }
 
@@ -323,7 +320,7 @@ check("the gate stays closed and nothing is claimed", elsewhere.state.gateOpen =
   && elsewhere.state.socketPath === "" && elsewhere.state.fifoPath === "", JSON.stringify(elsewhere.state))
 
 let patient = elsewhere.state
-for (let i = 0; i < Model.sshAgentMaxRestarts() * 3; i++) {
+for (let i = 0; i < Model.SSH_AGENT_MAX_RESTARTS * 3; i++) {
   patient = Model.sshAgentReduce(patient, { kind: "restartTimer", nowMs: 10 + i * 2 }).state
   patient = Model.sshAgentReduce(patient, { kind: "started", nowMs: 11 + i * 2 }).state
   patient = Model.sshAgentReduce(patient, { kind: "exited", exitCode: 1, lockHeld: true, nowMs: 12 + i * 2 }).state
@@ -612,25 +609,18 @@ async function processTests() {
 const panelSrc = ["Panel.qml", "SshAgentSettings.qml", "SshApprovalScreen.qml"]
   .map(readPluginSource)
   .join("\n")
-check("the supervisor Process is tracked, not detached",
-  !/execDetached\([^)]*sshAgent/i.test(panelSrc), "found execDetached for the ssh agent")
-check("the supervisor keeps stdin open", /id:\s*sshAgentProc[\s\S]{0,400}?stdinEnabled:\s*true/.test(panelSrc),
-  "sshAgentProc has no stdinEnabled: true")
-check("the supervisor parses stdout by line from startup",
-  /id:\s*sshAgentProc[\s\S]{0,600}?stdout:\s*SplitParser/.test(panelSrc),
-  "sshAgentProc has no SplitParser attached")
+check("the supervisor keeps stdin open and parses stdout by line from startup",
+  /id:\s*sshAgentProc[\s\S]{0,400}?stdinEnabled:\s*true[\s\S]{0,200}?stdout:\s*SplitParser/.test(panelSrc),
+  "sshAgentProc has no open stdin or no SplitParser attached")
 check("the supervisor uses a minimal environment",
   /id:\s*sshAgentProc[\s\S]{0,600}?clearEnvironment:\s*true/.test(panelSrc),
   "sshAgentProc does not clear its environment")
 
 // The helper removes its socket and FIFO when its control channel closes, not
 // on a signal, so stopping asks first.
-check("stopping the helper closes its control channel first",
-  /function stopSshAgentHelper\(\)[\s\S]{0,600}?stdinEnabled = false/.test(panelSrc),
-  "the stop path never closes stdin")
-check("stopping the helper sends the shutdown line",
-  /function stopSshAgentHelper\(\)[\s\S]{0,600}?sshAgentShutdownLine\(\)/.test(panelSrc),
-  "the stop path never sends shutdown")
+check("stopping the helper sends the shutdown line, then closes its control channel",
+  /function stopSshAgentHelper\(\)[\s\S]{0,600}?sshAgentShutdownLine\(\)\)\s*sshAgentProc\.stdinEnabled = false/.test(panelSrc),
+  "the stop path never sends shutdown or never closes stdin")
 check("termination is a backstop behind a grace period",
   /sshAgentTerminateTimer[\s\S]{0,300}?onTriggered:\s*if \(sshAgentProc\.running\) sshAgentProc\.running = false/.test(panelSrc),
   "nothing terminates a helper that ignores the shutdown request")

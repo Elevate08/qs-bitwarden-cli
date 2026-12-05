@@ -2,13 +2,17 @@
 //! cannot write the session key or the decrypted items into a core dump.
 //!
 //! The panel starts this as a child and talks to it only on stdin/stdout:
-//! no socket, no FIFO, no port. It runs the panel's `bw` commands with the
+//! no FIFO, no port, and no socket unless the panel opens the opt-in secret
+//! socket for `qs-bitwarden-run` (`secret_socket`, docs/secret-injection.md). It runs the panel's `bw` commands with the
 //! session key added to their environment, keeps each item's secrets, and
 //! answers for one item, one password copy or auto-type, one TOTP code or
 //! one search at a time. See docs/vault-helper.md.
 
 pub mod assuan;
+pub mod audit;
 pub mod control;
+pub mod peer;
+pub mod secret_socket;
 pub mod store;
 pub mod totp;
 
@@ -53,6 +57,37 @@ pub fn self_test() -> Result<(), &'static str> {
         .ok_or("a vault read was not understood")?;
     if out.contains("secret-") || vault.item("x").is_none() {
         return Err("a secret would reach the panel");
+    }
+    // Not the shape of a vault read: nothing of it may be handed on, and
+    // what is held stays.
+    let other = r#"{"items":[],"sshKeys":[],"data":[{"login":{"password":"secret-d"}}]}"#;
+    if vault.strip_vault(other, true).is_some() || vault.item("x").is_none() {
+        return Err("an unrecognised vault read was not refused");
+    }
+    let key = r#"{"items":[{"id":"k","sshKey":{"privateKey":"secret-e"}}],"sshKeys":[{"id":"s","privateKey":"secret-f"}]}"#;
+    let out = vault
+        .strip_vault(key, true)
+        .ok_or("a vault read was not understood")?;
+    if out.contains("secret-")
+        || [vault.item("k"), vault.item("s")]
+            .iter()
+            .any(|held| held.is_none_or(|item| item.contains("secret-")))
+    {
+        return Err("an SSH private key would reach the panel");
+    }
+    let held = [serde_json::json!({"id":"w","type":1,"login":{"password":"secret-g"}})];
+    let today = audit::date_from_unix(0);
+    if audit::audit(&held, today).to_string().contains("secret-")
+        || audit::breach_prefixes(&held).iter().any(|p| p.len() != 5)
+    {
+        return Err("the audit would hand a password on");
+    }
+    // What the secret socket's card shows of a program and of a reference.
+    if peer::visible_text("/tmp/\u{202e}x") != "/tmp/\\u202ex"
+        || store::RefField::parse("custom:API_KEY").is_none()
+        || store::RefField::parse("login.password").is_some()
+    {
+        return Err("secret references are not checked as written");
     }
     Ok(())
 }

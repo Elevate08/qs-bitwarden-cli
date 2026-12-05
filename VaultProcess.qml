@@ -17,7 +17,8 @@ Item {
   property bool running: false
   property VaultCollector stdout: null
   property VaultCollector stderr: null
-  // "plain" | "session" | "vault" | "vaultMerge" | "secret:<name>" |
+  // "plain" | "session" | "vault" (staged by a helper that can, see `staged`)
+  // | "vaultMerge" | "secret:<name>" |
   // "pinentry:<name>" (the answer of Model.pinentryCommand(), held decoded)
   property string capture: "plain"
   // Add BW_SESSION.
@@ -30,6 +31,15 @@ Item {
   property bool sessionHeld: false
   // Whether a `secret:<name>` capture kept the output.
   property bool outputHeld: false
+  // The id the helper staged this run's list under, 0 if it staged none:
+  // for vault.commitStagedList() or discardStagedList(). An id, no vault data.
+  property int staged: 0
+  // The staged id the helper was asked to take and has not answered for, 0 if
+  // none: the list is not read again until it has (vault.commitStagedList()).
+  property int committing: 0
+  // The vault never sent this run (vault.refuseVaultStart()): its exit says
+  // nothing about what it was given. Until the next start.
+  property bool refused: false
 
   signal started()
   signal exited(int exitCode, int exitStatus)
@@ -48,8 +58,10 @@ Item {
 
   function start() {
     startSeq += 1
+    refused = false
     sessionHeld = false
     outputHeld = false
+    staged = 0
     // A lock's scrub (Model.scrubCommand()): here it is only clearing text.
     if (Model.isScrubCommand(command)) {
       if (stdout) stdout.text = ""
@@ -57,6 +69,7 @@ Item {
       local.command = Model.scrubCommand()
       local.environment = ({})
       runId = -1
+      localStarted = false
       local.running = true
       return
     }
@@ -82,8 +95,12 @@ Item {
       return
     }
     runId = -1
+    localStarted = false
+    // The environment first: nothing may start this command with the one
+    // the last run left. Built before this start, perhaps well before
+    // (vault.bwEnvAtStart()).
+    local.environment = vault.bwEnvAtStart(env)
     local.command = cmd
-    local.environment = env
     local.stdinEnabled = stdinText !== ""
     local.running = true
   }
@@ -107,8 +124,21 @@ Item {
     if (local.running) local.running = false
   }
 
+  // Whether the local run in flight got as far as starting. One that could
+  // not (no such program, no more processes) is reported by Quickshell as
+  // `running` going back to false, with neither started() nor exited().
+  property bool localStarted: false
+
   Process {
     id: local
+    onRunningChanged: {
+      // Ended here as a command that was not found, so the caller's exit
+      // handler runs and whatever waits for this process is not stranded.
+      if (!running && proc.runId === -1 && !proc.localStarted) {
+        local.environment = ({})
+        proc.finish(127, "", "The command could not be started.", false, false)
+      }
+    }
     stdout: StdioCollector { id: localOut; waitForEnd: true }
     stderr: StdioCollector { id: localErr; waitForEnd: true }
     onStarted: {
@@ -116,12 +146,17 @@ Item {
         write(proc.stdinText)
         stdinEnabled = false
       }
+      proc.localStarted = true
       proc.started()
     }
     onExited: function(exitCode, exitStatus) {
       var scrub = Model.isScrubCommand(command)
       var out = localOut.text
       var err = localErr.text
+      // A settled run keeps no environment (a password, the session key):
+      // dropped before the caller hears of the exit and can start the next,
+      // which sets its own (launchLocal()).
+      local.environment = ({})
       // The copies here were only the way in; the caller's collector keeps them.
       if (!scrub) Qt.callLater(function() {
         if (local.running) return

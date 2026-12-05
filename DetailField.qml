@@ -24,9 +24,12 @@ Column {
   property string shortcutHint: ""
   property string revealHint: ""
   property string copyIcon: "󰈙"
+  // Just copied: the field is tinted and says so.
+  property bool copied: false
 
   signal copyRequested()
   signal revealToggled()
+  signal largeTypeRequested()
 
   readonly property bool masked: root.sensitive && !root.revealed
 
@@ -46,6 +49,13 @@ Column {
     radius: Style.cornerRadius
     color: Style.hoverFillFor(root.foreground, Color.accent)
     borderSpec: Border.controlSpec("normal", root.foreground, Color.accent)
+
+    // Beneath the buttons, which take their own clicks.
+    CopyArea {
+      foreground: root.foreground
+      copied: root.copied
+      onClicked: root.copyRequested()
+    }
 
     Row {
       anchors.fill: parent
@@ -68,6 +78,11 @@ Column {
         anchors.verticalCenter: parent.verticalCenter
         spacing: Style.space(4)
 
+        CopiedBadge {
+          visible: root.copied
+          font.family: root.fontFamily
+        }
+
         PanelActionButton {
           visible: root.sensitive
           iconText: root.revealed ? "󰈉" : "󰈈"
@@ -76,6 +91,14 @@ Column {
             + (root.revealHint === "" ? "" : " (" + root.revealHint + ")"))
           fontFamily: root.fontFamily
           onClicked: root.revealToggled()
+        }
+
+        PanelActionButton {
+          visible: root.sensitive
+          iconText: "󰬴"
+          tooltipText: "Large Type"
+          fontFamily: root.fontFamily
+          onClicked: root.largeTypeRequested()
         }
 
         PanelActionButton {

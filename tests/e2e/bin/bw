@@ -2,6 +2,9 @@
 # Fake bw: one account per data directory, like the real one.
 d="${BITWARDENCLI_APPDATA_DIR:-$HOME/.config/Bitwarden CLI}"
 printf '%s\t%s\n' "${BITWARDENCLI_APPDATA_DIR:-<own>}" "$*" >> "$FAKE_BW_LOG"
+# What reached this `bw` as Node's compile cache, in a log of its own (the
+# call log's lines are matched to their end): "<unset>" for none.
+printf '%s\t%s\t%s\n' "${NODE_COMPILE_CACHE-<unset>}" "${BITWARDENCLI_APPDATA_DIR:-<own>}" "$*" >> "$FAKE_BW_LOG.cache"
 mkdir -p "$d"
 state="$d/fake-state"; sess="$d/fake-session"
 logged_in() { [ -f "$state" ]; }
@@ -51,6 +54,8 @@ case "$1" in
         printf '[{"object":"item","id":"item-%s","organizationId":null,"folderId":null,"type":1,"name":"Login of %s","notes":%s,"favorite":false,"reprompt":%s,"login":{"username":"%s","password":"%s","totp":null,"uris":[]},"collectionIds":[],"revisionDate":"2026-01-01T00:00:00.000Z"}' "$(field id)" "$(field email)" "$(if [ -s "$d/fake-item-notes" ]; then printf '"%s"' "$(cat "$d/fake-item-notes")"; else printf null; fi)" "$(if [ -e "$d/fake-item-reprompt" ]; then printf 1; else printf 0; fi)" "$(field email)" "$(cat "$d/fake-item-password" 2>/dev/null || printf x)"
         # An SSH key item, for the agent's tests: one bw item as JSON.
         if [ -s "$d/fake-ssh-item" ]; then printf ','; cat "$d/fake-ssh-item"; fi
+        # More items, for tests that need them: bw items as JSON, comma-separated.
+        if [ -s "$d/fake-extra-items" ]; then printf ','; cat "$d/fake-extra-items"; fi
         printf ']' ;;
       *) echo '[]' ;;
     esac ;;

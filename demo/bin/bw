@@ -39,12 +39,22 @@ sys.stdout.write(json.dumps(out))"; }
 # `unauthenticated` drives the login screen, `locked` the unlock screen.
 DEMO_STATUS="${QSBW_DEMO_STATUS:-unlocked}"
 
+# Proof for capture.sh that the shell on screen is the fixture one: it refuses
+# to type or take a shot until this log shows the shim was called. Only the
+# subcommand is written, never an argument.
+if [ -n "${QSBW_DEMO_LOG:-}" ]; then
+  printf '%s %s %s\n' "$(date +%s)" "${1:-}" "${2:-}" >> "$QSBW_DEMO_LOG" 2>/dev/null || true
+fi
+
 case "${1:-}" in
   --version) echo "2026.2.0-demo" ;;
   status)    python3 -c "
 import json,sys
 d=json.load(open('$FIXTURES'))
 st=dict(d['status']); st['status']=sys.argv[1]
+# A fixed lastSync would read as months stale in a fresh capture.
+import datetime
+st['lastSync']=(datetime.datetime.now(datetime.timezone.utc)-datetime.timedelta(minutes=3)).strftime('%Y-%m-%dT%H:%M:%S.000Z')
 if sys.argv[1]=='unauthenticated':
     st['userEmail']=''; st['userId']=''
 sys.stdout.write(json.dumps(st))" "$DEMO_STATUS" ;;

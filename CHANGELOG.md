@@ -1,5 +1,673 @@
 # Changelog
 
+## [Unreleased]
+
+## [2.0.0] - 2026-12-05
+
+### Added
+
+- **Quick Access launcher and inline search filters.** A centered launcher
+  (`quickAccess` / `closeQuickAccess` IPC) opens over the focused monitor with
+  search already focused, a live detail preview, keyboard copy and auto-type,
+  and items used since unlocking listed ahead of the rest (kept in memory only
+  and dropped on lock). The search box in both the panel and Quick Access also
+  parses inline filters (`type:`, `folder:`, `org:`, `has:totp`,
+  `has:attachment`, `is:fav`) and shows them as clickable chips.
+- **Tactile split-view preview, click-to-copy fields, inline favorites and
+  Shift+Enter.** Side by side, the highlighted row is previewed automatically
+  as you move without learning suggestions or loading secrets into QML. Click
+  anywhere on a detail field, password, SSH key/fingerprint or URL row to copy
+  it with an inline "Copied" badge; SSH keys and URLs gain dedicated copy
+  buttons. Toggle favorites from the header star, `*` or Ctrl+K, and press
+  Shift+Enter to open a login's website and copy (or arm) its password in one
+  step.
+- **Display in Large Type.** Spell out a password, card number, hidden custom
+  field or TOTP code in numbered, colour-coded character cells on a centered
+  overlay (<kbd>Ctrl</kbd>+<kbd>L</kbd>, the action palette, or the field's
+  button) for copying by hand onto a phone, console or BIOS. Honours master
+  password re-prompt and closes on Escape, outside click, 60 seconds, screen
+  change or vault lock.
+- **Share via Send from any item.** A detail toolbar button and Ctrl+K action
+  confirm what will be shared before reading any secret (behind any master
+  password re-prompt), then open a pre-filled Bitwarden Send with hidden text,
+  1-day deletion and 1 view. SSH keys share only their public key and
+  fingerprint; identities omit SSN, passport and licence numbers.
+- **Live status strip and SSH key setup snippets.** Armed auto-type, sensitive
+  clipboard clear countdowns and active SSH signing grants surface as compact
+  live pills with one-click Disarm, Clear now and Revoke all actions (plus a
+  matching bar tooltip line). SSH key details show per-key active approvals
+  and copyable Git signing and `ssh_config` snippets for the projected `.pub`
+  path.
+- **Watchtower vault health check and guided password rotation.** Open with
+  <kbd>Alt</kbd>+<kbd>H</kbd> or the header shield to audit reused and weak
+  passwords, expiring/expired cards, plain-HTTP sites, and logins missing TOTP
+  — computed locally inside `qs-bitwarden-vault` without returning secrets or
+  hashes to QML. An explicit, opt-in Have I Been Pwned button fetches padded
+  5-character SHA-1 prefixes and matches locally. **Rotate** opens the
+  generator for that login; accepting the password (Enter, Copy, or **Copy,
+  Save & Open Site**) copies it and saves it to the vault in one step, after
+  any re-prompt, without passing the secret through QML. The old password
+  stays in the item's password history until the site has the new one, and a
+  failed save keeps the new one held for **Retry save**.
+- **Opt-in terminal secret injection (`qs-bitwarden-run`).** New Rust helper
+  (`secret-run/`) and opt-in vault-helper socket (**Settings → Secret
+  Injection**, off by default) let `qs-bitwarden-run run`, `read` and `inject`
+  resolve `bw://item/field` references into a command's environment (masked in
+  child stdout/stderr), stdout, or a `0600` file after approving each request
+  on a peer-checked centered card with optional time-bounded program grants.
+- **A secret request on a locked vault asks you to unlock first.** The
+  socket now stays open while you are signed in, not only while the vault is
+  unlocked. A `qs-bitwarden-run` request on a locked vault is held, and the
+  panel shows its unlock prompt, naming the program that asks; after the
+  unlock the same request becomes the card. One two-minute limit covers both.
+  **Not now** refuses every waiting request and pauses the prompt for 30
+  seconds, then 2 minutes, then 5 minutes, until the next unlock. With the
+  screen locked the request is still refused. `qs-bitwarden-run` says what it
+  is waiting for on stderr; the protocol is now version 2, and version 1
+  clients are still answered.
+- **Unlock and approve from a terminal, for headless sessions.** A new
+  setting, **Unlock and approve from a terminal (headless sessions)**
+  (`secretInjectionHeadlessUnlock`), **off by default**, for when you reach
+  the logged-in desktop session over SSH, Herdr or T3 Code and nobody is at
+  the desktop. `qs-bitwarden-run unlock` unlocks with the PIN, or the master
+  password with `--password`, typed with echo off; `unlock --stdin` takes a
+  PIN only, for T3 Code's one-use secret file. `qs-bitwarden-run approve
+  [<id>]` shows the request as the helper sees it and approves it once with
+  the PIN, typed only at a terminal. A terminal unlock is an ordinary unlock
+  even under a locked screen: **Lock when the screen locks** does not undo it
+  while the screen stays locked, and until the vault locks every request is
+  approved once without a card ("unlock is enough"), each shown as a desktop
+  notification. Wrong attempts back off up to 5 minutes, and terminal PINs
+  count toward the panel's five-wrong-PIN limit. A program that has seen your
+  PIN can use it too: relay it to an agent only through T3 Code's one-use
+  secret file.
+- **Pick among items that share a name on the secret card.** A `bw://`
+  reference by a name two or more items share (up to 20) is no longer
+  refused outright: the card lists each of them, with its website icon,
+  username and folder or organization, and the approve buttons wait until
+  you pick one. Only the person at the card picks; the program asking
+  cannot. **Approve Nm** remembers the pick, so the same request gets the
+  same item until the window ends, and stops answering if that item is
+  renamed or deleted. Approving from a terminal, and the "unlock is enough"
+  approval after a terminal unlock, cannot pick: such a reference is refused
+  with "more than one item is named \<name\>: use the item id (Ctrl+K →
+  Copy bw:// reference in the panel)", which `qs-bitwarden-run approve`
+  shows, for a request already on the card, before it asks for the PIN. The
+  card also shows each item's website icon when **Show website icons** is
+  on.
+- **Start `bw` faster with Node's compile cache, if you choose to.** A new
+  setting, **Start bw faster with Node's compile cache** (`bwCompileCache`),
+  **off by default**. On, the `bw` commands that are not handed a password
+  (status, sync, lists, item reads, saves and deletes, sends, attachment
+  downloads, the generator, lock and logout) use Node's compile cache
+  (`NODE_COMPILE_CACHE`, Node 22.1+) in
+  `~/.cache/qs-bitwarden-cli/node-compile-cache` (about 11 MB; under
+  `XDG_CACHE_HOME` if that is set). On one machine with bw 2026.2.0, `bw
+  status` took 543 ms instead of 656 ms (17%, median of 11) and `bw
+  --version` 529 ms instead of 647 ms: about a tenth of a second off each of
+  those waits. Unlocking and logging in are not faster: a `bw` that is given
+  the master password or a login's credentials never uses the cache, and
+  the first list read after an unlock runs before the cache has been
+  checked. The cache holds compiled code, nothing of the vault, but Node
+  runs that code inside `bw`, which holds the session key: a program running
+  as you that can write there can run code in `bw`, as it already can by
+  editing the plugin's own files. So the directory is used only after a
+  check (about 19 ms) that it, everything in it and every directory above it
+  are yours (or root's, above it) and writable by no one else, with no
+  symlink inside and a path of printable ASCII; the check runs at shell
+  start, when the setting is turned on and every time the vault is unlocked,
+  and its row in Settings says when it failed. The pinentry, the `bw -v`
+  version probe, `bw login` in a terminal, the `bw logout` that retires a
+  signed-out account and the plugin's own `node -e` checks never use the
+  cache either. Turning the setting off leaves the directory;
+  docs/uninstall.md says where it is.
+- **An inherited `NODE_COMPILE_CACHE` is not passed on.** Whether the new
+  setting is on or off, a `NODE_COMPILE_CACHE` the shell was started with is
+  removed from the environment the plugin gives each `bw` and `node` it
+  starts, and the terminal sign-in's script unsets it and starts its `bw`
+  through `env -u`. What the plugin cannot do is stop your own shell
+  startup file from setting it again: one named by `BASH_ENV` that exports
+  the variable still applies inside the plugin's `bash` scripts.
+- **Taking over Omarchy's password-manager key.** The README's Global hotkey
+  section now shows the two `bindings.lua` lines that make
+  `SUPER + SHIFT + SLASH` toggle the panel instead of launching 1Password,
+  and the Install section links to it.
+- **Password history.** A login with previous passwords shows a "Password
+  history (N)" button on its detail screen (key <kbd>h</kbd>) that opens the
+  list, newest first, each with the date it was last used, masked until its
+  eye is pressed, with a copy button. Copying goes through the same
+  clipboard path and auto-clear as the current password, and a master-password
+  re-prompt item asks first. The helper keeps the old passwords like the
+  current one: the panel gets only their dates, and reads one when it is
+  revealed or copied (`passwordHistory:<n>`). This needs the rebuilt vault
+  helper; with an older one the button does not appear. <kbd>Esc</kbd> /
+  <kbd>b</kbd> / <kbd>q</kbd> go back to the detail.
+- **Cycle the vault and folder filters without opening a drawer.** One
+  scheme for all three filters: Alt+F steps the folder (all, No Folder, each
+  folder), Alt+O the vault scope (all vaults, My Vault, each organization)
+  and Alt+T the type; Shift goes backwards. Ctrl+Alt+F, Ctrl+Alt+O and
+  Ctrl+Alt+T open the Folders, Organizations and Types
+  drawers. All of them work from the list and the search box.
+- **Website icons, where Bitwarden shows them.** Logins carry their site's
+  icon from the account server's icon service, as in Bitwarden's own apps
+  (`icons.bitwarden.net` on the US cloud, `icons.bitwarden.eu` on the EU
+  cloud, `<server>/icons` when self-hosted); app URIs get an Android or
+  Apple mark, and Visa, Mastercard, Amex, Discover, JCB and Diners Club
+  cards their brand mark. The glyph stays until an icon has loaded and
+  comes back if it fails. Only a login's first URI is used, and only a plain
+  host name or IPv4 address from it goes into the request. **Show website
+  icons** (`showWebsiteIcons`) turns the website icons and card marks on;
+  it is off by default, and off nothing is fetched (see Security below).
+  The app marks are built in and show either way.
+- **The vault list and an item side by side.** An item opens in a pane
+  beside the list, as in Bitwarden desktop, half each in a 470 px panel
+  with the filter bar under both; the list drops its hover buttons and
+  folder tags there, and the detail's actions are icons. With an item open,
+  Up and Down walk the list and the detail follows (without teaching
+  suggestions, unlike a pick). **Show details beside the list**
+  (`sideBySide`, on by default) keeps the compact panel when off.
+- **Version and update notice in Settings.** Settings shows the plugin
+  version with where it came from (`1.13.0 (master @ abc1234)`, or `dev build
+  (branch feat/x @ abc1234, uncommitted changes)`) and the `bw` version. At
+  most once a day it asks GitHub for the latest release and, for a clean
+  `master` install that is behind, offers "Update available" with a button
+  running `omarchy plugin update` in a floating terminal. **Check for
+  updates** (`checkForUpdates`, on by default) turns it off, and then no
+  request is made.
+- **An action palette on Ctrl+K.** A searchable list of what the highlighted
+  item, or the open one, can do, each action with its existing letter
+  (Copy password `p`, Copy username `u`, Copy TOTP `m`, Open website, Copy
+  card number `n`, Copy security code `k`, Reveal `v`, Save attachments `a`,
+  Edit `e`, Delete `x`), plus the card, identity and custom fields and notes
+  that have a copy button. Typing filters, the arrows move, Enter runs it
+  through the same handler as its letter, and Escape returns to where you
+  were. It opens from the search box as well. On the list, its copies close
+  the panel as Enter's does (`closeOnCopy`), after any re-prompt, and Copy
+  password arms the TOTP follow-up as Enter does.
+- **A desktop notification for an SSH request nobody answered.** A signing
+  request still waiting about eight seconds after its card appeared is repeated
+  through `notify-send`. Deny is its only action that decides the request
+  (some daemons also draw its default action, Answer on the card, as a
+  button; it decides nothing). It shows what the card shows
+  (the key, the program's name and path with the "not verified" note, what
+  is being signed) and nothing secret; as on the card, a path longer than 512
+  UTF-16 code units of the text as written out (one of them the `…`) is shortened from the left. It cannot approve: that stays on
+  the card. Deny denies; clicking the notification itself, dismissing it or
+  the notification expiring leaves the request on the card and does not count
+  toward the cooldown. The request's own two-minute deadline still does.
+  **Notify when a prompt goes unanswered** (`sshAgentNotifyFallback`, on by
+  default) turns it off.
+- **Answering SSH requests from a terminal.** `omarchy-shell
+  io.github.elevate08.qs-bitwarden-cli sshPending` lists pending requests as
+  JSON and `sshReply <id> deny|allow` answers one. Allow is once, never a
+  grant, and needs **Allow approving from a terminal**
+  (`sshAgentTerminalApproval`, off by default, since any program running as you
+  could otherwise approve its own request); deny is always available and an
+  unlock request can only be denied.
+
+### Security
+
+- **No SSH login grant when the server is not reported.** A login with no
+  session bind and not host-bound used to get a grant covering every other
+  unreported login by the same program, to any server. It now asks each time.
+  The comment in an exported `.pub` file is also cut to one line without
+  invisible characters, so a vault item cannot add lines to it. Reported by
+  @Henriklmao in #185.
+
+- **A shipped helper with no `bin/SHA256SUMS` is refused.** It was run
+  unchecked; only a missing line for it counted as a mismatch. The
+  new-device verification code is also kept out of `bw login`'s environment:
+  it only feeds the pipe. Reported by @Henriklmao in #185.
+
+- **The keyring repair keeps a write it did not see.** gnome-keyring takes no
+  lock, so a secret it stored while `repair-keyring.sh` ran was overwritten
+  by the repaired copy. The repair now works from one snapshot of the file
+  and replaces it only if it still holds those bytes; where `mv` can swap two
+  files atomically (coreutils 9.5 or later), a write that lands after that
+  check is found in the swapped-out file and put back. With an older `mv`, a
+  write in the moment between the check and the rename is still lost. A
+  repair that stops leaves no copy of the keyring behind. The pinentry's test prompt also needs an
+  explicit `QSBW_PINENTRY_ALLOW_TEST_HOOKS=1`, so an inherited
+  `QSBW_PINENTRY_TEST_UI` cannot replace the prompt. Reported by @Henriklmao
+  in #185.
+
+- **Auto-type stops when the vault helper dies.** If the helper crashed or was
+  killed mid-type, `wtype` kept typing the rest of the password. It now gets
+  the same parent-death signal as the helper's `bw` runs. Reported by
+  @Henriklmao in #185.
+
+- **A release refuses a `bin/` with anything beyond its seven files.** The
+  release checked only for files outside the two architecture folders; it
+  now requires exactly `SHA256SUMS` and the six helpers, all regular files.
+  Its `cargo-deny` is a pinned, checksummed download instead of a build from
+  crates.io, and a new read-only workflow rebuilds the helpers on every push
+  to master and checks them against `bin/SHA256SUMS`. Reported by
+  @Henriklmao in #185.
+
+- **A cancelled pinentry answer is not kept.** If pinentry was answered just
+  as the panel cancelled it, the vault helper stored the answer after the
+  panel had forgotten it, until the panel's clean-up a moment later. The
+  helper now refuses a secret under a name forgotten since the last lock.
+  Reported by @Henriklmao in #185.
+
+- **The SSH notification can no longer approve a signature.** As first
+  written for this release (never shipped), the notification for an unanswered
+  signing request had an Allow once button. A notification daemon lets any
+  program running as you press a notification's buttons (`makoctl invoke`,
+  `dunstctl action`, the Omarchy shell's `notifications` IPC), so a program
+  could ask for a signature, wait for the notification and approve its own
+  request with nobody at the screen. The notification's only deciding action is now
+  Deny, and nothing it returns approves; approving is done on the card. It
+  also shows the program's path with the "not verified" note, as the card
+  does (shortened from the left past the display limit), where it showed only
+  the file name. A notification that is
+  dismissed, expires or is dropped by do-not-disturb used to deny the request
+  and count toward the five-minute cooldown, which any program running as you
+  could cause; it now leaves the request on the card. The notification
+  carries a default action that decides nothing, so a daemon that runs "the"
+  action on a click or a middle click (Dunst) does not land on Deny.
+- **Invisible characters in an SSH request are written out.** The approval
+  card, the notification and the approvals list already showed control,
+  direction and zero-width characters in a program path or key name as
+  `\uXXXX`. A soft hyphen and the other default-ignorable characters
+  (fillers, variation selectors, invisible operators, tag characters) went
+  through, so a path containing one drew exactly like the path without it.
+  They are written out too, and the length limit now cuts between whole
+  characters, never through a written-out one (written out here, or by the
+  agent before the text arrives) or a surrogate pair, and reads no more of
+  an over-long text than the limit. This shows
+  that such a character is there; it is not a promise that two different
+  paths always look different (a literal backslash is shown as it is, and a
+  long path is shortened from the left).
+- **The action palette acts on the item it was opened for.** On the list,
+  as first written for this release (never shipped), a palette action ran on
+  whichever row the cursor was on when Enter was pressed. A background sync
+  that added or removed an item while the palette was open could shift the
+  rows, so "Copy password" copied another item's password. The palette now
+  remembers the item's id and runs the action on that item; if a sync removed
+  it, or another item is open in its place, the action does nothing; the
+  same holds on the detail screen, where an action also does nothing if a
+  sync changed whether the item asks for the master password since it was
+  opened. A master-password re-prompt item still asks first, as its letter
+  does.
+- **A re-prompt turned on elsewhere reaches an item that is open.** While
+  an item's detail was open, a sync could bring it back with "ask for the
+  master password" turned on, and the open detail kept the old answer, so a
+  copy or reveal there read the now-protected value with no prompt. When a
+  refreshed list arrives the open item is now checked against it: if it asks
+  for the master password and did not when it was opened, whatever was
+  revealed or loaded of it is dropped and it is shown again behind the
+  prompt (an edit form of it closes); if it is gone, the panel returns to
+  the list, and neither the detail nor an edit form of it is kept (under an
+  SSH approval too). The same check runs on returning to a detail from
+  Accounts or Settings. An item whose re-prompt was already confirmed, or
+  whose setting did not change, is as it was. Until that list has arrived
+  the open item still goes by the setting it was opened with.
+- **The re-prompt goes by the list as it is now.** Whether an action asks
+  for the master password was read from the row or detail it was started
+  on, which could be older than the list: rows still drawn while a search
+  waited for its answer, for one. It is now read from the item's row in
+  the current list. "Reopen" after a refused edit asks first too if the
+  item asks now, and discards the draft if the item is gone.
+- **An armed auto-type or TOTP follow-up does not outlast a re-prompt
+  turned on elsewhere.** A password armed for auto-type with no prompt, and
+  the TOTP code that follows a password copy, stayed armed if a sync then
+  brought the item back with "ask for the master password" turned on. The
+  refreshed list now ends both (the follow-up also when the item is gone);
+  an item that asked when it was armed stays armed, and so does one you
+  confirmed with the master password even if a refresh had stopped it asking
+  while the prompt was open.
+
+- **The vault helper refuses a vault read it does not recognise.** It used
+  to remove secrets only from items sitting where it expected them and hand
+  the rest back to the shell as it came. Two kinds of thing got through.
+  The first the panel's own filter never writes, so only a broken filter
+  would have shown it: a read with another top-level key, an item list that
+  was not a list, a whole SSH item among the key records, an SSH private key
+  (which was not on the helper's list of secrets). The second the filter
+  passes on exactly as `bw` wrote it, because it hands ordinary items over
+  whole: a `login` that is not an object, a hidden custom field whose type
+  is written as text, and, on servers that send one (Vaultwarden does), an
+  attachment's signed download link, which `bw` prints with the item and so
+  reached the panel. Nothing else is known to have got through. A list read of another shape now fails like any failed read: the
+  rows on screen stay, the panel says it could not safely read the vault,
+  and nothing of the read is passed on. Inside an item, a secret's place
+  holding something unexpected is dropped; a custom field keeps its value
+  only as plain text or a boolean; an attachment keeps its id, name and
+  size, losing the link and, as a precaution, anything else an entry
+  carries (`bw` prints no attachment key, and one would be dropped too); a password-history date that is not a date is blanked; SSH key
+  records are cut down to their public fields; and an item whose re-prompt
+  flag is anything but a plain "no" has its notes left out of search. SSH
+  private keys go to the SSH agent from an earlier branch of the vault read
+  and normally never reach this helper; one that does is discarded as the
+  read is parsed. This needs the rebuilt vault helper.
+- **RSA signatures are blinded.** The SSH agent computed an RSA signature
+  directly on the data, so how long it took depended only on that data and
+  the key, which is what the `rsa` crate's open timing advisory
+  (RUSTSEC-2023-0071) is about. Each signature is now computed on the data
+  multiplied by a fresh random factor, which is divided out after; the
+  signature is byte for byte the same. The factor comes from the
+  `rand_chacha` crate's ChaCha20 generator, keyed with 32 bytes read from
+  the kernel (`/dev/urandom`) before the key is touched, and a request
+  fails, alone, if they cannot be read. The advisory
+  is fixed in `rsa` 0.10.0; this release is still on 0.9, so it stays listed
+  in `deny.toml` until that upgrade. Ed25519 keys never
+  had the problem. Known limit, to be fixed later: the generator's own
+  state is not wiped after a signature (`rand_chacha` 0.3 has no way to),
+  only dropped. This needs the rebuilt SSH agent helper.
+- **A forwarded login's server is shown as the remote host's claim when
+  that is all it is.** With agent forwarding (`ssh -A`), everything after
+  your own `ssh`'s forwarding bind is written by the remote host, and it
+  could send a session bind of its own naming any server. The prompt showed
+  that as "Server host key SHA256:…", a fingerprint that checks out with
+  `ssh-keygen -lF` and proves nothing. The helper now records which binds
+  came from the remote host, never lets one replace a bind your own `ssh`
+  sent for the same session, and marks a login whose server only such a bind
+  names (`hostKeyClaimed`); the card (in the warning colour), the
+  notification and `sshPending` then read "Server claimed by the remote
+  host, not verified: SHA256:…". A host-bound login, whose host key is in
+  the signed data, is not marked. Forwarded requests could already neither
+  open nor use a grant. With a helper from before this change the panel
+  treats every forwarded login's server as claimed. This needs the rebuilt
+  SSH agent helper.
+- **The unlock prompt opens on Wayland or not at all.** The prompt the
+  master password and PIN are typed into is a Quickshell of its own, which
+  took its display platform from the session: commonly `wayland;xcb`, and
+  the same when unset. Had it failed to reach the compositor it would have
+  opened as an X11 window under Xwayland, where every X11 program can read
+  what is typed. It is now started with `QT_QPA_PLATFORM=wayland`; where
+  Wayland cannot be reached the prompt fails, and the panel says so and
+  offers its own field.
+- **Website icons are off by default.** The icon is loaded by handing Qt
+  the icon service's URL, which holds the site's name. Turning **Show
+  website icons** on therefore tells the icon service which sites you have
+  saved, and for every login the service has no icon for, or whose icon Qt
+  cannot read, Qt writes that URL to the system journal. What the service
+  sends is decoded by whichever image plugin Qt has installed claims it.
+  The setting's text now says so, and nothing is fetched until you turn it
+  on.
+- **A list the panel refuses is no longer what the vault helper answers
+  from.** The helper took each list read as its items the moment `bw` printed
+  it, before the panel decided whether to show it. When the panel refused one
+  (it was started before a save, delete or sync finished, or a newer read
+  replaced it) and the read that should have replaced it failed or could not
+  start, the helper went on serving the refused one: an edited item's old
+  password could be copied, revealed or typed. A list read is now set aside in
+  the helper, one at a time and under an id, and becomes its items only when
+  the panel accepts that list, which it shows once the helper has taken it
+  (and then always, reading it again if a save or delete finished
+  meanwhile); a refused or replaced one is dropped and wiped, as it is by a
+  save that finishes meanwhile and by a lock, logout or account switch. What the helper
+  serves (searches, reveals, copies, auto-type, its TOTP codes) comes only
+  from the last list both sides accepted; the panel can still copy a TOTP
+  code it already holds, or get one from `bw get totp`. This needs the
+  rebuilt vault helper (it says `staged-lists` in `--version`); with one from
+  before it, or one restarted after it stopped and not checked again, the
+  panel asks the old way and behaves as it did.
+- **A lock leaves less behind.** Found in a last review of what the shell
+  still holds after a lock, logout or account switch, and now dropped with
+  the rest: a save's form and a delete's row while their `bw` was still
+  running (another save or delete waits for it, as before); a legacy PIN
+  typed for an unlock the lock interrupted; the helper's last search answer,
+  and one arriving afterwards; a Send draft's name and error, a confirmed
+  re-prompt's item name, a save's or delete's error and a notice that named
+  a link or file; what a `bw status` check of a failed lock printed; and,
+  with the vault helper off, the environment (a password, the session key)
+  of every `bw` that has finished. A master password check still waiting or
+  running at the lock is cancelled, not left to finish with the password.
+  SSH approval and unlock cards and listed approvals the lock refused are
+  taken down when the agent confirms it, or stops. A Send still being made
+  or deleted at the lock no longer answers for one started after it (that
+  one waits), and a save or Send too large for the vault helper fails with
+  a reason instead of staying "Still saving" for good; a PIN or password
+  too large to send is not counted as a wrong one. And an unlock that the
+  vault helper kept no key for, because a lock overtook it, says "Unlock was
+  interrupted. Try again." where it used to show an unlocked vault that
+  could read nothing.
+
+- **Website icons never name a private or local address.** With **Show
+  website icons** on, no icon is asked for a login whose host is an IP
+  address, a single-label name, or ends in `.local`, `.lan`, `.internal`,
+  `.home.arpa`, `.localhost` or `.test`, so the icon service does not learn
+  your home or work network's names.
+
+- **Secret injection: nothing is approved unseen that re-prompts, and every
+  unseen approval stays on screen.** After a terminal unlock under a locked
+  screen, a request for an item with master password re-prompt is no longer
+  approved without a card; it waits for `qs-bitwarden-run approve`. A
+  terminal unlock at an unlocked screen is an ordinary unlock, so the next
+  screen lock locks the vault. The notifications for requests approved
+  without a card, or from a terminal, are critical, so they stay until seen.
+
+- **SSH requests held for an unlock are not shown over a locked screen.** A
+  vault unlocked from a terminal under a locked screen used to turn the SSH
+  request waiting for that unlock into an approval card; those requests are
+  now refused.
+
+### Changed
+
+- **Alt+F, Alt+O and Alt+T cycle their filter instead of opening its
+  drawer.** On the vault list they now step the folder, vault scope and type
+  (see "Cycle the vault and folder filters without opening a drawer");
+  Ctrl+Alt with the letter opens the drawer, from the search box too, with
+  the arrows then moving in it. The bare f, o and t still open the drawers,
+  and Tab still cycles types.
+- **Show website icons says that Google can be asked too.** By its published
+  default, Bitwarden's icon service looks an icon up at Google.
+- **Item icons are a little larger.** The icons in the vault list, Quick
+  Access and Watchtower rows, and beside an item's name in its detail, have
+  grown.
+- **Entries show sooner after an unlock.** The folder and organization lists
+  are read once the items are on screen, no longer beside them. Every `bw`
+  locks its `data.json` for each read of its state and waits 100 ms or more
+  when another `bw` holds it, so the three reads started together slowed the
+  item list. With `bw` 2026.2.0 and a 500-item test vault the rows appeared
+  about 0.4 s sooner (1.9 s to 1.5 s); folder and organization names follow
+  about a second after the rows, where they used to be ready first.
+- **The release workflows take less on trust.** One file,
+  `.github/release-assets.txt`, now names every asset of a release. The job
+  that attests and publishes stops unless the run's artifacts hold exactly
+  the reports and debug symbols on that list, and uploads the listed names
+  and no others. The binaries it attests are checked against a `SHA256SUMS`
+  digest recorded by an earlier job, not only against the file beside them.
+  It never touches a release that is already published; it refills a draft
+  only for the same commit and only if the draft holds nothing off the list;
+  and before uploading it checks that the tag still names the commit the run
+  built. A manual run publishes only from a tag named `v` and a version.
+  When the commit reaches master, the workflow that takes the draft public
+  first reads it back from GitHub and stops unless the tag still names the
+  commit the draft was built from and the draft holds exactly the listed
+  assets, each fully uploaded. A release has the same assets as before.
+  Moving a release tag is still not prevented by the workflows themselves:
+  that needs a tag ruleset in the repository's settings (see `REVIEWING.md`).
+- **Opening the panel works out its suggestions once, not twice.** An open
+  matched the vault against the window it already knew and then again when
+  the focused window was reported. It now matches only when the window, the
+  list or the learned picks have changed since the suggestions on show were
+  made: while the vault and the learned picks are unchanged, once for an
+  open from another window (5,000 items: 14.8 ms to 6.9 ms on one machine;
+  500 items: 1.2 ms to 0.6 ms) and not at all for an open from the same one.
+  Two passes still happen when both hold: the suggestions for the
+  window last seen are out of date (a pick was learned since) and the open
+  is from a different window. A window whose data cannot be keyed exactly
+  (a number that is not finite) is matched on each pass in which it is the
+  window being matched: once when only the newly focused window is such a
+  one and the suggestions for the window last seen are current, twice when
+  the open is from that same window. The suggestions are the same, except that an emptied vault
+  and a locked one no longer keep showing the last ones.
+- **Internal cleanup, no behaviour change.** Unused ids, properties and
+  test-only model functions are gone, and repeated panel markup and model
+  script builders are shared. The helper binaries are untouched.
+- **Suggestions for the focused window cost less on a large vault.** Matching
+  5,000 items against a window title took about 14.5 ms and takes about
+  9 ms (2,000 items: 6.7 ms to 5.3 ms); the suggestions are the same.
+- **CI decides whether it may commit rebuilt helpers before it runs anything
+  from the pull request.** `helper-rebuild.yml` asked the base branch's
+  eligibility script only after the pull request's own build had run in the
+  same job, so that build could have answered for it. The script now runs
+  first, in a read-only job that runs nothing from the pull request; the
+  build checks the pull request out only when the answer is yes, and the job
+  that pushes requires that same answer. A pull request that is not eligible
+  is no longer built by this workflow at all; `agent-build.yml` still reports
+  its drift, and now asks the same script about the same two commits, with
+  the same actor, before its own build runs (it left out the actor, so a
+  Dependabot run's drift could pass unfixed, and it judged the merge
+  preview). Both name the base by commit id, so a tag called
+  `origin/<branch>` cannot stand in for the branch. A pull request that
+  changes anything under `scripts/` or `.github/` is now rebuilt by hand
+  too, a gate that could not run says why in its log, and the file names in
+  a refusal are printed shell-escaped.
+
+### Fixed
+
+- **`bw` no longer leaves its lock behind.** The preload that lets `bw` exit
+  as soon as it has answered could end it while it was taking or releasing
+  the lock on its `data.json`. The lock then stayed until it counted as
+  stale, and the next `bw` command -- the item list, a copy, a TOTP code --
+  waited about 10 s. The preload now waits for file requests in flight,
+  which adds about 0.1 s to the item list read.
+- **Bar shield icon sizing and badge placement.** The custom bar shield now
+  sizes itself from the glyph's painted ink bounds plus badge overhang instead
+  of filling a zero-sized parent loader, keeping the lock and install badges
+  properly tucked in the bottom-right corner without shrinking the shield.
+- **An answer given as the vault opens reaches its SSH request.** A request
+  held for an unlock gets a new number once the keys are loaded; the helper
+  now names the request the new number belongs to and answers to the old one
+  until the panel has it, so a Deny pressed in that instant (or sent with
+  `sshReply` under the old number) is no longer lost. The request also keeps
+  the two minutes it was first given instead of starting them again.
+- **A restarted SSH agent helper cannot be answered through an old card.**
+  When the helper stops, every approval card, queued prompt and notification
+  of its requests is withdrawn, and an answer is only sent for a card the
+  running helper raised. A helper also starts numbering its requests at a
+  random value, so two runs do not share numbers. Before, Allow on a card
+  left by a helper that had exited could approve a different request of the
+  next one.
+- **Listing SSH keys is not activity.** `ssh-add -l` and ssh connections that
+  only ask for identities never move the auto-lock deadline; a test now holds
+  that. Approving a signature, a person's own action, does.
+- **Vaults with more than 4,096 items.** Looking an item up by id stopped
+  at the 4,096th, so whatever finds its item that way (auto-type, an edit or
+  delete already under way, a detail reopened by id) found nothing for a
+  later one. A save or delete also dropped the rows past that point from the
+  list on screen until the next reload. Both now work over the whole list,
+  without copying it.
+- **A list read left over from another account is not taken for the new
+  one's.** Each of the panel's readers (items, folders, organizations,
+  collections, Sends, a single item) runs one command at a time. A read
+  asked for while the previous run was still going (an account just left, a
+  lock's cleanup run, a refresh from before a sync) started nothing, and the previous
+  run's answer was then accepted as the new read's: after an account switch
+  that could be an empty list shown as the vault, with the list error
+  cleared. A read now waits for the run before it to exit and that run's
+  answer is dropped; the same goes for a second organization's collections
+  or a second item asked for while the first is being read. A refresh
+  asked for again while one of the same vault is running is still served by
+  that one, unless a sync has finished since it started.
+- **SSH prompt text is cut at whole escapes, and long text costs no more
+  than short.** The agent writes control characters out as `\uXXXX` before
+  the panel gets the text, and the panel cut that text one character at a
+  time: a path could start with `…009` (the tail of a tab's `\u0009`), and a
+  program's name, written out first and cut afterwards, could end in `\u`.
+  A written-out character already in the text, spelled as the agent or the
+  panel writes one (lowercase, and only for a character they write out), is
+  now kept or dropped whole, and the name is written out and cut in one step. The limits (512 UTF-16
+  code units for a path, one of them the `…`; 256 for a name) also bound
+  the work again: a 64,000-character path or key name was read to its end
+  on every prompt, and now only the part that can be shown is.
+- **A failed status check no longer wipes the only error on screen.** When
+  the item list could not be read and the status check after it failed too,
+  the vault was dropped for the sign-in screen and the list's message
+  ("Could not safely read vault items.") went with it, leaving no reason
+  on screen. That message now stays up there, and asking for the status
+  check does not clear it either. A lock, a logout, an account
+  switch and a vault that `bw` reports locked still take it along.
+- **Saving a new item while the list refreshes.** If the refresh already
+  listed the new item when its save answered, the item appeared twice and a
+  detail opened on it stayed on its "saving" row, where nothing works; if a
+  list read from before the save answered after it, the new row vanished
+  again (and a deleted one could come back). The saved item now goes in
+  once, under the id the save answered with, and the open detail moves to
+  that id. A list read that started before a save or delete finished is not
+  shown: the list is read again. A save whose answer carries no item returns
+  that detail to the list, and when an SSH approval is covering the detail
+  as the save answers, the move happens once the detail is back. A create
+  the vault refuses also returns that detail to the list, with the draft
+  kept for reopening.
+- **SSH keys from a list that was not shown.** A list read replaced by a
+  newer one, or taken before a save, delete or sync finished, handed the
+  SSH agent its keys, and the keys of the list that was shown were then not
+  loaded. They are now loaded after the list that is shown, once no SSH
+  approval is waiting. While one is waiting, a list from before an
+  automatic sync is not read again at once but with that sync's own
+  reload, so it cannot fail the signing request being approved. A list
+  read that fails also leaves the list due to be read again the next time
+  the panel wants it.
+- **Collections of an organization the form no longer has.** Choosing an
+  organization, then "personal" (or another one) while the first one's
+  collections were still being read, could offer those collections, and
+  pre-select a single one, in the item being edited. A read still waiting
+  is dropped and an answer is shown only for the organization the form has.
+- **A password-history date with a second of 60 is not passed on as a
+  date.** The vault helper's check of those dates allowed a leap second
+  (`23:59:60`), which `bw` never writes and the panel cannot read as a date.
+  Such a value is now blanked like any other that is not a date, and the
+  entry shows "Unknown date". This needs the rebuilt vault helper.
+- **A lock's cleanup after a cancelled list read.** A list read stopped by
+  the lock, whose exit had not arrived yet, was handed the cleanup command
+  without it running, and that read's exit then counted as the cleanup:
+  without the vault helper, the read's output could stay in the shell's
+  memory after the lock. The cleanup now waits for that exit.
+- **A command that cannot start no longer stalls its reader.** Without the
+  vault helper, a `bw` run that could not be started at all never reported
+  an exit, so that reader (the item list, say) started nothing again until
+  the shell was restarted. It now ends as a command that was not found.
+- **A download started right after another was cancelled.** Closing the
+  panel (or locking) stops an attachment that is still downloading; a
+  download asked for before that stopped one had ended started nothing and
+  took the stopped one's answer for its own: usually "Could not save the
+  attachment", rarely a row marked saved that opened the other file. It now
+  waits for the stopped download to end, whose answer is nobody's.
+- **A learned-picks file holding `null`.** A suggestions file
+  (`associations.json`) whose whole content was the word `null` made its
+  reader throw instead of starting from an empty store: the store was left
+  as it stood and the suggestions for the focused window were not worked
+  out again. Anything that is not an object now reads as empty, as broken
+  JSON already did. The version and a pick's count are now accepted only
+  as a number or as a string of one to nine digits: an object there threw
+  the same way, `true` passed for version 1, and forms such as `"1.0"`,
+  which used to be read as numbers, no longer are. A file with any other
+  version reads as empty, and any other count counts as one.
+- **A failure to write the SSH public key files is shown.** When the
+  `.pub` files Git signs with could not be written or removed (something
+  that is not a directory, or a symlink, at
+  `~/.local/share/qs-bitwarden-cli/ssh`, or no data directory), the reason
+  was recorded and drawn nowhere. It is now added to the line under **SSH
+  agent status** in Settings until an export or a removal succeeds. A
+  removal that could not delete a file no longer counts as one that
+  succeeded. The messages say "the public key directory" and no longer
+  name `~/.local/share/qs-bitwarden-cli/ssh`, which is not where it is
+  when `XDG_DATA_HOME` is set to another directory (empty, or
+  `$HOME/.local/share`, it is the same one).
+- **Deny on the notification of a request that was waiting for an unlock.**
+  A signing request that arrived while the vault was locked is shown on the
+  card as soon as the vault opens and is given its final number when its
+  keys have loaded. A notification put up in between kept the earlier
+  number, so its **Deny** was ignored and the request stayed on the card.
+  The notification now follows its request. It still cannot approve, and a
+  notification never answers for any request but the one it was shown for.
+  Where two waiting requests cannot be told apart (same key, program and
+  operation), the notification answers for neither, and the card is the
+  way to answer.
+
+- **The bar widget loads on Omarchy 4.6**
+  ([#187](https://github.com/Elevate08/qs-bitwarden-cli/issues/187)).
+  Omarchy 4.6 ships its own `WheelScroll` in `qs.Ui`, which took the place
+  of the plugin's component of the same name and stopped the widget from
+  loading. The plugin's component is now `BitwardenWheelScroll`, and
+  scrolling keeps the panel's own rate. Reported, with the cause and the fix,
+  by Henrik Bernhardt (@Henriklmao).
+
 ## [1.13.2] - 2026-12-01
 
 ### Changed
@@ -47,6 +715,7 @@
   likewise retries an apt index update that a runner mirror rejects.
 
 The helper binaries are byte-identical to 1.13.0.
+
 
 ## [1.13.0] - 2026-11-12
 

@@ -1,0 +1,31 @@
+[package]
+name = "qs-bitwarden-run"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.85"
+license = "MIT"
+publish = false
+description = "Puts approved Bitwarden values into a command's environment, stdout or a file, for the qs-bitwarden-cli Quickshell panel"
+
+# Each dependency was reviewed deliberately: this process holds the values it
+# was given until the command it runs has finished.
+[dependencies]
+# The one-line JSON exchange with the vault helper's secret socket.
+serde = { version = "1", default-features = false, features = ["derive", "alloc"] }
+serde_json = { version = "1", default-features = false, features = ["alloc"] }
+# Every buffer holding a value, or its hex on the wire, wipes itself when
+# dropped.
+zeroize = { version = "1.9", default-features = false, features = ["alloc"] }
+# RLIMIT_CORE=0 and PR_SET_DUMPABLE=0 before a value arrives, the socket
+# owner's SO_PEERCRED, the command's parent-death signal, and an idle wait on
+# its output while a masked value may be half written.
+rustix = { version = "1.1", default-features = false, features = ["std", "process", "net", "event"] }
+# Only for SIGINT and SIGQUIT: ignored here while the command runs (the
+# terminal sends them to it too), and set back to the default in it.
+libc = { version = "0.2", default-features = false }
+
+[profile.release]
+# As for the other helpers: no unwinding through secret-holding frames, and
+# no symbols in the committed binary.
+panic = "abort"
+strip = "symbols"

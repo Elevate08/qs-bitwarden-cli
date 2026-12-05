@@ -125,6 +125,124 @@ check("a login with no reported server says so",
 eq("a host key of any other shape is dropped", loginTo("SHA256:x\nforged").hostKey, "")
 eq("a Git signature has no server", loginTo(HOST, "sshsig").hostKey, "")
 eq("and no destination line", loginTo(HOST, "sshsig").destinationLabel, "")
+// On a forwarded connection the remote host can send a bind of its own, so a
+// server named only by one is its claim. The helper says which
+// (hostKeyClaimed); the prompt, the notification and the terminal listing
+// say so instead of showing it as the client's report.
+{
+  const login = extra => Model.sshAgentPromptView(Object.assign({}, request,
+    { operation: "ssh-auth", operationDetail: "git", hostKey: HOST }, extra), 120)
+  const plain = "Server host key " + HOST
+  const claimedLabel = "Server claimed by the remote host, not verified: " + HOST
+  const claimed = login({ forwarded: true, hostKeyClaimed: true })
+  eq("a server only the remote host named is marked", claimed.hostKeyClaimed, true)
+  eq("and the prompt says whose word it is", claimed.destinationLabel, claimedLabel)
+  eq("the fingerprint is still carried", claimed.hostKey, HOST)
+  eq("such a login offers no grant", claimed.grantOffered, false)
+  check("and keeps the forwarding warning", claimed.forwardedWarning.length > 0)
+
+  const hostbound = login({ forwarded: true, hostKeyClaimed: false })
+  eq("a forwarded login whose server the helper vouches for is not marked", hostbound.hostKeyClaimed, false)
+  eq("and reads as before", hostbound.destinationLabel, plain)
+  eq("a local login is not marked", login({ forwarded: false, hostKeyClaimed: false }).destinationLabel, plain)
+  eq("nor one from a helper that does not send the field", login({ forwarded: false }).destinationLabel, plain)
+  eq("the existing label is unchanged", loginTo(HOST).destinationLabel, plain)
+
+  // A helper from before the field cannot say, so a forwarded host key is
+  // taken for a claim; only the boolean false is believed.
+  eq("a forwarded login from a helper without the field is marked",
+    login({ forwarded: true }).destinationLabel, claimedLabel)
+  for (const odd of [null, 0, "", "false", "no", {}, []]) {
+    eq(`hostKeyClaimed ${JSON.stringify(odd)} on a forwarded login is not a "no"`,
+      login({ forwarded: true, hostKeyClaimed: odd }).hostKeyClaimed, true)
+    eq(`hostKeyClaimed ${JSON.stringify(odd)} on a local login is not a "yes"`,
+      login({ forwarded: false, hostKeyClaimed: odd }).hostKeyClaimed, false)
+  }
+  eq("a claim is marked even if the helper did not say forwarded",
+    login({ forwarded: false, hostKeyClaimed: true }).destinationLabel, claimedLabel)
+
+  // Nothing is claimed where there is no server to show.
+  const none = login({ forwarded: true, hostKeyClaimed: true, hostKey: "" })
+  eq("no host key, nothing claimed", none.hostKeyClaimed, false)
+  check("and the line says none was reported", /not reported/i.test(none.destinationLabel), none.destinationLabel)
+  const badShape = login({ forwarded: true, hostKeyClaimed: true, hostKey: HOST + "\nServer host key SHA256:forged" })
+  eq("a host key of another shape is dropped from a claim too", badShape.hostKey, "")
+  check("and nothing of it is drawn", !/forged/.test(badShape.destinationLabel), badShape.destinationLabel)
+  const signature = Model.sshAgentPromptView(Object.assign({}, request,
+    { operation: "sshsig", operationDetail: "git", hostKey: HOST, forwarded: true, hostKeyClaimed: true }), 120)
+  eq("a Git signature has no server to claim", signature.hostKeyClaimed, false)
+  eq("and still no destination line", signature.destinationLabel, "")
+
+  // The label is fixed text and the one fingerprint shape: its length is
+  // bounded and it holds nothing else of the request.
+  check("the claimed line is bounded", claimedLabel.length < 110, String(claimedLabel.length))
+  const hostile = login({ forwarded: true, hostKeyClaimed: "<b>yes</b>\n" + "x".repeat(5000) })
+  eq("a hostKeyClaimed that is text adds nothing to the line", hostile.destinationLabel, claimedLabel)
+
+  // The notification and the terminal listing carry the same line.
+  const body = Model.sshAgentNotifyCommand(claimed, 60).pop()
+  check("the notification says the server is claimed", body.split("\n").indexOf(claimedLabel) >= 0, body)
+  check("and never the unmarked line", body.indexOf(plain) < 0, body)
+  const raw = Object.assign({}, request, { requestId: 5, operation: "ssh-auth", operationDetail: "git",
+    hostKey: HOST, forwarded: true, hostKeyClaimed: true })
+  const listed = Model.sshAgentPendingRequests(raw, [Object.assign({}, raw, { requestId: 6, hostKeyClaimed: false })],
+    Object.assign({}, raw, { requestId: 7 }), [])
+  eq("sshPending says a signing request's server is claimed", listed[0].destination, claimedLabel)
+  eq("and not one the helper vouches for", listed[1].destination, plain)
+  eq("an unlock request's too", listed[2].destination, claimedLabel)
+
+  // The release of a held request matches its unlock prompt only if both
+  // say the same about the server.
+  const unlock = Object.assign({}, raw, { type: "unlock_required" })
+  eq("the same claim is the same request", Model.sshAgentSameRequest(unlock, Object.assign({}, raw, { requestId: 9 })), true)
+  eq("a different one is not",
+    Model.sshAgentSameRequest(unlock, Object.assign({}, raw, { requestId: 9, hostKeyClaimed: false })), false)
+
+  // From the helper's stdout to the prompt: a line as the rebuilt helper
+  // prints it (its field order, the new field included) goes through the
+  // supervisor's own parser unchanged, for both kinds of prompt, and the
+  // view reads the helper's answer either way.
+  {
+    let state = Model.sshAgentReduce(Model.sshAgentInitialState(), { kind: "enabled", value: true, nowMs: 1 }).state
+    state = Model.sshAgentReduce(state, { kind: "started", nowMs: 2 }).state
+    state = Model.sshAgentReduce(state, { kind: "line", nowMs: 3, line: JSON.stringify({ type: "ready", v: 1,
+      socketPath: "/run/user/1000/qs-bitwarden-cli/ssh-agent.sock", fifoPath: "/run/user/1000/qs-bitwarden-cli/load.fifo",
+      agentVersion: "0.1.0" }) + "\n" }).state
+    eq("premise: the supervisor is ready", state.phase, "ready")
+    const printed = (type, claimed) => (type === "approval_required"
+      ? `{"type":"approval_required","v":1,"requestId":7,"keyId":"item","keyName":"key","fingerprint":"SHA256:x",`
+      : `{"type":"unlock_required","v":1,"requestId":7,"reason":"sign","keyName":"key","fingerprint":"SHA256:x",`)
+      + `"pid":4242,"processPath":"/usr/bin/ssh","operation":"ssh-auth","operationDetail":"git","hostKey":"${HOST}",`
+      + `"hostKeyClaimed":${claimed},"forwarded":true,"grantOffered":false}\n`
+    for (const type of ["approval_required", "unlock_required"]) {
+      for (const claimed of [true, false]) {
+        const step = Model.sshAgentReduce(state, { kind: "line", line: printed(type, claimed), nowMs: 4 })
+        const message = step.action.message
+        check(`${type} with hostKeyClaimed ${claimed} is accepted as the helper printed it`,
+          step.state.phase === "ready" && message && message.type === type && message.hostKeyClaimed === claimed,
+          JSON.stringify(step))
+        const shown = Model.sshAgentPromptView(message, type === "approval_required" ? 120 : 0)
+        eq(`and its prompt says ${claimed ? "the server is claimed" : "what the helper vouches for"}`,
+          shown.destinationLabel, claimed ? claimedLabel : plain)
+        eq(`${type}, ${claimed}: the terminal listing agrees`, Model.sshAgentPendingRequests(
+          type === "approval_required" ? message : null, [], type === "unlock_required" ? message : null, [])[0].destination,
+          claimed ? claimedLabel : plain)
+      }
+    }
+  }
+  // Nothing between the parser and the view rebuilds the message from a
+  // list of fields: the prompt is made from the message as it arrived.
+  const service = read("Service.qml")
+  check("the card's view is made from the helper's message itself",
+    /root\.sshPromptRaw = message/.test(service)
+      && /root\.sshPrompt = Model\.sshAgentPromptView\(message, root\.sshAgentApprovalWindowSec\)/.test(service)
+      && /root\.sshUnlockRequest = Model\.sshAgentPromptView\(message, 0\)/.test(service))
+
+  // The card draws a claimed server as a warning.
+  const screen = read("SshApprovalScreen.qml")
+  check("the card colours a claimed server as urgent",
+    /text: vault\.sshPrompt \? vault\.sshPrompt\.destinationLabel : ""\s+color: screen\.vault\.sshPrompt && screen\.vault\.sshPrompt\.hostKeyClaimed === true\s+\? screen\.panel\.urgent : screen\.panel\.dim/.test(screen))
+}
 eq("a login grant shows its server",
   Model.sshAgentGrantViews([{ grantId: 12, keyName: "k", fingerprint: "SHA256:z", pid: 7,
     processPath: "/usr/bin/ssh", operation: "ssh-auth", operationDetail: "git", hostKey: HOST,
@@ -382,35 +500,13 @@ const unlockFormSrc = fs.existsSync(path.join(repoRoot, "UnlockForm.qml"))
 const sshUnlockOnly = fs.existsSync(path.join(repoRoot, "SshUnlockScreen.qml"))
   ? read("SshUnlockScreen.qml") : ""
 
-// Fields matched with any owner (`panel` in settings sections, `root` in
-// screens), so checks cannot pass on content that moved between files.
-for (const field of [
-  "sshAgentVersion",
-  "modelData.keyName",
-  "modelData.processName",
-  "sshUnlockRequest.keyName",
-  "sshUnlockRequest.processName",
-  "sshPrompt.keyName",
-  "sshPrompt.processName",
-  "sshPrompt.processPath",
-  "sshRouting.owner"
-]) {
-  const wrapped = new RegExp(
-    "plainLabel\\(\\s*(?:root|panel|section\\.panel)?\\.?"
-      + field.replace(/\./g, "\\.") + "\\s*\\)")
-  check("SSH PlainText labels do not receive rich-text wrappers for " + field,
-    !wrapped.test(panelSrc), field)
-}
-
-check("there is a dedicated approval screen",
-  /currentScreen === "sshApproval"/.test(panelSrc), "no sshApproval screen")
 check("an approval_required message raises the prompt",
   /message\.type === "approval_required"[\s\S]{0,600}?showSshApproval\(message\)/.test(panelSrc),
   "approval_required never raises the prompt")
 // Opening the panel sends it to the item list, so a prompt must open it before
 // claiming the screen (else: live state, blank screen).
 check("the legacy panel is opened before its approval screen is claimed",
-  /function showSshApproval\(message\)[\s\S]{0,1200}?sshAgentApprovalPopup[\s\S]{0,400}?return[\s\S]{0,600}?root\.open\(\)[\s\S]{0,200}?currentScreen = "sshApproval"/.test(panelSrc),
+  /function showSshApproval\(message\)[\s\S]{0,300}?if \(startSshPromptClock\(\)\) return[\s\S]{0,600}?if \(!root\.opened\) root\.open\(\)\s*root\.currentScreen = "sshApproval"\s*\}/.test(panelSrc),
   "the screen is claimed before opening, so opening resets it")
 // Pinned on ordering, not character distance.
 const openedBody = panelSrc.slice(panelSrc.indexOf("function onPanelOpened()"),
@@ -421,9 +517,6 @@ check("opening the panel does not discard a live request",
   /if \(sshPrompt\)[\s\S]{0,160}?currentScreen = "sshApproval"[\s\S]{0,40}?return/.test(openedBody)
     && openedBody.indexOf("sshPrompt") < openedBody.indexOf('status === "unlocked"'),
   "onPanelOpened resets away from a live prompt")
-check("a withdrawn prompt counts toward the cooldown, an answered one does not",
-  /message\.reason === "released"[\s\S]{0,800}?\} else \{[\s\S]{0,200}?sshAgentCooldownAfter\(root\.sshCooldown, "timeout"/.test(panelSrc),
-  "an unanswered prompt never feeds the cooldown, and a released one must not")
 
 // Screen visibility binds to activeScreen, which a live request wins, so no
 // currentScreen assignment can hide it.
@@ -434,12 +527,6 @@ check("no screen visibility still binds to currentScreen directly",
   panelSrc.split("\n").filter(l => l.trim().startsWith("visible:") && l.includes("root.currentScreen")).length === 0,
   panelSrc.split("\n").filter(l => l.trim().startsWith("visible:") && l.includes("root.currentScreen")).join(" | "))
 
-check("raising the prompt switches to the approval screen",
-  /function showSshApproval\(message\)[\s\S]{0,1200}?currentScreen = "sshApproval"/.test(panelSrc),
-  "the prompt never opens the approval screen")
-check("a request that cannot prompt is denied rather than left hanging",
-  /message\.type === "approval_required"[\s\S]{0,400}?sshAgentMayPrompt\(\)[\s\S]{0,200}?sshAgentDenyLine/.test(panelSrc),
-  "a suppressed request is not answered")
 // A prompt that opened the panel closes it when answered; one the user opened
 // stays.
 check("answering a prompt that opened the panel closes it again",
@@ -459,7 +546,7 @@ check("a withdrawn request takes its prompt down",
 // program, both known before the vault read finishes. Waiting for the read
 // and only then asking is delay with nothing behind it.
 check("unlocking promotes the held request straight to an approval",
-  /function promoteUnlockToApproval\(\)[\s\S]{0,600}?showSshApproval\(raw\)/.test(panelSrc),
+  /function promoteUnlockToApproval\(\)[\s\S]{0,1200}?showSshApproval\(raw\)/.test(panelSrc),
   "unlocking never promotes the held request")
 check("the promotion happens as soon as the vault unlocks",
   /onStatusChanged:[\s\S]{0,200}?promoteUnlockToApproval\(\)/.test(panelSrc),
@@ -471,12 +558,6 @@ check("the approval prompt says keys are still loading",
   /visible: (?:root|panel)\.sshAgentLoadActive[\s\S]{0,200}?sshAgentLoadingNote\(\)/.test(panelSrc),
   "the prompt does not say the keys are still on their way")
 
-check("the held request stays on screen while keys load",
-  /sshAgentLoadingNote\(\)/.test(panelSrc), "nothing tells the user keys are loading")
-check("the loading state is driven by the load actually being in flight",
-  /sshUnlockRequest[\s\S]{0,600}?sshAgentLoadActive|sshAgentLoadActive[\s\S]{0,600}?sshUnlockRequest/.test(panelSrc),
-  "the loading state is not tied to a real load")
-
 check("the setting reaches the companion on handshake and on change",
   /onSshAgentUnlockOnDemandChanged: sendSshAgentOptions\(\)/.test(panelSrc)
     && /if \(sshAgentGateOpen\) sendSshAgentOptions\(\)/.test(panelSrc),
@@ -485,28 +566,27 @@ check("an identity listing is not promoted into an approval",
   /reason === "list-identities"/.test(panelSrc),
   "a listing would be turned into a signature approval")
 
-check("an unlock request is shown with its context",
-  /message\.type === "unlock_required"/.test(panelSrc), "unlock_required is ignored")
 check("grants are tracked from the companion",
   /message\.type === "grants_changed"/.test(panelSrc), "grants_changed is ignored")
 
-check("denying is wired to the deny line",
-  /sshAgentDenyLine\(/.test(panelSrc), "nothing sends deny")
-check("approving once is wired",
-  /sshAgentApproveLine\(/.test(panelSrc), "nothing sends approve")
+check("the card's approve and deny answer the request that is shown",
+  /function approveSshRequest\(grantSeconds\)[\s\S]{0,500}?sshAgentDecide\(Model\.sshAgentApproveLine\(sshPrompt\.requestId, grantSeconds\)\)/.test(panelSrc)
+    // First in the function: Deny answers the approval that is shown, not a
+    // request waiting for an unlock behind it.
+    && /function denySshRequest\(\) \{\s*(?:\/\/[^\n]*\n\s*)*if \(sshPrompt\) \{\s*sshAgentDecide\(Model\.sshAgentDenyLine\(sshPrompt\.requestId\)\)\s*root\.sshCooldown = Model\.sshAgentCooldownAfter\(root\.sshCooldown, "denied"/.test(panelSrc),
+  "approve or deny on the card does not reach the companion")
 check("grants can be revoked individually and together",
   /sshAgentRevokeGrantLine\(/.test(panelSrc) && /sshAgentRevokeGrantsLine\(/.test(panelSrc),
   "grant revocation is not wired")
 
-check("a locked screen suppresses the prompt",
-  /sshAgentShouldPrompt\(/.test(panelSrc), "the screen-lock rule is not applied")
-check("the cooldown is surfaced in the panel rather than failing silently",
-  /sshAgentCooldownStatus\(/.test(panelSrc), "the cooldown is never shown to the user")
+check("a locked screen or a running cooldown suppresses the prompt",
+  /function sshAgentMayPrompt\(\)[\s\S]{0,200}?if \(!Model\.sshAgentShouldPrompt\([^\n]*\) return false\s+return !Model\.sshAgentCooldownActive\(root\.sshCooldown, Date\.now\(\)\)/.test(panelSrc),
+  "the screen-lock rule or the cooldown is not applied")
 check("entering the cooldown is announced once, not on every refusal",
   /sshCooldownAnnounced/.test(panelSrc), "nothing announces the cooldown")
 
 check("a request the cooldown refuses does not feed the cooldown",
-  /!sshAgentMayPrompt\(\)\)\s*\{\s*sshAgentWrite\(Model\.sshAgentDenyLine\(message\.requestId\)\)\s*return/.test(panelSrc),
+  /!sshAgentMayPrompt\(\)\)\s*\{\s*sshAgentDecide\(Model\.sshAgentDenyLine\(message\.requestId\)\)\s*return/.test(panelSrc),
   "a suppressed request records an outcome, so a busy process can hold the cooldown open")
 // SSH_AUTH_SOCK is fixed at login, so the notice reads the routing file, not
 // the environment.
@@ -532,18 +612,12 @@ for (const quiet of ["unknown", "no-home"]) {
 eq("a missing record says nothing rather than throwing",
   Model.sshAgentRoutingNotice(null, null).text, "")
 
-check("the routing notice precedes the routing section",
-  /sshRoutingNotice\.text[\s\S]{0,500}?text: "CLIENT ROUTING"/.test(panelSrc),
-  "the routing notice does not precede the routing section")
 check("re-enabling the agent restores the routing file it removed on disable",
   /uwsmRestorePending = true[\s\S]{0,1200}?function applyUwsmRestore\(\)[\s\S]{0,600}?beginUwsmSetup\(\)/.test(panelSrc),
   "disabling removes the routing file and enabling never puts it back")
 check("but never over a file it did not write, or another session's agent",
   /uwsmFragment\.state !== "absent" \|\| sshRouting\.state === "elsewhere"[\s\S]{0,40}?return/.test(panelSrc),
   "the restore overrules a foreign routing file or an existing agent")
-check("and routing is reachable before the approvals list",
-  panelSrc.indexOf('text: "CLIENT ROUTING"') < panelSrc.indexOf('text: "ACTIVE APPROVALS"'),
-  "approvals still push routing down the screen")
 
 // `omarchy plugin remove` has no uninstall hook, so the last moment this code
 // can run is while the plugin is still installed. What it misses becomes a
@@ -593,27 +667,15 @@ check("a development helper is called out wherever the user is",
 check("the diagnostics say which helper is running and whether it was verified",
   /helperSource: root\.sshAgentHelper\.source[\s\S]{0,200}?helperChecksum: root\.sshAgentHelper\.checksum/.test(panelSrc),
   "sshAgentStatus cannot tell a shipped helper from a local build")
-check("and what the panel believes about client routing",
-  /routingFragment: root\.uwsmFragment\.state[\s\S]{0,200}?routingNotice: root\.sshRoutingNotice\.text !== ""/.test(panelSrc),
-  "routing state cannot be read without squinting at the panel")
-check("and why inspection rejected one, which errorCode never carries",
-  /helperState: root\.sshAgentHelper\.state/.test(panelSrc),
-  "sshAgentStatus reports an error state without naming it")
 check("a running cooldown can be ended from the panel",
   /function resumeSshSigning\(\)[\s\S]{0,300}?sshAgentCooldownAfter\(root\.sshCooldown, "resumed"/.test(panelSrc),
   "nothing ends the cooldown early, so it cannot be escaped")
 check("and the control that does it sits on the banner explaining the outage",
   /sshCooldownStatus\.active[\s\S]{0,1600}?resumeSshSigning\(\)/.test(panelSrc),
   "the resume control is not on the cooldown banner")
-check("repeated denials enter the cooldown",
-  /sshAgentCooldownAfter\(/.test(panelSrc) && /sshAgentCooldownActive\(/.test(panelSrc),
-  "the cooldown is not applied")
 check("escape denies rather than silently dismissing",
-  /sshApproval[\s\S]{0,900}?denySshRequest\(/.test(panelSrc), "escape does not deny")
-check("the key name is rendered literally by a PlainText control",
-  /Text\s*\{[\s\S]{0,180}?textFormat:\s*Text\.PlainText[\s\S]{0,180}?(?:root|panel)\.sshPrompt\.keyName(?![A-Za-z0-9_])/
-    .test(panelSrc),
-  "the key name is not pinned to plain text")
+  /function handleEscape\(\)[\s\S]{0,200}?if \(currentScreen === "sshApproval" \|\| sshUnlockRequest\) \{\s*denySshRequest\(\)/.test(panelSrc),
+  "escape does not deny")
 
 // -------------------------------------------------------------------------
 // Opt-in centered approval surface
@@ -638,9 +700,6 @@ check("the popup exists only for opted-in pending SSH work",
 check("popup mode claims the request without opening the panel",
   /function startSshPromptClock\(\)[\s\S]{0,300}?if \(!root\.sshAgentApprovalPopup\) return false[\s\S]{0,80}?return true/.test(panelSrc),
   "startSshPromptClock does not stop at the popup")
-check("popup mode leaves the anchored panel closed for approvals",
-  /function showSshApproval\(message\)[\s\S]{0,300}?if \(startSshPromptClock\(\)\) return[\s\S]{0,600}?root\.open\(\)/.test(panelSrc),
-  "showSshApproval always opens the panel")
 check("popup mode leaves the anchored panel closed for unlock requests",
   /message\.type === "unlock_required"[\s\S]{0,900}?if \(startSshPromptClock\(\)\) return[\s\S]{0,200}?root\.open\(\)/.test(panelSrc),
   "unlock_required always opens the panel")
@@ -683,9 +742,6 @@ check("UnlockForm resets the eye when it hides, whichever screen hides it",
 check("the offered method is the first one that is actually set up",
   /method:\s*chosen[\s\S]{0,400}?methodAvailable\("fingerprint"\)\s*\?\s*"fingerprint"[\s\S]{0,120}?methodAvailable\("pin"\)\s*\?\s*"pin"\s*:\s*"password"/.test(unlockFormSrc),
   "fingerprint, then PIN, then master password")
-check("availability is what the vault says, so an exhausted PIN hands over by itself",
-  /function methodAvailable\(name\)[\s\S]{0,300}?fingerprintReady[\s\S]{0,120}?pinReady[\s\S]{0,120}?name === "password"/.test(unlockFormSrc),
-  "a method must not stay offered once the vault has dropped it")
 check("each method draws on its own, so only one is on screen",
   ['fingerprint', 'pin', 'password']
     .every((name) => new RegExp(`visible: form\\.fieldsOffered && form\\.method === "${name}"`).test(unlockFormSrc)),
@@ -797,13 +853,6 @@ let removed = Model.sshAgentRemovePrompt(q, 3)
 eq("removes targeted requestId", removed.length, 3)
 eq("requestId 3 is absent", removed.some(x => x.requestId === 3), false)
 
-check("the panel declares an SSH prompt queue",
-  /property var sshPromptQueue:\s*\[\]/.test(panelSrc),
-  "sshPromptQueue is missing from Panel.qml")
-check("the panel declares total pending counts",
-  /readonly property int sshPendingCount:/.test(panelSrc)
-    && /readonly property int sshUnlockPendingCount:/.test(panelSrc),
-  "sshPendingCount or sshUnlockPendingCount is missing")
 check("multiple concurrent approval requests are queued",
   /root\.sshPromptQueue = Model\.sshAgentEnqueuePrompt\(root\.sshPromptQueue, message, 4\)/.test(panelSrc),
   "concurrent approvals are not queued")

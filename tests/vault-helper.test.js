@@ -43,15 +43,15 @@ check("bwEnv() carries no session: a VaultProcess adds it",
   !/sessionEnvVar/.test(body("bwEnv")), body("bwEnv"))
 // Every process whose environment is a `bw` one must be a VaultProcess.
 const bwEnvFns = /root\.(bwEnv|authEnv|itemEnv|folderEnv|sendEnv|loginProcessEnv)\(/
-const plainProcesses = service.split(/\n  (?=Process \{|VaultProcess \{)/)
-  .filter(block => block.indexOf("Process {") === 0)
+const plainProcesses = service.split(/\n  (?=(?:Text)?Process \{|VaultProcess \{)/)
+  .filter(block => /^(?:Text)?Process \{/.test(block))
   .map(block => block.slice(0, block.indexOf("\n  }\n") + 1))
 const leaking = plainProcesses.filter(block => bwEnvFns.test(block)).map(block => (/id: (\w+)/.exec(block) || [])[1])
 eq("no plain Process runs with a bw environment", leaking.join(), "")
-for (const id of ["envelopeProc", "lockProc", "listProc", "unlockProc", "loginProc", "keyringStoreProc",
-                  "sessionHandoffProc", "keyringLookupProc", "authPasswordWriterProc", "pinUnlockProc", "keyringLookupMasterProc"]) {
-  check(`${id} is a VaultProcess`, new RegExp(`VaultProcess \\{\\s*id: ${id}\\b`).test(service), id)
-}
+eq("every process that reads or is handed a secret is a VaultProcess",
+  ["envelopeProc", "lockProc", "listProc", "unlockProc", "loginProc", "keyringStoreProc", "sessionHandoffProc",
+    "keyringLookupProc", "authPasswordWriterProc", "pinUnlockProc", "keyringLookupMasterProc"]
+    .filter(id => !new RegExp(`VaultProcess \\{\\s*id: ${id}\\b`).test(service)).join(), "")
 // A local start deferred behind the previous run's collector clear runs the
 // command it was given, and not at all once cancelled or replaced. Driven
 // with VaultProcess.qml's own functions over a stand-in scope.
@@ -59,7 +59,9 @@ const vaultProcess = read("VaultProcess.qml")
 const deferredStart = () => {
   const later = []
   const local = { running: true }
-  const scope = { running: false, runId: 0, startSeq: 0, command: [], stdinText: "", local }
+  // The vault's last word on the environment; tests/bw-compile-cache.test.js
+  // drives the real one.
+  const scope = { running: false, runId: 0, startSeq: 0, localStarted: false, command: [], stdinText: "", local, vault: { bwEnvAtStart: env => env } }
   const make = new Function("scope", "Qt", "local", "proc",
     "with (scope) { " + functionBody(vaultProcess, "runLocally") + "\n"
       + functionBody(vaultProcess, "launchLocal") + "\n"
@@ -94,6 +96,59 @@ const deferredStart = () => {
   check("and the replaced start does not end the run that replaced it",
     t.finished.length === 0 && t.scope.running === true, t.finished.join())
 }
+// A local run that could not start: Quickshell puts `running` back to false
+// and emits neither started() nor exited() (seen on the installed one with a
+// command that does not exist). The run is ended here instead, so its exit
+// handler runs and a read waiting for the process starts.
+{
+  const handlerOf = name => {
+    const from = vaultProcess.indexOf(name + ": {", vaultProcess.indexOf("id: local\n"))
+    let depth = 0
+    for (let i = vaultProcess.indexOf("{", from); i < vaultProcess.length; i++) {
+      if (vaultProcess[i] === "{") depth++
+      else if (vaultProcess[i] === "}" && --depth === 0) return vaultProcess.slice(vaultProcess.indexOf("{", from) + 1, i)
+    }
+    return ""
+  }
+  const signal = (name, t) => new Function("proc", "local", "Model", "with (local) { " + handlerOf(name) + " }")(t.proc, t.local, Model)
+  const localRun = () => {
+    const t = deferredStart()
+    t.local.running = false
+    t.local.stdinEnabled = false
+    t.proc = t.scope
+    t.scope.started = () => {}
+    t.scope.localStarted = true                  // left over from the run before
+    t.begin(["no-such-program"], {})
+    return t
+  }
+  const t = localRun()
+  check("premise: the run is held, and has not started", t.scope.runId === -1 && t.local.running === true && t.scope.localStarted === false)
+  t.local.running = false                        // Quickshell: the start failed
+  signal("onRunningChanged", t)
+  check("a local run that could not start ends as a command not found, and frees its process",
+    t.finished.join() === "127" && t.scope.runId === 0 && t.scope.running === false, t.finished.join())
+
+  const ok = localRun()
+  signal("onRunningChanged", ok)                 // running: true
+  signal("onStarted", ok)
+  check("a run that started is not ended by its start", ok.finished.length === 0 && ok.scope.localStarted === true)
+  ok.local.running = false                       // it exits: exited() ends it, then `running` changes
+  ok.scope.finish(0)
+  signal("onRunningChanged", ok)
+  eq("and is ended once, by its exit", ok.finished.join(), "0")
+
+  const next = localRun()
+  signal("onStarted", next)
+  next.local.running = false
+  next.scope.finish(0)
+  next.begin(["b"], {})                          // the exit handler starts the next run
+  signal("onRunningChanged", next)               // the first run's change arrives with `running` true again
+  check("a run started from the exit handler is not taken for a failed start",
+    next.finished.join() === "0" && next.scope.runId === -1 && next.local.command[0] === "b", next.finished.join())
+  check("a scrub that runs here marks its start too",
+    /local\.command = Model\.scrubCommand\(\)\s*local\.environment = \(\{\}\)\s*runId = -1\s*localStarted = false\s*local\.running = true/
+      .test(functionBody(vaultProcess, "start")), functionBody(vaultProcess, "start"))
+}
 {
   const t = deferredStart()
   t.begin(["a"], { NAME: "a" })
@@ -118,34 +173,37 @@ check("a lock drops the helper's key and items",
 check("each queued lock keeps its own copy of the key until it has run",
   /holdSession\(name\)/.test(body("requestBwLock")) && /"secret:" \+ run\.key/.test(body("runBwLockStep"))
     && /forgetVaultSecret\(lockRun\.key\)/.test(body("finishBwLock")), body("requestBwLock"))
-check("a deleted item is dropped from the helper once the delete succeeded, even if the panel moved on",
-  /exitCode === 0 && removal\) forgetVaultItem\(removal\.id\)[\s\S]*?vaultReadIsStale\("itemDelete"\)/.test(body("onDeleteItemFinished"))
+// For this vault, whatever list the panel has read since; a delete left over
+// from a vault since closed is not sent on (tests/list-races.test.js runs it).
+check("a deleted item is dropped from the helper once the delete succeeded, unless its vault has since closed",
+  /vaultReadIsStale\("itemDelete"\)\) return[\s\S]{0,300}?exitCode === 0 && removal\) forgetVaultItem\(removal\.id\)\s*settleOwedListRead\(\)/.test(body("onDeleteItemFinished"))
     && /vaultHelperLine\("forgetItem", \{ id: id \}\)/.test(body("forgetVaultItem")), body("onDeleteItemFinished"))
 check("quick unlock's master password stays in the helper",
   /holdOutput: true/.test(body("submitPinUnlock")) && /holdOutput: true/.test(body("openEnvelopeForFingerprint"))
     && /envelopeProc\.outputHeld \? Model\.heldSecretRef\(job\.heldName\)/.test(body("onEnvelopeJobExited")), "")
 check("a held reference in an environment travels by name",
   /Model\.heldSecretName\(proc\.environment\[key\]\)[\s\S]{0,80}inject\[key\] = "secret:" \+ held/.test(body("vaultStart")), body("vaultStart"))
+// The helper drops a longer line unanswered: a save sent that way never
+// ended, and the process stayed busy for good.
+check("a request longer than the helper reads (in bytes) is not sent; its run fails instead",
+  Model.vaultHelperLineTooLong("x".repeat(4194305) + "\n") && !Model.vaultHelperLineTooLong("x".repeat(4194304) + "\n")
+    && Model.vaultHelperLineTooLong("é".repeat(2097153)) && !Model.vaultHelperLineTooLong("é".repeat(2097152))
+    && /if \(Model\.vaultHelperLineTooLong\(line\)\) \{\s*refuseVaultStart\(proc\)\s*return\s*\}\s*var runs/.test(body("vaultStart"))
+    && /proc\.refused = true\s*proc\.finish\(1, /.test(body("refuseVaultStart")),
+  body("vaultStart"))
 check("a password copy goes from the helper to wl-copy",
   /vaultQuery\("copyPassword"/.test(body("copyPasswordNow")), body("copyPasswordNow"))
-check("the detail view asks the helper for no item, only for the value that is revealed",
-  !/vaultQuery\("item"/.test(body("openDetail")) && /vaultQuery\("field", \{ id: id, field: key \}/.test(body("readDetailSecret")),
-  body("openDetail"))
-check("a detail copy of one secret goes from the helper to wl-copy",
-  /vaultQuery\("copyField"/.test(body("copyDetailFieldNow")), body("copyDetailFieldNow"))
-check("only the edit form asks for the whole item",
-  /vaultQuery\("item", \{ id: id \}/.test(body("loadFullDetail"))
-    && (service.match(/vaultQuery\("item"/g) || []).length === 1, "")
-check("TOTP comes from the helper, bw only for keys it does not mirror",
-  /vaultQuery\("totp"/.test(body("fetchTotp")) && /root\.fetchTotp\(requested, false, true\)/.test(body("fetchTotp")), "")
+check("only one place asks the helper for a whole item (the edit form: tests/detail-on-demand.test.js)",
+  (service.match(/vaultQuery\("item"/g) || []).length === 1, "")
+check("a TOTP key the helper does not mirror is asked of bw",
+  /root\.fetchTotp\(requested, false, true\)/.test(body("fetchTotp")), "")
 check("search asks the helper, and an answer for old text is dropped",
-  /vaultQuery\("search"/.test(body("askHelperSearch")) && /root\.searchAskedQuery !== query\) return/.test(body("askHelperSearch")), "")
-check("a helper that stops locks a vault it held the key for",
-  /session === heldSessionMarker[\s\S]{0,400}lockVault\(\)/.test(body("onVaultHelperExited")), body("onVaultHelperExited"))
+  /vaultQuery\("search"/.test(body("askHelperSearch")) && /seq !== root\.searchAskSeq\) return/.test(body("searchAnswered")), "")
 // A lock of its own here once skipped the SSH agent, which kept signing with
 // the vault's keys behind a panel that said it was locked.
-check("that lock is the ordinary one, not a copy of it",
-  !/status = "locked"/.test(body("onVaultHelperExited")), body("onVaultHelperExited"))
+check("a helper that stops locks a vault it held the key for, with the ordinary lock and not a copy of it",
+  /session === heldSessionMarker[\s\S]{0,400}lockVault\(\)/.test(body("onVaultHelperExited"))
+    && !/status = "locked"/.test(body("onVaultHelperExited")), body("onVaultHelperExited"))
 check("the SSH agent is locked even when the panel was not yet unlocked",
   /session === heldSessionMarker[\s\S]{0,600}\} else \{\s*applySshAgentLifecycle\("lock"\)\s*dropVaultState\(\)/
     .test(body("onVaultHelperExited")), body("onVaultHelperExited"))
@@ -182,10 +240,6 @@ check("an item from the helper says what it has without holding it",
   const start = body("vaultStart")
   check("runs wait while the helper is stopped instead of running in the shell",
     /vaultHelperState === "stopped"/.test(start.split("runLocally")[0]), start)
-  const retry = body("retryVaultHelper")
-  check("trying again checks the helper afresh, with a fresh count, while runs wait",
-    /vaultHelperState !== "stopped"\) return/.test(retry) && /vaultHelperRestarts = 0/.test(retry)
-      && /vaultHelperState = "pending"\s*inspectVaultHelper\(\)/.test(retry), retry)
   check("the count clears once the helper has stayed up a minute",
     /vaultHelperSettledMs: 60000/.test(service)
       && /id: vaultHelperSettleTimer[\s\S]{0,200}vaultHelperRestarts = 0/.test(service)
@@ -228,6 +282,40 @@ if (!fs.existsSync(binary)) {
   const inspection = require("child_process").execFileSync(...(c => [c[0], c.slice(1)])(Model.vaultHelperInspectCommand(repoRoot))).toString()
   const parsed = Model.parseVaultHelperInspection(inspection)
   eq("the panel's inspection accepts the built helper", parsed.state + "/" + parsed.protocol, "ok/1")
+  {
+    // Whether a helper stages list reads is what its own --version says, seen
+    // by the same inspection, and holds for the process started from that
+    // inspection only: one restarted after it stopped may be another
+    // executable and is asked the old way, as is one that does not say so
+    // (the one in bin/ until it is rebuilt).
+    const os = require("os")
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), "qsbw-stage-"))
+    fs.mkdirSync(path.join(root, "vault/target/debug"), { recursive: true })
+    fs.symlinkSync(binary, path.join(root, "vault/target/debug/qs-bitwarden-vault"))
+    const built = require("child_process").execFileSync(...(c => [c[0], c.slice(1)])(Model.vaultHelperInspectCommand(root))).toString()
+    fs.rmSync(root, { recursive: true, force: true })
+    const written = []
+    const v = { Model, console: { warn() {} }, Qt: { callLater() {} }, vaultHelperState: "active", vaultHelperActive: true,
+      vaultHelperStaging: false, vaultHelper: null, vaultRunSeq: 0, vaultRuns: {}, vaultQueries: {}, vaultWaiting: [],
+      vaultHelperRestarts: 0, vaultHelperMaxRestarts: 3, vaultHelperReadyTimedOut: false, shuttingDown: false, session: "",
+      heldSessionMarker: "held", vaultHelperReadyTimer: { stop() {} }, vaultHelperSettleTimer: { stop() {} },
+      bwEnvAtStart() {}, startVaultHelper() {}, useVaultFallback() {},
+      vaultHelperProc: { running: true, write: line => written.push(JSON.parse(line)) } }
+    const names = ["vaultStart", "onVaultHelperInspected", "onVaultHelperExited"]
+    Object.assign(v, new Function("scope", "with (scope) {\n" + names.map(body).join("\n") + "\nreturn { " + names.join(", ") + " } }")(v))
+    const capture = () => {
+      v.vaultHelperState = "active"
+      v.vaultStart({ capture: "vault", session: true, inject: {}, environment: {}, command: ["bw"], stdinText: "", started() {}, finish() {} })
+      return written.pop().capture
+    }
+    v.onVaultHelperInspected(built)
+    const inspected = capture()
+    v.onVaultHelperExited(1)
+    const restarted = capture()
+    v.onVaultHelperInspected(built.replace("capability=1\n", ""))
+    eq("a list read is staged only by a helper whose own inspection said it stages: not one restarted since, nor one that does not say so",
+      [inspected, restarted, capture()].join(), "vaultStage,vault,vault")
+  }
 
   const child = spawn(binary, [], { stdio: ["pipe", "pipe", "inherit"] })
   let buffer = ""
@@ -319,6 +407,28 @@ if (!fs.existsSync(binary)) {
     check("a forgotten item is no longer served by the helper", (await reply(m => m.q === 201)).ok === false, "")
     send(Model.vaultHelperLine("search", { q: 202, query: "Recovery" }))
     eq("nor found by its search", JSON.stringify((await reply(m => m.q === 202)).value), "[]")
+
+    // A staged list read: answered from only once its own id is committed.
+    const edited = code => JSON.stringify({ items: [{ id: "k", type: 3, name: "Card", card: { code } }], sshKeys: [] })
+    const cardCode = async () => (await field("field", "k", "cardCode")).value
+    const commit = async stage => {
+      n += 1
+      send(Model.vaultHelperLine("commitVault", { q: n, stage }))
+      return (await reply(m => m.q === n)).ok
+    }
+    send(Model.vaultExecLine(4, ["sh", "-c", "cat"], {}, {}, "vaultStage", edited("111")))
+    const first = await reply(m => m.type === "exit" && m.id === 4)
+    const unanswered = first.staged > 0 && !/111/.test(first.out) && await cardCode() === "987"
+    send(Model.vaultExecLine(5, ["sh", "-c", "cat"], {}, {}, "vaultStage", edited("222")))
+    const second = await reply(m => m.type === "exit" && m.id === 5)
+    const replaced = await commit(first.staged) === false && await cardCode() === "987"
+    const committed = await commit(second.staged) === true && await cardCode() === "222" && await commit(second.staged) === false
+    send(Model.vaultExecLine(6, ["sh", "-c", "cat"], {}, {}, "vaultStage", edited("333")))
+    const third = await reply(m => m.type === "exit" && m.id === 6)
+    send(Model.vaultHelperLine("discardVault", { stage: third.staged }))
+    const discarded = await commit(third.staged) === false && await cardCode() === "222"
+    check("the helper answers from a staged read only once its own id is committed: not before, not a replaced or discarded one",
+      unanswered && replaced && committed && discarded, JSON.stringify({ unanswered, replaced, committed, discarded }))
 
     child.stdin.end()
     child.on("exit", () => done())

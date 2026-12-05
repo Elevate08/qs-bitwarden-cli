@@ -31,7 +31,7 @@ function pluginWithoutVaultHelper() {
     recursive: true,
     filter: src => {
       const rel = path.relative(repoRoot, src)
-      return rel !== ".git" && !/^(vault|agent|unlock-key)\/target/.test(rel) && !/qs-bitwarden-vault$/.test(rel)
+      return rel !== ".git" && !/^(vault|agent|unlock-key|secret-run)\/target/.test(rel) && !/qs-bitwarden-vault$/.test(rel)
     }
   })
   return dir

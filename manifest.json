@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "id": "io.github.elevate08.qs-bitwarden-cli",
   "name": "Bitwarden",
-  "version": "1.13.2",
+  "version": "2.0.0",
   "author": "David Spencer",
   "license": "MIT",
   "description": "Bitwarden password manager integration for the Omarchy status bar and quick access panel.",
@@ -31,6 +31,10 @@
       "closeOnCopy": true,
       "autoTypeEnabled": false,
       "colorizeIcon": false,
+      "showWebsiteIcons": false,
+      "sideBySide": true,
+      "checkForUpdates": true,
+      "bwCompileCache": false,
       "suggestOnOpen": true,
       "fingerprintUnlock": false,
       "fidoUnlock": false,
@@ -39,7 +43,12 @@
       "sshAgentEnabled": false,
       "sshAgentUnlockOnDemand": false,
       "sshAgentApprovalPopup": true,
-      "sshAgentApprovalWindowSec": 120
+      "sshAgentNotifyFallback": true,
+      "sshAgentTerminalApproval": false,
+      "sshAgentApprovalWindowSec": 120,
+      "secretInjectionEnabled": false,
+      "secretInjectionHeadlessUnlock": false,
+      "secretInjectionApprovalWindowSec": 120
     },
     "schema": [
       {
@@ -125,6 +134,34 @@
         "defaultValue": false
       },
       {
+        "key": "showWebsiteIcons",
+        "type": "boolean",
+        "label": "Show website icons",
+        "description": "Show a login's website icon, and card brand marks, as Bitwarden does. With this on, for each login whose first URI holds a website host name (none is sent for .onion, .i2p or non-ASCII names, nor for private or local addresses: IP addresses, single-label names and .local, .lan, .internal, .home.arpa, .localhost or .test), that host name is sent to the icon service when its icon is shown for a list row or the detail header, or the setting is turned on: Bitwarden's icon service for your region (icons.bitwarden.net or icons.bitwarden.eu), or your own server when self-hosted. The service so learns which sites you have saved, and a site whose icon is missing or unreadable is named in the system journal by Qt. By its published default, Bitwarden's icon service looks the icon up at Google, so the host name can reach Google as well; a self-hosted server has this off by default. Android and Apple app marks are built in and show either way.",
+        "defaultValue": false
+      },
+      {
+        "key": "sideBySide",
+        "type": "boolean",
+        "label": "Show details beside the list",
+        "description": "Open items in a pane beside the vault list, as Bitwarden desktop does. Off keeps the compact panel, where an item replaces the list.",
+        "defaultValue": true
+      },
+      {
+        "key": "checkForUpdates",
+        "type": "boolean",
+        "label": "Check for updates",
+        "description": "Once a day, ask GitHub for the latest release and say in Settings when a newer one exists. GitHub sees your IP address and that you asked. Off makes no request at all.",
+        "defaultValue": true
+      },
+      {
+        "key": "bwCompileCache",
+        "type": "boolean",
+        "label": "Start bw faster with Node's compile cache",
+        "description": "Off by default. Lets Node keep the compiled form of bw's code in ~/.cache/qs-bitwarden-cli/node-compile-cache (under XDG_CACHE_HOME if that is set), so most bw starts take about a sixth less time. It holds compiled code, nothing of your vault. A program running as you that can write there can run code inside bw, as it already can by editing the plugin's own files; the directory is used only after a check that it is yours alone, and never by a bw that is given your master password (unlock and login). Turning this off stops using the cache and leaves the directory: docs/uninstall.md says where it is.",
+        "defaultValue": false
+      },
+      {
         "key": "suggestOnOpen",
         "type": "boolean",
         "label": "Contextual password suggestions",
@@ -181,10 +218,48 @@
         "defaultValue": true
       },
       {
+        "key": "sshAgentNotifyFallback",
+        "type": "boolean",
+        "label": "Notify when a prompt goes unanswered",
+        "description": "If a signing request is still waiting a few seconds after the card appeared, repeat it as a desktop notification with a Deny button. Approving is done on the card; dismissing or ignoring the notification leaves the request waiting there. Needs notify-send.",
+        "defaultValue": true
+      },
+      {
+        "key": "sshAgentTerminalApproval",
+        "type": "boolean",
+        "label": "Allow approving from a terminal",
+        "description": "Let the sshReply IPC command approve a signing request. Off by default: any program running as you could then approve its own request. Listing requests and denying them is always allowed.",
+        "defaultValue": false
+      },
+      {
         "key": "sshAgentApprovalWindowSec",
         "type": "integer",
         "label": "Approve for this long (seconds)",
         "description": "How long one approval covers further signatures from the same program, so a rebase over twenty commits is not twenty prompts. Scoped to one key and one executable path, never written to disk, and dropped on lock, logout or exit. 0 asks every time.",
+        "min": 0,
+        "max": 900,
+        "step": 30,
+        "defaultValue": 120
+      },
+      {
+        "key": "secretInjectionEnabled",
+        "type": "boolean",
+        "label": "Answer qs-bitwarden-run in terminals",
+        "description": "Let 'qs-bitwarden-run run', 'read' and 'inject' ask for bw://item/field values, each request approved on a card that names the program, the command and every item and field, never a value. Off by default; turning it on opens a socket under your per-login runtime directory while you are signed in (on a locked vault, a request waits for you to unlock). Once given, a value sits in that command's environment, output or file, where any program running as you can read it.",
+        "defaultValue": false
+      },
+      {
+        "key": "secretInjectionHeadlessUnlock",
+        "type": "boolean",
+        "label": "Unlock and approve from a terminal (headless sessions)",
+        "description": "With secret injection on, let 'qs-bitwarden-run unlock' and 'qs-bitwarden-run approve' unlock the vault and approve a waiting request when nobody is at the desktop (SSH into this signed-in session). Anyone who has seen your PIN can then unlock and approve. A PIN may come from a pipe; the master password only when typed at a terminal. After a terminal unlock under a locked screen, any program running as you gets any value it asks for, without a card, until the vault locks (never an item that asks for the master password again). Every approval made without a card, there or from a terminal, is reported as a desktop notification (notify-send). Off by default.",
+        "defaultValue": false
+      },
+      {
+        "key": "secretInjectionApprovalWindowSec",
+        "type": "integer",
+        "label": "Approve for this long (seconds)",
+        "description": "How long one approval covers the same request again from the same program and command, so a script run in a loop is not one card per run. Never offered for items that re-prompt for the master password, held only in the vault helper's memory, and dropped on lock, sync or exit. 0 asks every time.",
         "min": 0,
         "max": 900,
         "step": 30,

@@ -17,7 +17,7 @@ The [README](../README.md#how-your-vault-is-held) has the short version.
 | The item list | every item in full | names, usernames, websites, folders, flags such as "has a password" |
 | Passwords, TOTP keys, passkeys, password history, notes, card numbers and codes, identity numbers, hidden custom fields | yes | only a value you reveal, while it is revealed; the whole item while you edit it |
 | The master password a PIN, fingerprint or FIDO2 key opens | yes, for that unlock | a reference by name |
-| What you type: the master password and PIN for unlocking, and the master password for a re-prompt | yes: typed into pinentry, a separate process, and passed to the helper | a reference by name |
+| What you type: the master password and PIN for unlocking, and the master password for a re-prompt | yes: typed into pinentry, a separate process, and passed to the helper; or typed in a terminal (`qs-bitwarden-run unlock` / `approve`) and passed to the helper over the secret socket | a reference by name |
 | What else you type: the email login, the master password and new PIN when setting up PIN, fingerprint or FIDO2 unlock, and an item's fields | | yes, until you submit, and in memory after |
 
 Opening an item shows its name, username, websites, card brand, holder and
@@ -44,17 +44,98 @@ vault. Notes of an item that asks for the master password are not searched.
 
 An item that asks for the master password asks for it before a value is
 revealed, copied or edited, and its TOTP code is fetched only when you reveal
-or copy it.
+or copy it. Whether it asks is read from the item's row in the current
+list, not from the row or detail an action was started on. An item that is
+open is checked again when a refreshed list arrives (and on returning to it
+from Accounts or Settings): one that asks for the master password now, and
+did not when it was opened, has what was revealed dropped and is shown again
+behind the prompt, and one that is gone closes, with nothing of it kept.
 
 Locking, logging out and switching accounts tell the helper to forget
 everything. A lock that is still running `bw lock` keeps its own copy of the
 key until it finishes.
 
+A list read does not become the helper's items when `bw` prints it. The
+helper sets it aside (one read at a time, under an id it tells the panel) and
+goes on answering searches, reveals, copies, auto-type and its TOTP codes from
+the items it held. When the panel accepts that list it tells the helper to
+take the read, by that id, and shows the list once the helper has answered
+that it did: always then, and not before, and no other list read starts
+until it has answered. If a save or delete began or finished while that
+answer was on its way, the list just shown is from before it and is read
+again. When the panel refuses a list snapshot (one started
+before a save, delete or sync finished) or a newer read replaces it, the
+helper drops what it set aside, wiped as its items are; so does the next
+staged read being asked for, a save that finishes meanwhile, and a lock,
+logout or account switch (a delete that finishes meanwhile takes its item out
+of both; one left over from a vault since closed is not passed to the helper
+at all). A staged read that was still running when a newer one was asked for
+sets nothing aside. If the read that should replace a refused snapshot fails or cannot
+start, the helper stays on the last list both sides accepted, with what was
+saved or deleted since: it does not serve an edited item's old password. If
+the helper refuses to take a list (the read is no longer the one it set
+aside), the panel does not show it and reads the list again, once; refused
+again, that is a failed read.
+
+This is about what the helper serves. The panel can still copy a TOTP code it
+fetched earlier and still holds, and when the helper has no code for an item
+it falls back to `bw get totp`, which asks Bitwarden's own data.
+
+After a failed read the panel shows the list error, treats its list as stale
+and reads it again the next time it is wanted. A replacement read that could
+not start (a missing dependency), or a save that succeeds afterwards, leaves
+the list counted as fresh, and then the next read is the next sync or
+refresh; and when the read owed is an automatic sync's reload that a missing
+dependency is holding back, no list error is shown: the reload stays owed
+until the dependency is back.
+
+Whether a helper sets reads aside is what it says in its `--version`
+(`staged-lists`, which the panel's check of the helper looks for). One that
+does not say so is asked the old way and takes each list read as `bw` prints
+it, so a refused snapshot whose replacement fails is then held, an edited
+item's old password included, until the next list read succeeds. That is a
+helper built locally from before this, never the one shipped with a release;
+and a helper restarted after it stopped ([below](#if-the-helper-is-missing-or-fails)),
+which may be another executable than the one checked, until the helper is
+checked again (the banner's "check again", or a shell restart).
+
 ## How the shell talks to it
 
 The shell starts the helper as its own child process and talks to it only on
 the helper's stdin and stdout, one JSON object per line. There is no socket,
-FIFO or port: no other program can connect to it or ask it anything.
+FIFO or port that takes the shell's requests. A program running as you can
+still reach the shell's end of those pipes through `/proc`, which the threat
+model in `SECURITY.md` already leaves out of scope. The one socket the helper
+can open is for secret injection, which is off by default: it answers only
+`qs-bitwarden-run` requests you approve on the panel's card, or from a
+terminal with your PIN or master password
+([secret-injection.md](secret-injection.md)).
+
+That socket stays open while the vault is locked, as long as you are signed
+in and secret injection is on. The panel tells the helper the vault's state
+on its `secretSocket` line: `vault: "locked"` until the first list after an
+unlock is in, and no `vault` (unlocked) from then on. While it is locked:
+
+- a request is held, not looked up: the store is empty. The helper sends
+  `secretUnlockRequest` with the items as typed, and the panel shows its
+  unlock prompt. Once the panel reports the vault unlocked, each held
+  request is looked up and sent as the card under the same id. Dismissing
+  the prompt is `secretDecision` with `decision: "deny"` for that id;
+- a lock drops every card and held request, each closed with
+  `secretRequestClosed` and reason `locked`, and keeps the socket, the
+  strikes and the cooldowns;
+- with **Unlock and approve from a terminal** on, the socket also takes
+  `unlock` and `authorize` with a PIN or master password. The helper keeps
+  the value as a held secret under a name of its own and hands the panel
+  only the name, which the panel passes to the same unlock and check it
+  runs for pinentry. The shell never holds the value, and the helper forgets
+  it when the attempt ends.
+
+On the card (`secretRequest`), each found item carries its `id`, and a name
+several items share carries `candidates`, their ids, which the panel draws
+from its own list. The panel's approval (`secretDecision`) carries the item
+picked for each as `picks: {"<reference index>": "<item id>"}`; the helper
+gives only an id it offered for that reference. Neither goes to the client.
 
 Every `bw` command the panel runs goes through the helper, which adds
 `BW_SESSION` (or a held password) to that one command's environment. Its
@@ -64,11 +145,79 @@ output is handed back as it is, except:
   by the helper and replaced by a placeholder;
 - the item list and a saved item are kept, and handed back with their
   secrets removed (the shell then asks for one value at a time: `field` to
-  show it, `copyField` to copy it, `item` to edit);
+  show it, `copyField` to copy it, `item` to edit). A list read that is
+  not exactly the shape the panel's filter writes -- another top-level key,
+  or an item list that is not a list of items -- is refused whole and
+  reported as a failed read: the panel keeps the rows it had and says it
+  could not safely read the vault, and what the helper held stays. A save
+  whose answer is refused makes the panel read the list again. Inside an
+  item, a secret's place holding something unexpected (a `login` that is a
+  list) is dropped rather than passed on; a custom field keeps its value
+  only if it is plainly text or a boolean, and a linked one is shown from
+  the field it links to; an attachment keeps its id, file name and size: the
+  signed download link `bw` prints for some servers is dropped, and so is
+  anything else an entry carries (`bw` prints no attachment key; one would
+  go the same way); a password-history date that is not a date is
+  blanked. The helper knows the secret fields listed above; a field
+  Bitwarden adds later is not among them until the helper learns it;
+- SSH private keys normally never reach this helper: the vault read splits
+  before the panel's filter, and that branch writes them straight to the SSH
+  agent ([docs/ssh-agent.md](ssh-agent.md)), while the filter leaves only
+  public key records in the half that comes here. If one arrives all the
+  same, it is in the helper's read buffer until the read has been parsed,
+  then discarded: it is not kept with the item, not handed to the shell, and
+  no request reads it back;
 - the master password a quick-unlock method opens is kept, and the shell gets
   a reference to it;
 - a password or PIN typed into pinentry (below) is kept, and the shell gets
   only whether there was an answer.
+
+## Watchtower: the health check and the breach check
+
+The Watchtower screen (Alt+H) is worked out in the helper, so it needs no
+password in the shell. `audit` reads the held items and answers with item
+ids and what is wrong with each: a password reused across items (in numbered
+groups), a weak one (a score from 0 to 4 and the reasons), a card expired or
+expiring within 60 days, a plain `http://` website (not `localhost`,
+`127.*` or `[::1]`), a login with no TOTP. No password, hash or part of one
+is in the answer. A vault held in the shell (`allowVaultWithoutHelper`) is
+audited the same way by `auditItems()` in `BitwardenModel.js`;
+`tests/watchtower.test.js` holds the two to the same answers.
+
+The breach check runs only when its button is pressed. `breachPrefixes`
+answers with the first five hex digits of each login password's SHA-1,
+sorted and each once, so nothing ties one to an item; the shell fetches
+those ranges from Have I Been Pwned (`breachRangeCommand()`, padded) and
+hands them back in `breachMatch`, at most 64 ranges a request, and the
+helper compares the full hashes and answers with ids and counts. A range
+that is not exactly `SUFFIX:COUNT` lines (an error page, a cut-off read) is
+not counted as checked, so a failed fetch is never read as "not breached".
+
+A helper says it answers these in its `--version` (`audit`, before the
+protocol). One from before them refuses them without naming the request, so
+the panel does not ask it and says it needs an update instead.
+
+Rotating a password from Watchtower is one step: accepting the generated
+password (Enter, the generator's Copy, or "Copy, Save & Open Site") asks any
+re-prompt once, copies it, holds it in the helper as a held secret (a `cat`
+run into a `secret:` capture) and saves it as soon as it is held ("Copy,
+Save & Open Site" opens the website only then, so a password that could not
+be held never reaches it). The save
+(`rotationSaveCommand()`) reads the item with `bw get item` and sets its
+password from that held secret, which the helper puts in the command's
+environment, so neither the item nor the new password passes through the
+shell. Everything else in the item, its password history included, is
+written back as it was, and `bw edit` moves the replaced password to the
+top of that history (Bitwarden keeps the last five), so the vault can take
+the new password before the website does: until the website accepts it, the
+old one is under **h** on the login. A saved rotation ends, and the banner
+offers the website; another password for the same login is another Rotate,
+and the history keeps each one replaced. A save that fails keeps the
+password held (and in the clipboard until it clears) for **Retry save** or
+**Discard**, and no other accept or Rotate replaces it meanwhile. Without
+the helper the held secret is kept in the shell instead, as every held
+value is then. A lock, logout or account switch drops the held password
+with every other held secret.
 
 ## Typing into pinentry
 
@@ -146,7 +295,19 @@ children of the helper and have its zero core-file limit; Quickshell's crash
 handler, which would write a dump and its log under `~/.cache/quickshell`, is
 turned off for that process. It needs `quickshell`, `node` (which `bw` needs
 anyway), the Omarchy shell kit and a Wayland display, and is not installed
-separately: it ships in the plugin.
+separately: it ships in the plugin. It is started with
+`QT_QPA_PLATFORM=wayland`, whatever the session sets: a prompt that cannot
+reach the compositor fails instead of opening as an X11 window, where other
+X11 programs could read what is typed.
+
+The two are your own processes and take no special protection from other
+programs running as you: such a program can already change the plugin's
+files, and can as well take the answer socket's place before the prompt
+connects, or draw a prompt of its own. The frontend honours
+`QSBW_PINENTRY_TEST_UI` (a program run in place of Quickshell, for the test
+suites) only when `QSBW_PINENTRY_ALLOW_TEST_HOOKS=1` is set as well, which the
+plugin never does; a program that can set both can equally put its own
+`quickshell` on `PATH`.
 
 Before 1.12.0 the plugin ran `pinentry-qt` or `pinentry` from `PATH`, and on
 some systems `pinentry` picks `pinentry-gnome3`, which hands the prompt to

@@ -17,7 +17,7 @@ const Model = loadModule()
 const { check, eq, done } = createSuite("auto-type-keybind")
 
 const COMMAND = "omarchy-shell io.github.elevate08.qs-bitwarden-cli autoType"
-const COMMENT = Model.autoTypeBindComment()
+const COMMENT = Model.AUTO_TYPE_BIND_COMMENT
 const lineFor = chord => `o.bind("${chord}", "Bitwarden auto-type", "${COMMAND}")`
 
 // --- the chord grammar --------------------------------------------------------
@@ -382,6 +382,16 @@ try {
     again.code === 8 && fs.readFileSync(fileIn(home), "utf8") === template.replace(/([^\n])$/, "$1\n"),
     JSON.stringify(again))
 
+  // A pair written before the settings had pages, under the old wording.
+  const OLD = "-- Added by the qs-bitwarden-cli plugin (Settings > General > Auto-type logins)."
+  fs.writeFileSync(fileIn(home), template + "\n" + OLD + "\n" + lineFor(chord) + "\n")
+  const oldPair = Model.parseBindingsLua(fs.readFileSync(fileIn(home), "utf8"))
+  const oldRun = run(Model.autoTypeKeybindRemoveCommand(chord), home)
+  check("new pairs name the settings page, and one under the old wording is still ours to remove",
+    COMMENT.includes("(Settings > Quick Access & auto-type > Auto-type logins)") && oldPair.removable
+      && oldRun.code === 0 && fs.readFileSync(fileIn(home), "utf8") === template.replace(/([^\n])$/, "$1\n"),
+    JSON.stringify([oldPair.removable, oldRun]))
+
   // A hand-edited line is the user's.
   fs.writeFileSync(fileIn(home), template + "\n" + COMMENT + "\n" + lineFor(chord).replace("BACKSLASH", "SLASH") + "\n")
   const editedRun = run(Model.autoTypeKeybindRemoveCommand(chord), home)
@@ -475,11 +485,8 @@ try {
 
 const service = readPluginSource("Service.qml")
 const row = readPluginSource("AutoTypeKeybind.qml")
-check("the Service runs the model's commands, the action's argv built per click",
-  /command: Model\.autoTypeKeybindInspectCommand\(\)/.test(service)
-    && /Model\.autoTypeKeybindRegisterCommand\(check\.chord\)/.test(service)
-    && /Model\.autoTypeKeybindRemoveCommand\(autoTypeKeybind\.removableChord\)/.test(service),
-  "expected the model's commands")
+check("the Service's inspection runs the model's command",
+  /command: Model\.autoTypeKeybindInspectCommand\(\)/.test(service), "expected the model's command")
 check("Copy Line puts the line on the clipboard as a non-secret, through the environment",
   /Model\.clipboardCopyPlainCommand\(\)/.test(service) && !Model.clipboardCopyPlainCommand()[2].includes("--sensitive")
     && !Model.clipboardCopyPlainCommand()[2].includes("timeout") && Model.clipboardCopyPlainCommand()[2].includes("env -u QSBW_CLIP"),
@@ -494,7 +501,7 @@ check("the row draws the model's text, not its own",
 {
   const { functionBody } = require("./harness")
   const names = ["inspectAutoTypeKeybind", "onAutoTypeKeybindInspected", "registerAutoTypeKeybind",
-    "removeAutoTypeKeybind", "onAutoTypeKeybindActionFinished", "copyAutoTypeBindLine"]
+    "removeAutoTypeKeybind", "onAutoTypeKeybindActionFinished", "copyAutoTypeBindLine", "copyBindLine"]
   const make = v => {
     v.root = v
     const fns = new Function("root", "with (root) {\n" + names.map(n => functionBody(service, n)).join("\n")
@@ -506,7 +513,10 @@ check("the row draws the model's text, not its own",
     Model, autoTypeKeybind: Model.autoTypeKeybindState(null), autoTypeChordText: "", autoTypeKeybindBusy: false,
     autoTypeKeybindResult: null, autoTypeKeybindRecheck: false, autoTypeChordCheck: null,
     autoTypeKeybindInspectProc: proc(), autoTypeKeybindActionProc: proc(), flashes: [], detached: [],
+    quickAccessKeybind: Model.quickAccessKeybindState(null), quickAccessChordText: "",
+    get keybindBusy() { return this.autoTypeKeybindBusy }, 
     flashNotification(m) { v.flashes.push(m) },
+    forgetSensitiveCopy() {},
     Quickshell: { execDetached(o) { v.detached.push(o) } },
   })
   const recheck = () => { v.autoTypeChordCheck = Model.autoTypeChordCheck(v.autoTypeChordText, v.autoTypeKeybind) }

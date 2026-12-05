@@ -41,7 +41,7 @@ for (const [call, owners] of Object.entries(allowed)) {
   const stray = [...outside.matchAll(new RegExp(`root\\.vault\\.${call}\\(([^\\n]*)`, "g"))].map(m => m[1])
   // Copying a username, an address or a plain custom field asks nothing.
   const secret = stray.filter(args => call !== "copyToClipboard"
-    || !/^(?:root\.vault\.detailItem \? root\.vault\.detailItem\.username|root\.vault\.detailItem\.username|root\.vault\.detailIdentity\.(?:email|username)|root\.vault\.detailIdentity \? root\.vault\.detailIdentity\.(?:username|company|email|phone)|root\.vault\.detailIdentityName|root\.vault\.detailIdentityAddress|root\.vault\.detailCard \? root\.vault\.detailCard\.(?:cardholderName|brand)|root\.vault\.detailCardExpiry|value, name\)|modelData\.value, modelData\.name\)|\"\"|"")/.test(args.trim()))
+    || !/^(?:root\.vault\.detailItem \? root\.vault\.detailItem\.username|root\.vault\.detailItem\.username|root\.vault\.detailIdentity\.(?:email|username)|root\.vault\.detailIdentity \? root\.vault\.detailIdentity\.(?:username|company|email|phone)|root\.vault\.detailIdentityName|root\.vault\.detailIdentityAddress|root\.vault\.detailCard \? root\.vault\.detailCard\.(?:cardholderName|brand)|root\.vault\.detailCardExpiry|value, name\)|modelData\.value, modelData\.name(?:\)|, "", revealKey\))|item\.(?:publicKey|fingerprint),|root\.vault\.detailItem \? root\.vault\.detailItem\.(?:publicKey|fingerprint)|uriRow\.modelData, "",|\"\"|"")/.test(args.trim()))
   check(`${call}() on a secret is reached only through ${owners.join(", ")}`,
     secret.length === 0, secret.join("\n    "))
 }

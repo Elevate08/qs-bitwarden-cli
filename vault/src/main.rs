@@ -3,8 +3,9 @@
 
 use qs_bitwarden_vault::assuan;
 use qs_bitwarden_vault::control::{self, Capture, Request, Source};
+use qs_bitwarden_vault::secret_socket;
 use qs_bitwarden_vault::store::{self, Store};
-use qs_bitwarden_vault::{harden_process, self_test, totp};
+use qs_bitwarden_vault::{audit, harden_process, self_test, totp};
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, HashMap};
 use std::io::{BufRead, BufReader, Read, Write};
@@ -26,10 +27,23 @@ const MAX_STDERR: usize = 64 * 1024;
 /// What the save pipeline prints when the save worked but its output could
 /// not be sanitized (BitwardenModel.js SAVED_UNSANITIZED_MARKER).
 const SAVED_UNSANITIZED: &str = "__QSBW_SAVED_UNSANITIZED__";
+/// What the panel is told of a list read the helper would not hand on. The
+/// panel's own words for a failed read (BitwardenModel.js
+/// SANITIZED_LIST_ERROR), and nothing of the read.
+const VAULT_READ_REFUSED: &str = "Could not safely read vault items.\n";
 /// Detached commands at once (the lock the panel starts as it unloads); more
 /// are dropped, as there is no reply to refuse them with.
 const MAX_DETACHED: usize = 8;
 const EXIT_REFUSED: i32 = 126;
+/// Said after the protocol in `--version`: this helper stages a list read
+/// (the `vaultStage` capture, `commitVault`, `discardVault`). The panel's
+/// inspection looks for it and asks the old way of a helper without it.
+const STAGED_LISTS: &str = "staged-lists";
+/// Said before the protocol: this helper answers `audit`, `breachPrefixes`
+/// and `breachMatch`. A helper without it would answer them with an error the
+/// panel cannot tie to the question, so the panel asks only one that says it.
+/// Not after `STAGED_LISTS`: a panel looks for that at the end of the line.
+const AUDIT: &str = "audit";
 /// `wtype` waits before the first key, so the shortcut that asked for the
 /// typing is let go first, and between keys, so a page that moves focus on
 /// Tab keeps up. The text comes on stdin; `-` reads it.
@@ -53,6 +67,9 @@ struct Helper {
     typing_group: Shared<Option<u32>>,
     /// Reply lines; each is wiped once written, as any may carry a secret.
     out: Sender<Line>,
+    /// The opt-in socket `qs-bitwarden-run` asks on; closed until the panel
+    /// opens it.
+    secret: secret_socket::Server,
 }
 
 /// One reply line. Those that carry a secret are built with `json_line`,
@@ -89,7 +106,7 @@ fn main() {
     match arg.as_deref() {
         Some("--version") => {
             println!(
-                "{NAME} {} (protocol {})",
+                "{NAME} {} {AUDIT} (protocol {}) {STAGED_LISTS}",
                 env!("CARGO_PKG_VERSION"),
                 control::PROTOCOL
             );
@@ -132,14 +149,7 @@ fn main() {
         }
     });
 
-    let helper = Helper {
-        store: Arc::default(),
-        runs: Arc::default(),
-        detached: Arc::default(),
-        typing: Arc::default(),
-        typing_group: Arc::default(),
-        out,
-    };
+    let helper = Helper::new(Arc::default(), out);
     let mut input = BufReader::new(std::io::stdin().lock());
     loop {
         let Some(line) = read_line(&mut input) else {
@@ -166,6 +176,7 @@ fn main() {
     // started in their own groups.
     // Signalled with the runs lock held: a run takes itself off the list
     // before it is reaped, so a group listed here is still ours.
+    helper.secret.shutdown();
     helper.stop_typing();
     let any = {
         let runs = helper.runs.lock().unwrap();
@@ -183,6 +194,13 @@ fn main() {
     helper.store.lock().unwrap().forget(&[]);
     drop(helper);
     let _ = writer.join();
+}
+
+fn now_secs() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0)
 }
 
 /// One line, bounded; an overlong line is read to its end and dropped.
@@ -232,6 +250,19 @@ fn grow(buffer: &mut Zeroizing<Vec<u8>>, bytes: &[u8]) {
 }
 
 impl Helper {
+    /// With nothing running, answering on `out`.
+    fn new(store: Shared<Store>, out: Sender<Line>) -> Self {
+        Self {
+            secret: secret_socket::Server::new(Arc::clone(&store), out.clone()),
+            store,
+            runs: Arc::default(),
+            detached: Arc::default(),
+            typing: Arc::default(),
+            typing_group: Arc::default(),
+            out,
+        }
+    }
+
     /// A reply with no secret in it.
     fn send(&self, message: Value) {
         let _ = self.out.send(Zeroizing::new(message.to_string()));
@@ -283,6 +314,9 @@ impl Helper {
                 // The arm is dropped with the vault: a `wtype` still typing
                 // its password stops here, however much is left.
                 self.stop_typing();
+                // Cards and grants were for this vault; the socket stays
+                // open to hold requests until the next unlock.
+                self.secret.lock();
                 self.store.lock().unwrap().forget(&keep);
             }
             Request::HoldSession { name, .. } => {
@@ -290,6 +324,11 @@ impl Helper {
             }
             Request::ForgetSecret { name, .. } => self.store.lock().unwrap().forget_secret(&name),
             Request::ForgetItem { id, .. } => self.store.lock().unwrap().forget_item(&id),
+            Request::CommitVault { q, stage, .. } => {
+                let committed = self.store.lock().unwrap().commit_staged(stage);
+                self.result(q, committed.then_some(Value::Bool(true)));
+            }
+            Request::DiscardVault { stage, .. } => self.store.lock().unwrap().discard_staged(stage),
             Request::Item { q, id, .. } => {
                 let store = self.store.lock().unwrap();
                 let line = store.item(&id).map(|full| secret_result_line(q, full));
@@ -303,8 +342,7 @@ impl Helper {
                 self.copy(q, password, clear_sec);
             }
             Request::Field { q, id, field, .. } => {
-                let value = store::SecretField::parse(&field)
-                    .and_then(|field| self.store.lock().unwrap().item_secret(&id, &field));
+                let value = self.secret_field(&id, &field);
                 self.secret_result(q, value.map(|value| secret_result_line(q, &value)));
             }
             Request::CopyField {
@@ -313,20 +351,12 @@ impl Helper {
                 field,
                 clear_sec,
                 ..
-            } => {
-                let value = store::SecretField::parse(&field)
-                    .and_then(|field| self.store.lock().unwrap().item_secret(&id, &field));
-                self.copy(q, value, clear_sec);
-            }
+            } => self.copy(q, self.secret_field(&id, &field), clear_sec),
             Request::AutoType { q, id, .. } => self.auto_type(q, &id),
             Request::Totp { q, id, .. } => {
                 let key = self.field(&id, &["login", "totp"]);
-                let now = SystemTime::now()
-                    .duration_since(UNIX_EPOCH)
-                    .map(|d| d.as_secs())
-                    .unwrap_or(0);
                 let code = key
-                    .and_then(|key| totp::generate(&key, now))
+                    .and_then(|key| totp::generate(&key, now_secs()))
                     .map(|(code, period)| (Zeroizing::new(code), period));
                 self.secret_result(
                     q,
@@ -343,6 +373,61 @@ impl Helper {
                 drop(store);
                 self.result(q, Some(Value::Array(ids)));
             }
+            Request::Audit { q, .. } => {
+                let today = audit::date_from_unix(now_secs());
+                let report = self
+                    .store
+                    .lock()
+                    .unwrap()
+                    .with_items(|items| audit::audit(items, today));
+                self.result(q, Some(report));
+            }
+            Request::BreachPrefixes { q, .. } => {
+                let prefixes = self
+                    .store
+                    .lock()
+                    .unwrap()
+                    .with_items(audit::breach_prefixes);
+                self.result(q, Some(json!(prefixes)));
+            }
+            Request::BreachMatch { q, ranges, .. } => {
+                if ranges.len() > audit::MAX_RANGES {
+                    return self.result(q, None);
+                }
+                let found = self
+                    .store
+                    .lock()
+                    .unwrap()
+                    .with_items(|items| audit::breach_match(items, &ranges));
+                self.result(q, Some(found));
+            }
+            Request::SecretSocket {
+                enabled,
+                approval_window_sec,
+                vault,
+                terminal,
+                ..
+            } => self.secret.configure(
+                enabled,
+                approval_window_sec,
+                secret_socket::Vault::from_wire(vault.as_deref()),
+                terminal,
+            ),
+            Request::SecretDecision {
+                id,
+                decision,
+                picks,
+                ..
+            } => self.secret.decide(id, decision, picks),
+            Request::SecretUnavailable { id, .. } => self.secret.unavailable(id),
+            Request::SecretTerminalResult {
+                auth,
+                outcome,
+                attempts,
+                max,
+                ..
+            } => self.secret.terminal_result(auth, outcome, attempts, max),
+            Request::SecretRevoke { grant, .. } => self.secret.revoke(grant),
             Request::Shutdown { .. } => {}
         }
     }
@@ -350,6 +435,12 @@ impl Helper {
     /// One string field of a held item, e.g. `login.password`.
     fn field(&self, id: &str, path: &[&str]) -> Option<Zeroizing<String>> {
         self.store.lock().unwrap().value_at(id, path)
+    }
+
+    /// The value the panel names `field` (`store::SecretField`) of a held item.
+    fn secret_field(&self, id: &str, field: &str) -> Option<Zeroizing<String>> {
+        let field = store::SecretField::parse(field)?;
+        self.store.lock().unwrap().item_secret(id, &field)
     }
 
     /// Answers a copy request: the value goes to the clipboard and not into
@@ -404,15 +495,12 @@ impl Helper {
         thread::spawn(move || {
             let typed = feed_and_wait(child, text, &group);
             drop(slot);
-            let message = match typed {
-                Typed::All => json!({ "type": "result", "q": q, "ok": true, "value": true }),
-                Typed::Stopped => {
-                    json!({ "type": "result", "q": q, "ok": false, "value": "stopped" })
-                }
-                Typed::Failed => {
-                    json!({ "type": "result", "q": q, "ok": false, "value": "failed" })
-                }
+            let (ok, value) = match typed {
+                Typed::All => (true, json!(true)),
+                Typed::Stopped => (false, json!("stopped")),
+                Typed::Failed => (false, json!("failed")),
             };
+            let message = json!({ "type": "result", "q": q, "ok": ok, "value": value });
             let _ = out.send(Zeroizing::new(message.to_string()));
         });
     }
@@ -433,13 +521,22 @@ impl Helper {
             .into_iter()
             .map(|(k, v)| (k, v.map(Zeroizing::new)))
             .collect();
-        let refuse = |reason: &str| {
-            self.send(
-                json!({ "type": "exit", "id": id, "code": EXIT_REFUSED, "out": "", "err": reason }),
-            )
+        let exit = |code: i32, err: &str| {
+            self.send(json!({ "type": "exit", "id": id, "code": code, "out": "", "err": err }))
         };
+        let refuse = |reason: &str| exit(EXIT_REFUSED, reason);
         let Some(capture) = Capture::parse(capture) else {
             return refuse("unknown capture");
+        };
+        // Asking for a staged read ends the one staged before it, here:
+        // whatever becomes of this run, one that cannot start included.
+        // The id it is staged under is given out here too, so a read still
+        // running from before a newer request cannot stage after it.
+        let capture = match capture {
+            Capture::VaultStage(_) => {
+                Capture::VaultStage(self.store.lock().unwrap().request_stage())
+            }
+            other => other,
         };
         if argv.is_empty()
             || env.iter().any(|(k, _)| !control::valid_env_name(k))
@@ -527,11 +624,8 @@ impl Helper {
             Stdio::null()
         });
         command.stdout(Stdio::piped()).stderr(Stdio::piped());
-        let child = match command.spawn() {
-            Ok(child) => child,
-            Err(_) => {
-                return self.send(json!({ "type": "exit", "id": id, "code": 127, "out": "", "err": "could not start" }))
-            }
+        let Ok(child) = command.spawn() else {
+            return exit(127, "could not start");
         };
         self.runs.lock().unwrap().insert(id, child.id());
 
@@ -578,15 +672,7 @@ fn run(
     // found the entry would signal that one. Waiting without reaping keeps
     // the id ours until the entry is gone; a `kill` signals with the list
     // locked, so it either lands before this or finds nothing.
-    if let Some(pid) = i32::try_from(child.id())
-        .ok()
-        .and_then(rustix::process::Pid::from_raw)
-    {
-        let _ = rustix::process::waitid(
-            rustix::process::WaitId::Pid(pid),
-            rustix::process::WaitIdOptions::EXITED | rustix::process::WaitIdOptions::NOWAIT,
-        );
-    }
+    wait_unreaped(&child);
     runs.lock().unwrap().remove(&id);
     let status = child.wait();
     let mut code = match status {
@@ -606,9 +692,18 @@ fn run(
     } else {
         Zeroizing::new(String::from_utf8_lossy(&stdout).into_owned())
     };
-    let (forwarded, session, held) = keep(&store, generation, &capture, code, &text);
-    let err = Zeroizing::new(String::from_utf8_lossy(&err).into_owned());
-    let _ = out.send(exit_line(id, code, &forwarded, &err, session, held));
+    let (forwarded, session, held, refused, staged) =
+        keep(&store, generation, &capture, code, &text);
+    // A refused list read is a failed one. Reported as a success it would be
+    // an empty vault to the panel, while the items of the last good read are
+    // still held here.
+    let err = Zeroizing::new(if refused {
+        code = 1;
+        VAULT_READ_REFUSED.to_owned()
+    } else {
+        String::from_utf8_lossy(&err).into_owned()
+    });
+    let _ = out.send(exit_line(id, code, &forwarded, &err, session, held, staged));
 }
 
 /// What the panel is told of a finished run, and whether the helper kept a
@@ -616,16 +711,22 @@ fn run(
 /// store's current generation may change the store: one that outlived a
 /// lock, logout or account switch gets its output cleaned up the same way
 /// but keeps nothing, or it would put the old vault back after the panel
-/// has forgotten it.
+/// has forgotten it. The last flag: a list read that ran to the end under
+/// the current generation and was not a vault read (`Store::strip_vault`).
+/// A save is not flagged: its empty answer already makes the panel reload.
+/// The number: the id a `vaultStage` read was staged under, 0 if nothing was
+/// staged.
 fn keep(
     store: &Shared<Store>,
     generation: u64,
     capture: &Capture,
     code: i32,
     text: &Zeroizing<String>,
-) -> (Zeroizing<String>, bool, bool) {
+) -> (Zeroizing<String>, bool, bool, bool, u64) {
     let mut session = false;
     let mut held = false;
+    let mut refused = false;
+    let mut staged = 0;
     let mut store = store.lock().unwrap();
     let current = store.generation() == generation;
     let forwarded: Zeroizing<String> = match capture {
@@ -646,8 +747,7 @@ fn keep(
         // password with a non-zero code. The panel judges the code.
         Capture::Secret(name) => {
             if current && !text.is_empty() {
-                store.set_secret(name.clone(), text.clone());
-                held = true;
+                held = store.set_secret(name.clone(), text.clone());
             }
             Zeroizing::new(String::new())
         }
@@ -657,16 +757,23 @@ fn keep(
             if current && code == 0 {
                 let answer = assuan::decode(text.trim_end_matches('\n'));
                 if let Some(pin) = answer.filter(|pin| !pin.is_empty()) {
-                    store.set_secret(name.clone(), pin);
-                    held = true;
+                    held = store.set_secret(name.clone(), pin);
                 }
             }
             Zeroizing::new(String::new())
         }
-        Capture::Vault | Capture::VaultMerge => {
-            let replace = *capture == Capture::Vault;
+        Capture::Vault | Capture::VaultMerge | Capture::VaultStage(_) => {
+            let replace = *capture != Capture::VaultMerge;
             let stripped = if code == 0 && current {
-                store.strip_vault(text, replace)
+                let stripped = if let Capture::VaultStage(id) = *capture {
+                    // Set aside: the store answers from what it held until
+                    // the panel commits this read.
+                    store.stage_vault(id, text).inspect(|_| staged = id)
+                } else {
+                    store.strip_vault(text, replace)
+                };
+                refused = replace && stripped.is_none();
+                stripped
             } else {
                 None
             };
@@ -681,7 +788,7 @@ fn keep(
             })
         }
     };
-    (forwarded, session, held)
+    (forwarded, session, held, refused, staged)
 }
 
 /// A piece of a reply line (see `json_line`).
@@ -745,8 +852,22 @@ fn totp_result_line(q: u64, code: &str, period: u64) -> Line {
 }
 
 /// The `exit` reply of a run: its output and errors may hold a secret.
-fn exit_line(id: u64, code: i32, out: &str, err: &str, session: bool, held: bool) -> Line {
+/// `staged` (not 0) is the id its list read was staged under.
+fn exit_line(
+    id: u64,
+    code: i32,
+    out: &str,
+    err: &str,
+    session: bool,
+    held: bool,
+    staged: u64,
+) -> Line {
     let (id, code) = (id.to_string(), code.to_string());
+    let staged = if staged == 0 {
+        String::new()
+    } else {
+        format!(r#","staged":{staged}"#)
+    };
     let flag = |b: bool| if b { "true" } else { "false" };
     json_line(&[
         Part::Raw(r#"{"type":"exit","id":"#),
@@ -761,6 +882,7 @@ fn exit_line(id: u64, code: i32, out: &str, err: &str, session: bool, held: bool
         Part::Raw(flag(session)),
         Part::Raw(r#","held":"#),
         Part::Raw(flag(held)),
+        Part::Raw(&staged),
         Part::Raw("}"),
     ])
 }
@@ -843,6 +965,17 @@ fn stop_group(id: u64, group: u32, runs: Shared<HashMap<u64, u32>>) {
     });
 }
 
+/// Waits for `child` to exit and leaves it unreaped, so its id stays its own.
+fn wait_unreaped(child: &Child) {
+    use rustix::process::{waitid, Pid, WaitId, WaitIdOptions};
+    if let Some(pid) = i32::try_from(child.id()).ok().and_then(Pid::from_raw) {
+        let _ = waitid(
+            WaitId::Pid(pid),
+            WaitIdOptions::EXITED | WaitIdOptions::NOWAIT,
+        );
+    }
+}
+
 fn signal_group(group: u32, signal: rustix::process::Signal) {
     use rustix::process::{kill_process_group, Pid};
     if let Some(pid) = i32::try_from(group).ok().and_then(Pid::from_raw) {
@@ -916,15 +1049,27 @@ fn auto_type_text(
 /// `program` (`wtype`) with the text to come on stdin. In its own process
 /// group, so a run's kill never reaches it, and with a UTF-8 locale: under C,
 /// `wtype` stops at the first character outside ASCII and still exits 0.
+/// It dies with the helper: `stop_typing` covers a lock or shutdown, and the
+/// parent-death signal covers a crash or SIGKILL, so what is left of the
+/// password is never typed after the vault is gone. Like the runs, it must be
+/// spawned on the main loop thread (the signal follows the forking thread).
 fn spawn_wtype(program: &str) -> std::io::Result<Child> {
-    Command::new(program)
+    let mut command = Command::new(program);
+    command
         .args(WTYPE_ARGS)
         .env("LC_ALL", "C.UTF-8")
         .process_group(0)
         .stdin(Stdio::piped())
         .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn()
+        .stderr(Stdio::null());
+    // SAFETY: only async-signal-safe work between fork and exec (prctl).
+    unsafe {
+        command.pre_exec(|| {
+            rustix::process::set_parent_process_death_signal(Some(rustix::process::Signal::KILL))
+                .map_err(std::io::Error::from)
+        });
+    }
+    command.spawn()
 }
 
 /// Why `wtype` did not start: not installed ("missing"), or anything else
@@ -955,15 +1100,7 @@ fn feed_and_wait(mut child: Child, text: Zeroizing<String>, group: &Shared<Optio
         None => false,
     };
     drop(text);
-    if let Some(pid) = i32::try_from(child.id())
-        .ok()
-        .and_then(rustix::process::Pid::from_raw)
-    {
-        let _ = rustix::process::waitid(
-            rustix::process::WaitId::Pid(pid),
-            rustix::process::WaitIdOptions::EXITED | rustix::process::WaitIdOptions::NOWAIT,
-        );
-    }
+    wait_unreaped(&child);
     let stopped = group.lock().unwrap().take().is_none();
     let status = child.wait();
     if written && status.map(|s| s.success()).unwrap_or(false) {
@@ -1041,6 +1178,35 @@ mod tests {
         assert_eq!(spawn_failure(&unrunnable), "failed");
     }
 
+    #[test]
+    fn wtype_is_killed_when_the_thread_that_started_it_is_gone() {
+        // A stand-in that ignores wtype's arguments and would type for 30 s.
+        let dir = std::env::temp_dir().join(format!("qsbw-wtype-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let fake = dir.join("wtype");
+        std::fs::write(&fake, "#!/bin/sh\nexec sleep 30\n").unwrap();
+        std::fs::set_permissions(&fake, std::os::unix::fs::PermissionsExt::from_mode(0o700))
+            .unwrap();
+        let program = fake.to_str().unwrap().to_owned();
+        let mut child = thread::spawn(move || spawn_wtype(&program).unwrap())
+            .join()
+            .unwrap();
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        let status = loop {
+            if let Some(status) = child.try_wait().unwrap() {
+                break status;
+            }
+            if std::time::Instant::now() > deadline {
+                let _ = child.kill();
+                let _ = child.wait();
+                panic!("wtype outlived the thread that started it");
+            }
+            thread::sleep(std::time::Duration::from_millis(20));
+        };
+        let _ = std::fs::remove_dir_all(&dir);
+        assert_eq!(status.signal(), Some(9));
+    }
+
     const KEY: &str = "abcdefghijklmnopqrstuvwxyz0123456789ABCDEFGH";
 
     fn shared() -> Shared<Store> {
@@ -1056,13 +1222,13 @@ mod tests {
         let store = shared();
         let started = store.lock().unwrap().generation();
         store.lock().unwrap().forget(&[]);
-        let (shown, session, _) = keep(&store, started, &Capture::Session, 0, &text(KEY));
+        let (shown, session, _, _, _) = keep(&store, started, &Capture::Session, 0, &text(KEY));
         assert_eq!(shown.as_str(), HELD_SESSION);
         assert!(!session);
         assert!(store.lock().unwrap().session().is_none());
 
         let now = store.lock().unwrap().generation();
-        let (_, session, _) = keep(&store, now, &Capture::Session, 0, &text(KEY));
+        let (_, session, _, _, _) = keep(&store, now, &Capture::Session, 0, &text(KEY));
         assert!(session);
         assert_eq!(store.lock().unwrap().session(), Some(KEY));
     }
@@ -1073,10 +1239,27 @@ mod tests {
         let started = store.lock().unwrap().generation();
         store.lock().unwrap().forget(&[]);
         let capture = Capture::Secret("pw".to_owned());
-        let (shown, _, held) = keep(&store, started, &capture, 0, &text("hunter2"));
+        let (shown, _, held, _, _) = keep(&store, started, &capture, 0, &text("hunter2"));
         assert!(shown.is_empty());
         assert!(!held);
         assert!(store.lock().unwrap().secret("pw").is_none());
+    }
+
+    #[test]
+    fn an_answer_that_lands_after_its_name_was_forgotten_is_not_kept() {
+        let store = shared();
+        let now = store.lock().unwrap().generation();
+        for name in ["pw1", "pw2"] {
+            let capture = if name == "pw1" {
+                Capture::Secret(name.to_owned())
+            } else {
+                Capture::Pinentry(name.to_owned())
+            };
+            store.lock().unwrap().forget_secret(name);
+            let (_, _, held, _, _) = keep(&store, now, &capture, 0, &text("late"));
+            assert!(!held, "{name}");
+            assert!(store.lock().unwrap().secret(name).is_none(), "{name}");
+        }
     }
 
     #[test]
@@ -1084,19 +1267,19 @@ mod tests {
         let store = shared();
         let now = store.lock().unwrap().generation();
         let capture = Capture::Pinentry("pin".to_owned());
-        let (shown, session, held) = keep(&store, now, &capture, 0, &text("a%25%0Ab+c\n"));
+        let (shown, session, held, _, _) = keep(&store, now, &capture, 0, &text("a%25%0Ab+c\n"));
         assert!(shown.is_empty() && !session && held);
         assert_eq!(store.lock().unwrap().secret("pin"), Some("a%\nb+c"));
 
         // A cancel, an empty answer, malformed data and a crash keep
         // nothing, and do not replace what is held.
         for (code, answer) in [(1, "x"), (0, ""), (0, "%zz"), (4, "x")] {
-            let (shown, _, held) = keep(&store, now, &capture, code, &text(answer));
+            let (shown, _, held, _, _) = keep(&store, now, &capture, code, &text(answer));
             assert!(shown.is_empty() && !held, "{code} {answer}");
         }
         assert_eq!(store.lock().unwrap().secret("pin"), Some("a%\nb+c"));
         store.lock().unwrap().forget(&[]);
-        let (_, _, held) = keep(&store, now, &capture, 0, &text("late"));
+        let (_, _, held, _, _) = keep(&store, now, &capture, 0, &text("late"));
         assert!(!held);
         assert!(store.lock().unwrap().secret("pin").is_none());
     }
@@ -1107,12 +1290,12 @@ mod tests {
         let started = store.lock().unwrap().generation();
         store.lock().unwrap().forget(&[]);
         let vault = r#"{"items":[{"id":"a","name":"n","login":{"password":"p"}}]}"#;
-        let (shown, _, _) = keep(&store, started, &Capture::Vault, 0, &text(vault));
+        let (shown, _, _, _, _) = keep(&store, started, &Capture::Vault, 0, &text(vault));
         assert!(shown.is_empty());
         assert!(store.lock().unwrap().item("a").is_none());
 
         // The save pipeline's marker still passes.
-        let (shown, _, _) = keep(
+        let (shown, _, _, _, _) = keep(
             &store,
             started,
             &Capture::VaultMerge,
@@ -1123,11 +1306,93 @@ mod tests {
     }
 
     #[test]
+    fn a_staged_list_read_is_set_aside_and_named_in_its_exit() {
+        let store = shared();
+        let now = store.lock().unwrap().generation();
+        let read = |password: &str| {
+            text(&format!(
+                r#"{{"items":[{{"id":"a","name":"n","login":{{"password":"{password}"}}}}]}}"#
+            ))
+        };
+        let stage = || Capture::VaultStage(store.lock().unwrap().request_stage());
+        // As a panel from before staging asks: taken at once.
+        let (_, _, _, _, staged) = keep(&store, now, &Capture::Vault, 0, &read("old"));
+        assert!(staged == 0 && store.lock().unwrap().item("a").unwrap().contains("old"));
+
+        let (shown, _, _, refused, staged) = keep(&store, now, &stage(), 0, &read("new"));
+        assert!(staged != 0 && !refused && shown.contains("\"a\"") && !shown.contains("new"));
+        assert!(store.lock().unwrap().item("a").unwrap().contains("old"));
+        let line: Value =
+            serde_json::from_str(&exit_line(1, 0, &shown, "", false, false, staged)).unwrap();
+        assert_eq!(line["staged"], staged);
+
+        // Refused, or from before a lock: nothing is staged, and a refused
+        // read ends the one staged before it.
+        let (_, _, _, refused, none) = keep(&store, now, &stage(), 0, &text("[]"));
+        assert!(refused && none == 0 && !store.lock().unwrap().commit_staged(staged));
+        // So does one that is asked for and cannot start.
+        let (_, _, _, _, staged) = keep(&store, now, &stage(), 0, &read("new"));
+        let (out, lines) = mpsc::channel();
+        let helper = Helper::new(Arc::clone(&store), out);
+        let argv = vec!["/nonexistent/qsbw-no-such-program".to_owned()];
+        let (env, inject) = (BTreeMap::new(), BTreeMap::new());
+        helper.exec(9, argv, env, inject, Some("vaultStage"), None, false);
+        assert!(lines.recv().unwrap().contains(r#""code":127"#));
+        assert!(staged != 0 && !store.lock().unwrap().commit_staged(staged));
+        store.lock().unwrap().forget(&[]);
+        let (shown, _, _, _, none) = keep(&store, now, &stage(), 0, &read("new"));
+        assert!(none == 0 && shown.is_empty());
+    }
+
+    #[test]
+    fn a_refused_list_read_is_a_failure_and_a_refused_save_a_reload() {
+        let store = shared();
+        let now = store.lock().unwrap().generation();
+        let good = r#"{"items":[{"id":"a","name":"n","login":{"password":"p"}}]}"#;
+        let (shown, _, _, refused, _) = keep(&store, now, &Capture::Vault, 0, &text(good));
+        assert!(!refused && shown.contains("\"a\"") && !shown.contains("\"p\""));
+
+        // Not a vault read: nothing is handed on, the run is to be reported
+        // as failed, and the last good read is still held.
+        for bad in [
+            r#"{"items":[],"data":[{"login":{"password":"hunter2"}}]}"#,
+            r#"[{"id":"a","login":{"password":"hunter2"}}]"#,
+            "",
+        ] {
+            let (shown, _, _, refused, _) = keep(&store, now, &Capture::Vault, 0, &text(bad));
+            assert!(refused && shown.is_empty(), "{bad}");
+            assert!(store.lock().unwrap().item("a").is_some(), "{bad}");
+        }
+        assert!(!VAULT_READ_REFUSED.contains("hunter2"));
+
+        // A save answers with nothing (the panel reloads) or the marker.
+        let bad = r#"{"items":[],"data":[]}"#;
+        let (shown, _, _, refused, _) = keep(&store, now, &Capture::VaultMerge, 0, &text(bad));
+        assert!(!refused && shown.is_empty());
+        let (shown, _, _, refused, _) = keep(
+            &store,
+            now,
+            &Capture::VaultMerge,
+            0,
+            &text(SAVED_UNSANITIZED),
+        );
+        assert!(!refused);
+        assert_eq!(shown.as_str(), SAVED_UNSANITIZED);
+
+        // A read that already failed, or outlived a lock, is not relabelled.
+        let (_, _, _, refused, _) = keep(&store, now, &Capture::Vault, 1, &text(""));
+        assert!(!refused);
+        store.lock().unwrap().forget(&[]);
+        let (_, _, _, refused, _) = keep(&store, now, &Capture::Vault, 0, &text(bad));
+        assert!(!refused);
+    }
+
+    #[test]
     fn a_forget_that_keeps_secrets_still_ends_the_runs_before_it() {
         let store = shared();
         let started = store.lock().unwrap().generation();
         store.lock().unwrap().forget(&["pw".to_owned()]);
-        let (_, session, _) = keep(&store, started, &Capture::Session, 0, &text(KEY));
+        let (_, session, _, _, _) = keep(&store, started, &Capture::Session, 0, &text(KEY));
         assert!(!session);
     }
 
@@ -1218,7 +1483,7 @@ mod tests {
                 json!({ "type": "result", "q": 7, "ok": true, "value": value })
             );
 
-            let line = exit_line(u64::MAX, -3, &value, &value, true, false);
+            let line = exit_line(u64::MAX, -3, &value, &value, true, false, 0);
             assert_eq!(line.capacity(), line.len(), "{value:?}");
             let parsed: Value = serde_json::from_str(&line).unwrap();
             assert_eq!(
@@ -1232,7 +1497,7 @@ mod tests {
             line.as_str(),
             r#"{"type":"result","q":1,"ok":true,"value":{"code":"123456","period":30}}"#
         );
-        let line = exit_line(2, 0, "", "", false, true);
+        let line = exit_line(2, 0, "", "", false, true, 0);
         assert_eq!(
             line.as_str(),
             r#"{"type":"exit","id":2,"code":0,"out":"","err":"","session":false,"held":true}"#

@@ -19,16 +19,14 @@ const PIN_ENV = "QSBW_PIN"
 // migrate it into the envelope on the next PIN unlock.
 const PIN_ITERATIONS = 600000
 
-// Each PIN guess costs Argon2id at 256 MiB x 4 passes, but the stored item
-// is not a lock on guessing: a program running as the user can decrypt it
-// with `systemd-creds --user` and try PINs offline on every core (see
+// Each PIN guess costs Argon2id at 256 MiB x 4 passes, but the stored item is
+// not a lock on guessing: a program running as the user can decrypt it with
+// `systemd-creds --user` and try PINs offline on every core (see
 // PIN_GUESSES_PER_SECOND). So six digits is the floor and eight the
-// recommendation; six and seven are allowed with a warning that names the
-// cost.
+// recommendation; six and seven are allowed with a warning.
 const PIN_MIN_LENGTH = 6
 const PIN_RECOMMENDED_LENGTH = 8
-// PINs set before the floor was raised (at 4) still unlock; only new ones
-// must meet it.
+// PINs set under the old floor of 4 still unlock; only new ones must meet it.
 const PIN_UNLOCK_MIN_LENGTH = 4
 
 function keyringSecretEnvVar() {
@@ -39,12 +37,6 @@ function keyringAttributes(account) {
   return " service " + shellQuote(KEYRING_SERVICE) + " account " + shellQuote(account)
 }
 
-function keyringStoreScript(label, account) {
-  return "printf '%s' \"$" + KEYRING_SECRET_ENV + "\" | secret-tool store --label=" + shellQuote(label)
-    + keyringAttributes(account)
-}
-
-// A capped `secret-tool lookup` of one entry.
 function keyringReadScript(account) {
   return "secret-tool lookup" + keyringAttributes(account) + " 2>/dev/null | head -c " + MAX_TOKEN_BYTES
 }
@@ -83,17 +75,30 @@ function shellQuote(value) {
   return "'" + String(value || "").replace(/'/g, "'\\''") + "'"
 }
 
+// The first entry of `list` whose `key` is `value`, or null.
+function findBy(list, key, value) {
+  for (var i = 0; list && i < list.length; i++) {
+    if (list[i][key] === value) return list[i]
+  }
+  return null
+}
+
+function shallowCopy(source) {
+  var out = {}
+  for (var k in source) out[k] = source[k]
+  return out
+}
+
 // -------------------------------------------------------------------------
 // Accounts
 // -------------------------------------------------------------------------
 //
 // `bw` holds one account per data directory, so each account the panel knows
-// lives in a slot: "default" is bw's own directory (the account a terminal
-// `bw` sees, and the only one before multi-account), any other slot a private
-// directory named by 16 hex digits, given to bw in BITWARDENCLI_APPDATA_DIR.
-// A slot's keyring entries are the legacy names with "@<slot>" appended, so
-// the default slot keeps its entries as they are, and no lookup for one slot
-// can match another's (secret-tool matches attributes exactly).
+// lives in a slot: "default" is bw's own directory (the one a terminal `bw`
+// sees), any other a private directory named by 16 hex digits, given to bw in
+// BITWARDENCLI_APPDATA_DIR. A slot's keyring entries are the legacy names with
+// "@<slot>" appended, so the default slot's are unchanged and no lookup for
+// one slot can match another's (secret-tool matches attributes exactly).
 var DEFAULT_ACCOUNT_SLOT = "default"
 var ACCOUNT_SLOT_RE = /^[0-9a-f]{16}$/
 var APPDATA_ENV = "BITWARDENCLI_APPDATA_DIR"
@@ -113,8 +118,7 @@ function isAccountSlot(slot) {
   return slot === DEFAULT_ACCOUNT_SLOT || ACCOUNT_SLOT_RE.test(String(slot))
 }
 
-// Anything that is not a slot means the default one, which is what every
-// caller got before slots existed.
+// Anything that is not a slot means the default one.
 function accountSlot(slot) {
   return typeof slot === "string" && isAccountSlot(slot) ? slot : DEFAULT_ACCOUNT_SLOT
 }
@@ -220,9 +224,7 @@ function copyAccountRegistry(registry) {
 }
 
 function registryAccount(registry, slot) {
-  var list = registry && registry.accounts ? registry.accounts : []
-  for (var i = 0; i < list.length; i++) if (list[i].slot === slot) return list[i]
-  return null
+  return findBy(registry && registry.accounts, "slot", slot)
 }
 
 function registryHasAccount(registry, slot) {
@@ -331,10 +333,7 @@ function accountSlotRetireCommand(slot) {
 }
 
 function accountRegistryReadCommand() {
-  var script = "d=\"" + ACCOUNTS_DIR + "\"; f=\"$d/registry.json\"; "
-    + "if [ -d \"$d\" ] && [ ! -L \"$d\" ] && [ -f \"$f\" ] && [ ! -L \"$f\" ]; then "
-    + "head -c " + MAX_ACCOUNTS_BYTES + " \"$f\" 2>/dev/null || printf '{}'; else printf '{}'; fi"
-  return ["bash", "-c", script]
+  return privateFileReadCommand(ACCOUNTS_DIR, "registry.json", MAX_ACCOUNTS_BYTES, "printf '{}'")
 }
 
 // Payload in the environment; written to a private temp file and renamed,
@@ -417,6 +416,163 @@ function bwNodeOptions(pluginDir, existing) {
   return base ? base + " " + option : option
 }
 
+// Node's compile cache for `bw` (NODE_COMPILE_CACHE, Node 22.1+): V8's code
+// cache of the modules bw loads, about a sixth of each start. Off unless the
+// `bwCompileCache` setting is on. It holds compiled code, nothing of the
+// vault, and is shared by every account. It is code Node will run in a
+// process that sees the master password, so the variable is set only to the
+// directory bwCompileCacheCommand() accepted, only for `bw` itself, and is
+// otherwise taken out of the environment of every `bw` and `node` the plugin
+// starts: a value the shell was started with has been checked by no one.
+var BW_COMPILE_CACHE_ENV = "NODE_COMPILE_CACHE"
+var BW_COMPILE_CACHE_PARENT = "qs-bitwarden-cli"
+var BW_COMPILE_CACHE_SUBDIR = BW_COMPILE_CACHE_PARENT + "/node-compile-cache"
+
+function bwCompileCacheEnvVar() { return BW_COMPILE_CACHE_ENV }
+
+// `node` for the plugin's own `node -e` checks, which share a script (and so
+// an environment) with `bw`: started without the variable, cache on or off.
+var NODE_UNCACHED = "env -u " + BW_COMPILE_CACHE_ENV + " node"
+
+// For a script that runs where the plugin's environment does not reach (a
+// terminal started through the session manager has the user manager's).
+var BW_COMPILE_CACHE_UNSET = "unset " + BW_COMPILE_CACHE_ENV + "; "
+// ...and, for a variable `unset` cannot remove (one a startup file named by
+// BASH_ENV made readonly), every `bw` of that script started through `env`.
+var BW_UNCACHED_FUNCTION = "bw() { command env -u " + BW_COMPILE_CACHE_ENV + " bw \"$@\"; }; "
+
+// A directory from the environment that can be taken at its word: absolute,
+// with no `..` to be read one way by a shell and another by Node, and no
+// control character (a trailing newline is dropped by `$(...)`).
+function plainAbsoluteDir(value) {
+  var dir = String(value || "")
+  if (dir.charAt(0) !== "/" || /[\x00-\x1f\x7f]/.test(dir)) return ""
+  var parts = dir.split("/")
+  for (var i = 0; i < parts.length; i++) if (parts[i] === "..") return ""
+  return dir.replace(/\/+$/, "") || "/"
+}
+
+// The cache home the cache directory goes under: XDG_CACHE_HOME, or ~/.cache
+// when that is unset or empty. "" leaves the cache off, which is also what
+// an XDG_CACHE_HOME that is set but not usable does: it is not second-guessed.
+function bwCompileCacheHome(xdgCacheHome, home) {
+  if (xdgCacheHome) return plainAbsoluteDir(xdgCacheHome)
+  var h = plainAbsoluteDir(home)
+  return h === "" ? "" : h.replace(/\/+$/, "") + "/.cache"
+}
+
+// The environment of a probe that needs no secret and no setting: only PATH,
+// with a fixed locale (so a `[ -~]` range means bytes). Used with
+// `clearEnvironment: true`, so no BW_SESSION and no BASH_ENV reach it.
+function plainProbeEnv(path) {
+  return { PATH: String(path || "") || "/usr/local/bin:/usr/bin:/bin", LC_ALL: "C" }
+}
+
+// How long the cache directory scan may take before the cache goes unused.
+var BW_COMPILE_CACHE_SCAN_TIMEOUT_S = 5
+
+// Prints the cache directory and exits 0 only when it may be used. `home` is
+// bwCompileCacheHome(). Everything is checked on the canonical path (symlinks
+// resolved), and that path is what is printed, so what was checked is what
+// Node is given:
+// - the path is printable ASCII, as given and as resolved, so the text QML
+//   reads back is the bytes that were checked (Qt would put U+FFFD for a
+//   byte that is not UTF-8);
+// - every directory from the cache home up to / belongs to this user or root
+//   and is writable by no one else (a shared directory such as /tmp above it
+//   would let another user swap the path);
+// - the plugin's directory and the cache directory in it are real
+//   directories of this user's that no one else can write to, created mode
+//   0700 if missing (by mode, not umask, and checked again once made);
+// - everything already in the plugin's directory is a regular file or a
+//   directory of this user's that no one else can write to: Node follows a
+//   symlink it finds there. One `find`, stopping at the first that is not.
+// - the plugin's directory holds nothing but the cache directory.
+// Every check on what is already there comes before anything is made or
+// changed, so a refusal changes no existing file or mode and `bw` runs without
+// the cache (a `mkdir` or `chmod` failing part-way may leave the empty
+// directories it made). A path that passed has its two directories set to
+// exactly 0700, setgid and sticky bits cleared; Node recreates a deleted inner
+// one with the default umask, and with the outer one private that is out of
+// reach of everyone else.
+function bwCompileCacheCommand(home) {
+  var script = "exec 2>/dev/null; LC_ALL=C; "
+    // Before anything is made: a path QML could not read back, or one that
+    // is not a plain absolute path.
+    + "case \"$1\" in *[!\\ -~]*|*/../*|*/..) exit 1 ;; /*) ;; *) exit 1 ;; esac; __u=\"$(id -u)\" || exit 1; "
+    // $1: a directory; $2: `root` if root may own it too.
+    + "__ok() { [ -d \"$1\" ] && [ ! -L \"$1\" ] || return 1; "
+    + "__s=\"$(stat -c '%u %a' -- \"$1\" 2>/dev/null)\" || return 1; "
+    + "case \"${__s#* }\" in *[0145][0145]) ;; *) return 1 ;; esac; "
+    + "[ \"${__s%% *}\" = \"$__u\" ] || { [ \"$2\" = root ] && [ \"${__s%% *}\" = 0 ]; }; }; "
+    // Sets __c to the canonical form of $1 and checks it up to /. The
+    // trailing x keeps `$(...)` from eating a newline that is the path's.
+    + "__chain() { __c=\"$(realpath -e -- \"$1\" && printf x)\" || return 1; __c=\"${__c%x}\"; __c=\"${__c%?}\"; "
+    + "case \"$__c\" in *[!\\ -~]*) return 1 ;; /*) ;; *) return 1 ;; esac; "
+    + "__a=\"$__c\"; while :; do __ok \"$__a\" root || return 1; [ \"$__a\" = / ] && break; "
+    + "__a=\"${__a%/*}\"; [ -n \"$__a\" ] || __a=/; done; }; "
+    + "__there() { [ -e \"$1\" ] || [ -L \"$1\" ]; }; "
+    // A cache home not there yet is made only inside a directory that passes.
+    + "if ! __there \"$1\"; then __h=\"${1%/}\"; "
+    + "__chain \"${__h%/*}/\" || exit 1; [ \"$__c\" = / ] && __c=''; "
+    + "mkdir -m 700 -- \"$__c/${__h##*/}\" || exit 1; fi; "
+    + "__chain \"$1\" || exit 1; "
+    + "[ \"$__c\" = / ] && __c=''; "
+    + "__p=\"$__c/" + BW_COMPILE_CACHE_PARENT + "\"; __x=\"$__c/" + BW_COMPILE_CACHE_SUBDIR + "\"; "
+    // What is already there, before anything is made. No -L: a symlink is
+    // reported, not followed.
+    + "if __there \"$__p\"; then __ok \"$__p\" || exit 1; "
+    // Nothing but the cache directory may be in the plugin's directory: with
+    // XDG_CACHE_HOME set to the data or state home it would hold the plugin's
+    // accounts or learned picks, which is not this check's to scan or chmod.
+    + "__o=\"$(timeout " + BW_COMPILE_CACHE_SCAN_TIMEOUT_S + " find \"$__p\" -mindepth 1 -maxdepth 1 ! -name node-compile-cache -printf x -quit)\" || exit 1; [ -z \"$__o\" ] || exit 1; "
+    + "if __there \"$__x\"; then __ok \"$__x\" || exit 1; fi; "
+    + "__bad=\"$(timeout " + BW_COMPILE_CACHE_SCAN_TIMEOUT_S + " find \"$__p\" -mindepth 1 "
+    + "\\( ! \\( -type f -o -type d \\) -o ! -uid \"$__u\" -o -perm /022 \\) -printf x -quit)\" || exit 1; "
+    + "[ -z \"$__bad\" ] || exit 1; fi; "
+    + "for __d in \"$__p\" \"$__x\"; do "
+    + "__there \"$__d\" || mkdir -m 700 -- \"$__d\" || exit 1; "
+    + "__ok \"$__d\" || exit 1; "
+    + "done; "
+    + "[ \"$(realpath -e -- \"$__x\" && printf x)\" = \"$__x\"$'\\n'x ] || exit 1; "
+    // Five digits: GNU chmod keeps a directory's setgid bit for `700`.
+    + "chmod 00700 -- \"$__p\" \"$__x\" || exit 1; "
+    + "printf '%s\\n' \"$__x\""
+  return ["bash", "-c", script, "_", String(home || "")]
+}
+
+// For a `bw` or `node` the plugin starts outside bwEnv() (the pinentry,
+// which is typed the master password; `bw login` in a terminal; `bw -v`;
+// the signed-out slot's `bw logout`; the `node -e` of the SSH export and of
+// opening an attachment): `env` with an inherited NODE_COMPILE_CACHE
+// removed, so none of them loads compiled code nobody checked.
+function withoutCompileCache(env) {
+  var out = env || {}
+  out[BW_COMPILE_CACHE_ENV] = null
+  return out
+}
+
+// The directory the probe printed, if it exited 0 and printed exactly one line
+// that is plainly the cache directory, in printable ASCII; "" otherwise. This,
+// not a path put together again here, is what `bw` is given.
+function bwCompileCacheAccepted(exitCode, output) {
+  var text = String(output === undefined || output === null ? "" : output)
+  if (exitCode !== 0 || !/^[\x20-\x7e]+\n$/.test(text)) return ""
+  var dir = text.slice(0, -1)
+  if (plainAbsoluteDir(dir) !== dir) return ""
+  var tail = "/" + BW_COMPILE_CACHE_SUBDIR
+  if (dir.length < tail.length || dir.slice(-tail.length) !== tail) return ""
+  return dir.indexOf("/./") === -1 && dir.indexOf("//") === -1 ? dir : ""
+}
+
+// What the setting's row says when the cache is on but not in use.
+function bwCompileCacheNote(on, home, state) {
+  if (!on) return ""
+  if (home === "") return "Not in use: XDG_CACHE_HOME is not a plain absolute path, or HOME is not set, so there is nowhere to keep it."
+  if (state === "refused") return "Not in use: the cache directory, one above it or something in it is not yours alone, the qs-bitwarden-cli directory there holds something other than the cache, or the path has characters other than printable ASCII. bw starts without it."
+  return ""
+}
+
 function passwordEnvVar() {
   return PASSWORD_ENV
 }
@@ -431,10 +587,6 @@ function clientSecretEnvVar() {
 
 function twoFactorCodeEnvVar() {
   return TWOFACTOR_CODE_ENV
-}
-
-function twoFactorCodeFlag() {
-  return TWOFACTOR_CODE_FLAG
 }
 
 function noInteractionEnvVar() {
@@ -570,14 +722,16 @@ function scrubRetryMs() { return SCRUB_RETRY_MS }
 
 // One pass over the scrub queue: `start` is scrubbed now, `waiting` is checked
 // again next tick, anything else is done. Running processes are left alone
-// (their read is still wanted); already-scrubbed ones need nothing.
+// (their read is still wanted), and so is one stopped whose exit is still to
+// come (VaultProcess keeps its `runId`): setting its command would start
+// nothing, and that run's exit would pass for the scrub's.
 function scrubPass(procs) {
   var start = []
   var waiting = []
   for (var i = 0; i < (procs || []).length; i++) {
     var p = procs[i]
     if (!p) continue
-    if (p.running) { waiting.push(p); continue }
+    if (p.running || (p.runId !== undefined && p.runId !== 0)) { waiting.push(p); continue }
     if (isScrubCommand(p.command)) continue
     start.push(p)
     waiting.push(p)
@@ -640,6 +794,31 @@ function privateDirScript(name) {
     + "else (umask 077 && mkdir -p -- " + d + ") || exit 1; fi; chmod 700 -- " + d + " || exit 1; "
 }
 
+// Reads at most `maxBytes` of `file` in `dir`, following no symlink at either.
+// `missing` is the shell command that stands in for a file that is not there
+// or cannot be read; without one, nothing is printed.
+function privateFileReadCommand(dir, file, maxBytes, missing) {
+  var script = "d=\"" + dir + "\"; f=\"$d/" + file + "\"; "
+    + "if [ -d \"$d\" ] && [ ! -L \"$d\" ] && [ -f \"$f\" ] && [ ! -L \"$f\" ]; then "
+    + "head -c " + maxBytes + " \"$f\" 2>/dev/null || "
+    + (missing ? missing + "; else " + missing : "true") + "; fi"
+  return ["bash", "-c", script]
+}
+
+// Writes stdin to `file` in `dir` through a private temp file and a rename,
+// so a symlink is replaced, not followed, and the file is always 0600. A
+// payload over `maxBytes` is refused rather than written truncated.
+function privateFileWriteCommand(dir, file, tmpPrefix, maxBytes) {
+  var script = "set -e; d=\"" + dir + "\"; "
+    + privateDirScript("d")
+    + "umask 077; tmp=$(mktemp -- \"$d/." + tmpPrefix + ".XXXXXXXX\"); "
+    + "trap 'rm -f -- \"$tmp\"' EXIT HUP INT TERM; "
+    + "head -c " + (maxBytes + 1) + " > \"$tmp\"; "
+    + "[ \"$(wc -c < \"$tmp\")\" -le " + maxBytes + " ]; chmod 600 \"$tmp\"; "
+    + "mv -fT -- \"$tmp\" \"$d/" + file + "\"; trap - EXIT HUP INT TERM"
+  return ["bash", "-c", script]
+}
+
 function authFifoPrelude(channel) {
   var fifoName = authPasswordFifoName(channel)
   if (!fifoName) return ""
@@ -699,29 +878,18 @@ var TWO_FACTOR_METHODS = [
 ]
 
 function twoFactorMethods() {
-  var out = []
-  for (var i = 0; i < TWO_FACTOR_METHODS.length; i++) {
-    var entry = {}
-    for (var k in TWO_FACTOR_METHODS[i]) entry[k] = TWO_FACTOR_METHODS[i][k]
-    out.push(entry)
-  }
-  return out
+  return TWO_FACTOR_METHODS.map(shallowCopy)
 }
 
 // --method is the only unquoted login argument, so only values from this
 // table may reach it.
 function isTwoFactorMethod(method) {
-  for (var i = 0; i < TWO_FACTOR_METHODS.length; i++) {
-    if (TWO_FACTOR_METHODS[i].method === method) return true
-  }
-  return false
+  return findBy(TWO_FACTOR_METHODS, "method", method) !== null
 }
 
 function twoFactorMethodLabel(method) {
-  for (var i = 0; i < TWO_FACTOR_METHODS.length; i++) {
-    if (TWO_FACTOR_METHODS[i].method === method) return TWO_FACTOR_METHODS[i].label
-  }
-  return ""
+  var entry = findBy(TWO_FACTOR_METHODS, "method", method)
+  return entry ? entry.label : ""
 }
 
 // Remembered two-step methods, keyed by a hash of the account email. The map
@@ -804,7 +972,6 @@ function twoFactorStoredKey(key) {
   return isTwoFactorHashKey(key) ? String(key) : twoFactorAccountKey(key)
 }
 
-// Whether the map still has a key that is an email, to be rewritten.
 function twoFactorStoreHasPlainKeys(store) {
   if (!store || typeof store !== "object") return false
   for (var k in store) if (!isTwoFactorHashKey(k)) return true
@@ -904,8 +1071,9 @@ var DEVICE_VERIFICATION_TIMEOUT_S = 60
 function deviceVerificationLoginCommand(email, serverUrl, method) {
   var command = serverConfigPrefix(serverUrl)
   command += "printf '%s\\n' \"$" + DEVICE_CODE_ENV + "\" | "
-  // The email stays in argv here too: `bw login` takes it only as an argument.
-  command += "timeout " + DEVICE_VERIFICATION_TIMEOUT_S + "s bw login " + shellQuote(email)
+  // The code is for this pipe only, not `bw`'s environment. The email stays in
+  // argv here too: `bw login` takes it only as an argument.
+  command += "env -u " + DEVICE_CODE_ENV + " timeout " + DEVICE_VERIFICATION_TIMEOUT_S + "s bw login " + shellQuote(email)
     + " --passwordfile \"$__auth_fifo\""
   if (isTwoFactorMethod(method)) command += " --method " + String(method)
   command += " --raw | head -c " + MAX_TOKEN_BYTES
@@ -1085,7 +1253,10 @@ var HANDOFF_BASENAME = "session-handoff"
 function terminalLoginCommand(mode, serverUrl, slot) {
   var verb = (mode === "unlock") ? "unlock" : "login"
   var configureServer = verb === "login" ? serverConfigPrefix(serverUrl) : ""
-  var inner = "set -u; " + accountAppDataExport(slot) + appDataDirPrelude()
+  // The terminal may be started by the session manager with the user
+  // manager's environment, not this launcher's: the script itself drops a
+  // NODE_COMPILE_CACHE before any `bw`. No cache here, setting on or off.
+  var inner = "set -u; " + BW_COMPILE_CACHE_UNSET + BW_UNCACHED_FUNCTION + accountAppDataExport(slot) + appDataDirPrelude()
     + "d=\"${XDG_RUNTIME_DIR:?no XDG_RUNTIME_DIR -- refusing to write a session key}/"
     + RUNTIME_SUBDIR + "\"; f=\"$d/" + HANDOFF_BASENAME + "\"; "
     // umask before mkdir so the dir is created 0700; a failed chmod means the
@@ -1195,7 +1366,6 @@ var SLEEP_ACK_TIMEOUT_S = 4
 function sleepSignalToken() { return SLEEP_SIGNAL_TOKEN }
 function wakeSignalToken() { return WAKE_SIGNAL_TOKEN }
 function sleepAckLine() { return SLEEP_ACK_TOKEN + "\n" }
-function sleepAckTimeoutS() { return SLEEP_ACK_TIMEOUT_S }
 
 function sleepMonitorCommand() {
   var monitor = "gdbus monitor --system --dest org.freedesktop.login1"
@@ -1284,18 +1454,16 @@ function logoutCommand() {
 // Clipboard
 // -------------------------------------------------------------------------
 //
-// The copied value reaches wl-copy on stdin, from this env var, and never in
-// argv (/proc/<pid>/cmdline is world-readable). `env -u` drops the variable
-// before wl-copy starts, and `exec` means no shell stays behind holding it in
-// its environment for as long as the copy is served.
+// The copied value reaches wl-copy on stdin, from this env var, never in argv
+// (/proc/<pid>/cmdline is world-readable). `env -u` drops the variable before
+// wl-copy starts, and `exec` leaves no shell behind holding it in its
+// environment while the copy is served.
 //
-// The timed clear is the copy's own lifetime, not a timer in the shell: wl-copy
-// stays in the foreground under `timeout`, and when it ends the compositor
-// drops the selection it was serving. That clear survives a shell restart
-// (the shell restarts after every bar edit, which used to strand a copied
-// password on the clipboard for good), and it never touches a later copy:
-// wl-copy exits as soon as anything else takes the clipboard, so there is
-// nothing left for `timeout` to end. --sensitive marks the copy for clipboard
+// The timed clear is the copy's own lifetime, not a timer in the shell:
+// wl-copy stays in the foreground under `timeout`, and when it ends the
+// compositor drops the selection. That survives a shell restart (one follows
+// every bar edit) and never touches a later copy: wl-copy exits as soon as
+// anything else takes the clipboard. --sensitive marks the copy for clipboard
 // history to skip (x-kde-passwordManagerHint).
 var CLIPBOARD_ENV = "QSBW_CLIP"
 var CLIPBOARD_SENSITIVE_TYPE = "x-kde-passwordManagerHint"
@@ -1360,7 +1528,6 @@ function autoTypeText(username, password) {
   return { ok: true, reason: "", text: user ? user + "\t" + pass : pass }
 }
 
-// Why a type did not happen, from the helper's or the fallback's reason.
 function autoTypeFailureMessage(reason) {
   switch (String(reason || "")) {
     case "missing": return "Auto-type needs wtype, which is not installed"
@@ -1390,9 +1557,8 @@ function autoTypeFailedNoticeCommand(message) {
 // Hyprland in Lua: ~/.config/hypr/hyprland.lua requires `hypr.bindings`, the
 // user's ~/.config/hypr/bindings.lua, and Hyprland reloads on save (Omarchy's
 // bootstrap drops the cached module, so a reload reads the file again). The
-// settings screen appends one o.bind() line there, after a comment line
-// saying the plugin added it, and removes only that exact pair. It never
-// rewrites or reorders anything else in the file.
+// settings screen appends one o.bind() line there, after a comment line saying
+// the plugin added it, and removes only that exact pair.
 //
 // `hyprctl binds -j` reports an o.bind() as dispatcher "__lua" with an opaque
 // closure number, so the command cannot be read back from it. The binding is
@@ -1407,12 +1573,36 @@ function autoTypeFailedNoticeCommand(message) {
 
 var AUTO_TYPE_IPC_COMMAND = "omarchy-shell io.github.elevate08.qs-bitwarden-cli autoType"
 var AUTO_TYPE_BIND_DESCRIPTION = "Bitwarden auto-type"
-var AUTO_TYPE_BIND_COMMENT = "-- Added by the qs-bitwarden-cli plugin (Settings > General > Auto-type logins)."
+var AUTO_TYPE_BIND_COMMENT = "-- Added by the qs-bitwarden-cli plugin (Settings > Quick Access & auto-type > Auto-type logins)."
+// What the comment said before the settings were split into pages: such a
+// pair is still the plugin's to remove.
+var AUTO_TYPE_BIND_OLD_COMMENT = "-- Added by the qs-bitwarden-cli plugin (Settings > General > Auto-type logins)."
 var AUTO_TYPE_BINDINGS_REL = ".config/hypr/bindings.lua"
 var AUTO_TYPE_HYPRLAND_REL = ".config/hypr/hyprland.lua"
 // Free on a stock Omarchy 4, which gives SUPER + SHIFT + A to its ChatGPT web
 // app. The first goes with the README's SUPER + CTRL + SLASH for the panel.
 var AUTO_TYPE_CHORD_SUGGESTIONS = ["SUPER + CTRL + BACKSLASH", "SUPER + ALT + A", "SUPER + ALT + BACKSLASH"]
+// The `quickAccess` IPC is bound the same way, by the same engine: each
+// feature is a spec of what its line says.
+var QUICK_ACCESS_IPC_COMMAND = "omarchy-shell io.github.elevate08.qs-bitwarden-cli quickAccess"
+var QUICK_ACCESS_BIND_DESCRIPTION = "Bitwarden quick access"
+var QUICK_ACCESS_BIND_COMMENT = "-- Added by the qs-bitwarden-cli plugin (Settings > Quick Access & auto-type > Quick Access)."
+var QUICK_ACCESS_BIND_OLD_COMMENT = "-- Added by the qs-bitwarden-cli plugin (Settings > General > Quick Access)."
+// Free on a stock Omarchy 4, which scales the monitor down with
+// SUPER + ALT + SLASH and gives SUPER + SHIFT + P to Google Photos.
+var QUICK_ACCESS_CHORD_SUGGESTIONS = ["CTRL + SHIFT + SPACE", "CTRL + ALT + SPACE", "SUPER + ALT + P"]
+var AUTO_TYPE_KEYBIND = {
+  ipc: "autoType", command: AUTO_TYPE_IPC_COMMAND, description: AUTO_TYPE_BIND_DESCRIPTION,
+  comment: AUTO_TYPE_BIND_COMMENT, oldComment: AUTO_TYPE_BIND_OLD_COMMENT, suggestions: AUTO_TYPE_CHORD_SUGGESTIONS, label: "auto-type",
+  registered: "Arm a login, then press it in the window to type into.",
+  unbound: "No keybinding yet: register one under Settings > Quick Access & auto-type."
+}
+var QUICK_ACCESS_KEYBIND = {
+  ipc: "quickAccess", command: QUICK_ACCESS_IPC_COMMAND, description: QUICK_ACCESS_BIND_DESCRIPTION,
+  comment: QUICK_ACCESS_BIND_COMMENT, oldComment: QUICK_ACCESS_BIND_OLD_COMMENT, suggestions: QUICK_ACCESS_CHORD_SUGGESTIONS, label: "Quick Access",
+  registered: "Press it anywhere to open Quick Access.",
+  unbound: "No keybinding yet: register one under Settings > Quick Access & auto-type."
+}
 // Hyprland's modmask bits.
 var CHORD_MODIFIER_BITS = { SUPER: 64, SHIFT: 1, CTRL: 4, ALT: 8 }
 var CHORD_MODIFIER_ORDER = ["SUPER", "SHIFT", "CTRL", "ALT"]
@@ -1431,21 +1621,24 @@ function autoTypeChordSuggestions() { return AUTO_TYPE_CHORD_SUGGESTIONS.slice()
 // joined by " + ", then one key name. Case and spacing are forgiven and
 // normalised; anything else is refused with the reason. One of SUPER, CTRL or
 // ALT is required, so plain typing (Shift included) can never set it off.
-function autoTypeChord(raw) {
+function autoTypeChord(raw) { return keybindChord(AUTO_TYPE_KEYBIND, raw) }
+
+function keybindChord(spec, raw) {
+  var example = spec.suggestions[0]
   var text = (raw === undefined || raw === null) ? "" : String(raw)
   function fail(message) { return { ok: false, chord: "", modmask: 0, key: "", message: message } }
-  if (text.trim() === "") return fail("Type a key combination, such as " + AUTO_TYPE_CHORD_SUGGESTIONS[0] + ".")
+  if (text.trim() === "") return fail("Type a key combination, such as " + example + ".")
   if (text.length > CHORD_MAX_LENGTH) return fail("That is too long for a key combination.")
   if (!/^[A-Za-z0-9_+ ]+$/.test(text)) {
-    return fail("Use only letters, digits, _ and +, as in " + AUTO_TYPE_CHORD_SUGGESTIONS[0] + ".")
+    return fail("Use only letters, digits, _ and +, as in " + example + ".")
   }
   var parts = text.split("+")
   for (var i = 0; i < parts.length; i++) {
     parts[i] = parts[i].trim()
     if (parts[i] === "") return fail("Put one key name between each +.")
-    if (/\s/.test(parts[i])) return fail("Join the modifiers and the key with +, as in " + AUTO_TYPE_CHORD_SUGGESTIONS[0] + ".")
+    if (/\s/.test(parts[i])) return fail("Join the modifiers and the key with +, as in " + example + ".")
   }
-  if (parts.length < 2) return fail("Hold SUPER, CTRL or ALT with the key, as in " + AUTO_TYPE_CHORD_SUGGESTIONS[0] + ".")
+  if (parts.length < 2) return fail("Hold SUPER, CTRL or ALT with the key, as in " + example + ".")
   var key = parts.pop()
   var mods = []
   var modmask = 0
@@ -1518,37 +1711,46 @@ function parseHyprBinds(raw) {
   return out
 }
 
-function isAutoTypeCommand(text) {
-  return /io\.github\.elevate08\.qs-bitwarden-cli\s+autoType(?![A-Za-z0-9_])/.test(String(text || ""))
+function keybindIpcPattern(spec, space) {
+  return "io\\.github\\.elevate08\\.qs-bitwarden-cli" + space + "+" + spec.ipc
 }
 
-// A hyprctl bind that runs the autoType IPC: an `exec` of the command, or
-// (o.bind() shows only "__lua") the description this plugin writes.
-function hyprBindRunsAutoType(bind) {
-  if (!bind) return false
-  if (/^exec/.test(bind.dispatcher) && isAutoTypeCommand(bind.arg)) return true
-  return bind.description === AUTO_TYPE_BIND_DESCRIPTION
+function isKeybindCommand(spec, text) {
+  return new RegExp(keybindIpcPattern(spec, "\\s") + "(?![A-Za-z0-9_])").test(String(text || ""))
 }
+
+function isAutoTypeCommand(text) { return isKeybindCommand(AUTO_TYPE_KEYBIND, text) }
+function isQuickAccessCommand(text) { return isKeybindCommand(QUICK_ACCESS_KEYBIND, text) }
+
+// A hyprctl bind that runs the spec's IPC: an `exec` of the command, or
+// (o.bind() shows only "__lua") the description this plugin writes.
+function hyprBindRunsKeybind(spec, bind) {
+  if (!bind) return false
+  if (/^exec/.test(bind.dispatcher) && isKeybindCommand(spec, bind.arg)) return true
+  return bind.description === spec.description
+}
+
+function hyprBindRunsAutoType(bind) { return hyprBindRunsKeybind(AUTO_TYPE_KEYBIND, bind) }
 
 // The line the plugin appends for `chord`, or "" if the chord is not valid.
-function autoTypeBindLine(chord) {
-  var parsed = autoTypeChord(chord)
+function keybindLine(spec, chord) {
+  var parsed = keybindChord(spec, chord)
   if (!parsed.ok) return ""
-  return "o.bind(\"" + parsed.chord + "\", \"" + AUTO_TYPE_BIND_DESCRIPTION + "\", \""
-    + AUTO_TYPE_IPC_COMMAND + "\")"
+  return "o.bind(\"" + parsed.chord + "\", \"" + spec.description + "\", \"" + spec.command + "\")"
 }
 
-function autoTypeBindComment() { return AUTO_TYPE_BIND_COMMENT }
+function autoTypeBindLine(chord) { return keybindLine(AUTO_TYPE_KEYBIND, chord) }
+function quickAccessBindLine(chord) { return keybindLine(QUICK_ACCESS_KEYBIND, chord) }
 
 // What bindings.lua holds: every o.bind() with a plain string chord and
-// command, and the line(s) that run the autoType IPC. Comment lines are
-// skipped. `removable` is the comment-and-line pair this plugin appends,
-// found exactly once and unchanged.
-function parseBindingsLua(text) {
+// command, and the line(s) that run the spec's IPC (`hit` the first, `count`
+// how many). Comment lines are skipped. `removable` is the comment-and-line
+// pair this plugin appends, found exactly once and unchanged.
+function parseKeybindLines(spec, text) {
   var lines = String(text === undefined || text === null ? "" : text).split("\n")
   var binds = []
-  var autoType = null
-  var autoTypeCount = 0
+  var hit = null
+  var count = 0
   var pairs = 0
   var pairChord = ""
   var bindRe = /^\s*o\.bind\(\s*"([^"\\]*)"\s*,\s*(?:nil|"((?:[^"\\]|\\.)*)")\s*,\s*"((?:[^"\\]|\\.)*)"/
@@ -1558,15 +1760,16 @@ function parseBindingsLua(text) {
     if (/^\s*--/.test(line)) continue
     var m = line.match(bindRe)
     if (m) binds.push({ chord: m[1], description: m[2] === undefined ? "" : m[2], command: m[3], line: i + 1 })
-    if (!isAutoTypeCommand(line)) continue
-    autoTypeCount++
+    if (!isKeybindCommand(spec, line)) continue
+    count++
     var c = line.match(chordRe)
-    var parsed = autoTypeChord(c ? c[1] : "")
-    var ours = i > 0 && lines[i - 1].replace(/\r$/, "") === AUTO_TYPE_BIND_COMMENT
-      && parsed.ok && line === autoTypeBindLine(parsed.chord)
+    var parsed = keybindChord(spec, c ? c[1] : "")
+    var above = i > 0 ? lines[i - 1].replace(/\r$/, "") : ""
+    var ours = i > 0 && (above === spec.comment || above === spec.oldComment)
+      && parsed.ok && line === keybindLine(spec, parsed.chord)
     if (ours) { pairs++; pairChord = parsed.chord }
-    if (!autoType) {
-      autoType = {
+    if (!hit) {
+      hit = {
         chord: parsed.ok ? parsed.chord : (c ? c[1] : ""),
         description: m ? (m[2] === undefined ? "" : m[2]) : "",
         line: i + 1,
@@ -1576,11 +1779,17 @@ function parseBindingsLua(text) {
   }
   return {
     binds: binds,
-    autoType: autoType,
-    autoTypeCount: autoTypeCount,
+    hit: hit,
+    count: count,
     removable: pairs === 1,
     removableChord: pairs === 1 ? pairChord : ""
   }
+}
+
+function parseBindingsLua(text) {
+  var found = parseKeybindLines(AUTO_TYPE_KEYBIND, text)
+  return { binds: found.binds, autoType: found.hit, autoTypeCount: found.count,
+    removable: found.removable, removableChord: found.removableChord }
 }
 
 // Reads the live binds (compacted to one line by jq, a required tool), whether
@@ -1620,12 +1829,15 @@ function parseAutoTypeKeybindInspection(raw) {
     binds: parseHyprBinds(found["binds"]),
     requires: found["requires"] === "1",
     file: file === "present" || file === "absent" || file === "unusable" ? file : "unusable",
-    bindings: cut >= 0 ? parseBindingsLua(text.slice(cut + 5)) : parseBindingsLua("")
+    // bindings.lua's own text, read per spec by keybindState().
+    source: cut >= 0 ? text.slice(cut + 5) : ""
   }
 }
 
-// What the keybinding row shows, from parseAutoTypeKeybindInspection().
-function autoTypeKeybindState(inspection) {
+function autoTypeKeybindState(inspection) { return keybindState(AUTO_TYPE_KEYBIND, inspection) }
+function quickAccessKeybindState(inspection) { return keybindState(QUICK_ACCESS_KEYBIND, inspection) }
+
+function keybindState(spec, inspection) {
   var where = autoTypeBindingsDisplayPath()
   if (!inspection) {
     return { checked: false, bound: false, chord: "", live: false, removable: false, removableChord: "",
@@ -1633,24 +1845,24 @@ function autoTypeKeybindState(inspection) {
       status: "Checking the keybinding...", detail: "", blocked: "", setupNote: "" }
   }
   var binds = inspection.binds || []
-  var parsed = inspection.bindings || parseBindingsLua("")
+  var parsed = parseKeybindLines(spec, inspection.source)
   var state = {
     checked: true, bound: false, chord: "", live: false, removable: false, removableChord: "",
     hyprctl: inspection.binds !== null && inspection.binds !== undefined,
     binds: binds, fileBinds: parsed.binds, canRegister: false,
     status: "No keybinding yet", detail: "", blocked: "",
     // The setup screen's line under wtype.
-    setupNote: "No keybinding yet: register one under Settings > General > Auto-type logins."
+    setupNote: spec.unbound
   }
 
-  var hit = parsed.autoType
+  var hit = parsed.hit
   var live = null
   for (var i = 0; i < binds.length; i++) {
-    if (hyprBindRunsAutoType(binds[i])) { live = binds[i]; break }
+    if (hyprBindRunsKeybind(spec, binds[i])) { live = binds[i]; break }
   }
 
   if (hit) {
-    var hitChord = autoTypeChord(hit.chord)
+    var hitChord = keybindChord(spec, hit.chord)
     state.bound = true
     state.chord = hit.chord
     state.removable = parsed.removable
@@ -1658,15 +1870,15 @@ function autoTypeKeybindState(inspection) {
     // An o.bind() of the command with its own description, or ours.
     for (var j = 0; j < binds.length; j++) {
       if (hyprBindHasChord(binds[j], hitChord)
-          && (hyprBindRunsAutoType(binds[j]) || binds[j].description === hit.description)) {
+          && (hyprBindRunsKeybind(spec, binds[j]) || binds[j].description === hit.description)) {
         state.live = true
         break
       }
     }
-    state.detail = (parsed.removable && parsed.autoTypeCount === 1
+    state.detail = (parsed.removable && parsed.count === 1
       ? "Added by this plugin on line " + hit.line + " of " + where + "."
       : "Set on line " + hit.line + " of " + where + "; change or remove it there.")
-      + (parsed.autoTypeCount > 1 ? " " + parsed.autoTypeCount + " lines there run auto-type." : "")
+      + (parsed.count > 1 ? " " + parsed.count + " lines there run " + spec.label + "." : "")
     if (state.hyprctl && !state.live) {
       state.detail += " Hyprland has not loaded it yet: save the file again or run hyprctl reload."
     }
@@ -1702,14 +1914,17 @@ function autoTypeKeybindState(inspection) {
 // The chord field's verdict: the normalised chord, or why it cannot be used,
 // a key already taken included (named by its description, and by its command
 // when bindings.lua has it).
-function autoTypeChordCheck(text, state) {
-  var parsed = autoTypeChord(text)
+function autoTypeChordCheck(text, state) { return keybindChordCheck(AUTO_TYPE_KEYBIND, text, state) }
+function quickAccessChordCheck(text, state) { return keybindChordCheck(QUICK_ACCESS_KEYBIND, text, state) }
+
+function keybindChordCheck(spec, text, state) {
+  var parsed = keybindChord(spec, text)
   if (!parsed.ok) return { ok: false, chord: "", line: "", message: parsed.message, note: "" }
-  var out = { ok: true, chord: parsed.chord, line: autoTypeBindLine(parsed.chord), message: "", note: "" }
+  var out = { ok: true, chord: parsed.chord, line: keybindLine(spec, parsed.chord), message: "", note: "" }
   var fileBinds = (state && state.fileBinds) || []
   var fileHolder = null
   for (var f = 0; f < fileBinds.length; f++) {
-    var fc = autoTypeChord(fileBinds[f].chord)
+    var fc = keybindChord(spec, fileBinds[f].chord)
     if (fc.ok && fc.modmask === parsed.modmask && fc.key.toUpperCase() === parsed.key.toUpperCase()) {
       fileHolder = fileBinds[f]
     }
@@ -1733,9 +1948,9 @@ function autoTypeChordCheck(text, state) {
     : (fileHolder && fileHolder.description ? fileHolder.description : "")
   var command = holder && /^exec/.test(holder.dispatcher) && holder.arg ? holder.arg
     : (fileHolder ? fileHolder.command : "")
-  if ((holder && hyprBindRunsAutoType(holder)) || isAutoTypeCommand(command)) {
+  if ((holder && hyprBindRunsKeybind(spec, holder)) || isKeybindCommand(spec, command)) {
     out.ok = false
-    out.message = parsed.chord + " already runs auto-type."
+    out.message = parsed.chord + " already runs " + spec.label + "."
     return out
   }
   out.ok = false
@@ -1747,11 +1962,15 @@ function autoTypeChordCheck(text, state) {
 }
 
 // The chord the field starts with: the first suggestion nothing holds.
-function autoTypeChordSuggestion(state) {
-  for (var i = 0; i < AUTO_TYPE_CHORD_SUGGESTIONS.length; i++) {
-    if (autoTypeChordCheck(AUTO_TYPE_CHORD_SUGGESTIONS[i], state).ok) return AUTO_TYPE_CHORD_SUGGESTIONS[i]
+function autoTypeChordSuggestion(state) { return keybindChordSuggestion(AUTO_TYPE_KEYBIND, state) }
+function quickAccessChordSuggestion(state) { return keybindChordSuggestion(QUICK_ACCESS_KEYBIND, state) }
+function quickAccessChordSuggestions() { return QUICK_ACCESS_CHORD_SUGGESTIONS.slice() }
+
+function keybindChordSuggestion(spec, state) {
+  for (var i = 0; i < spec.suggestions.length; i++) {
+    if (keybindChordCheck(spec, spec.suggestions[i], state).ok) return spec.suggestions[i]
   }
-  return AUTO_TYPE_CHORD_SUGGESTIONS[0]
+  return spec.suggestions[0]
 }
 
 // Exit codes of the register and remove scripts.
@@ -1779,15 +1998,18 @@ function keybindApplyShell() {
 // but a regular file (a symlink to one is followed, as an editor would). A
 // missing file is created only when hyprland.lua loads it. A blank line
 // separates it from what is there; a last line with no newline gets one.
-function autoTypeKeybindRegisterCommand(chord) {
-  var line = autoTypeBindLine(chord)
+function autoTypeKeybindRegisterCommand(chord) { return keybindRegisterCommand(AUTO_TYPE_KEYBIND, chord) }
+function quickAccessKeybindRegisterCommand(chord) { return keybindRegisterCommand(QUICK_ACCESS_KEYBIND, chord) }
+
+function keybindRegisterCommand(spec, chord) {
+  var line = keybindLine(spec, chord)
   if (!line) return []
   var script = "test -n \"${HOME:-}\" || exit " + KEYBIND_EXIT_NO_HOME + "; "
     + "__f=\"$HOME/" + AUTO_TYPE_BINDINGS_REL + "\"; __main=\"$HOME/" + AUTO_TYPE_HYPRLAND_REL + "\"; "
     + "if [ -e \"$__f\" ] || [ -L \"$__f\" ]; then "
     + "[ -f \"$__f\" ] && [ -r \"$__f\" ] && [ -w \"$__f\" ] || exit " + KEYBIND_EXIT_FILE + "; "
     + "if grep -v '^[[:space:]]*--' -- \"$__f\" | grep -Eq "
-    + shellQuote("io\\.github\\.elevate08\\.qs-bitwarden-cli[[:space:]]+autoType([^A-Za-z0-9_]|$)")
+    + shellQuote(keybindIpcPattern(spec, "[[:space:]]") + "([^A-Za-z0-9_]|$)")
     + "; then exit " + KEYBIND_EXIT_BOUND + "; fi; "
     + "else " + hyprlandLoadsBindingsShell() + " || exit " + KEYBIND_EXIT_NOT_LOADED + "; fi; "
     + "__sep=''; if [ -s \"$__f\" ]; then __sep='\\n'; "
@@ -1795,45 +2017,62 @@ function autoTypeKeybindRegisterCommand(chord) {
     + "printf '%b%s\\n%s\\n' \"$__sep\" \"$2\" \"$1\" >> \"$__f\" || exit " + KEYBIND_EXIT_WRITE + "; "
     + "echo appended; "
     + keybindApplyShell()
-  return ["bash", "-c", cappedScript(script, MAX_STDERR_BYTES), "qsbw-keybind", line, AUTO_TYPE_BIND_COMMENT]
+  return ["bash", "-c", cappedScript(script, MAX_STDERR_BYTES), "qsbw-keybind", line, spec.comment]
 }
+
+// Prints the file without the comment-and-line pair a plugin action wrote
+// (QSBW_NOTE, or the older wording QSBW_OLD_NOTE when set, above QSBW_LINE)
+// and the blank line before it; exits 1, printing nothing of use, unless
+// that pair is there exactly once.
+var REMOVE_PAIR_AWK = "{ a[NR] = $0 } END { n = 0; old = ENVIRON[\"QSBW_OLD_NOTE\"]; "
+  + "for (i = 1; i < NR; i++) if ((a[i] == ENVIRON[\"QSBW_NOTE\"] || (old != \"\" && a[i] == old)) "
+  + "&& a[i + 1] == ENVIRON[\"QSBW_LINE\"]) { n++; at = i }; "
+  + "if (n != 1) exit 1; blank = (at > 1 && a[at - 1] == \"\") ? at - 1 : 0; "
+  + "for (i = 1; i <= NR; i++) if (i != at && i != at + 1 && i != blank) print a[i] }"
 
 // Removes the comment-and-line pair autoTypeKeybindRegisterCommand() wrote
 // for `chord`, and the blank line it put before them, only when that exact
-// pair is there exactly once; anything else is left for the user. The file
-// is rewritten through a temporary file beside it (the symlink's target, if
-// it is one) and renamed over it, keeping its mode.
-function autoTypeKeybindRemoveCommand(chord) {
-  var line = autoTypeBindLine(chord)
+// pair is there exactly once (its comment in this or the older wording);
+// anything else is left for the user. The file is rewritten through a
+// temporary file beside it (the symlink's target, if it is one) and renamed
+// over it, keeping its mode.
+function autoTypeKeybindRemoveCommand(chord) { return keybindRemoveCommand(AUTO_TYPE_KEYBIND, chord) }
+function quickAccessKeybindRemoveCommand(chord) { return keybindRemoveCommand(QUICK_ACCESS_KEYBIND, chord) }
+
+function keybindRemoveCommand(spec, chord) {
+  var line = keybindLine(spec, chord)
   if (!line) return []
-  var awk = "{ a[NR] = $0 } END { n = 0; "
-    + "for (i = 1; i < NR; i++) if (a[i] == ENVIRON[\"QSBW_NOTE\"] && a[i + 1] == ENVIRON[\"QSBW_LINE\"]) { n++; at = i }; "
-    + "if (n != 1) exit 1; blank = (at > 1 && a[at - 1] == \"\") ? at - 1 : 0; "
-    + "for (i = 1; i <= NR; i++) if (i != at && i != at + 1 && i != blank) print a[i] }"
   var script = "test -n \"${HOME:-}\" || exit " + KEYBIND_EXIT_NO_HOME + "; "
     + "__f=\"$HOME/" + AUTO_TYPE_BINDINGS_REL + "\"; "
     + "[ -f \"$__f\" ] && [ -r \"$__f\" ] && [ -w \"$__f\" ] || exit " + KEYBIND_EXIT_FILE + "; "
     + "__real=$(readlink -f -- \"$__f\") && [ -n \"$__real\" ] || exit " + KEYBIND_EXIT_FILE + "; "
     + "__tmp=$(mktemp -- \"$(dirname -- \"$__real\")/.bindings.lua.XXXXXX\") || exit " + KEYBIND_EXIT_WRITE + "; "
-    + "QSBW_LINE=\"$1\" QSBW_NOTE=\"$2\" awk " + shellQuote(awk) + " \"$__real\" > \"$__tmp\"; __awk=$?; "
+    + "QSBW_LINE=\"$1\" QSBW_NOTE=\"$2\" QSBW_OLD_NOTE=\"$3\" awk " + shellQuote(REMOVE_PAIR_AWK) + " \"$__real\" > \"$__tmp\"; __awk=$?; "
     + "if [ \"$__awk\" -eq 1 ]; then rm -f -- \"$__tmp\"; exit " + KEYBIND_EXIT_NOT_OURS + "; fi; "
     + "if [ \"$__awk\" -ne 0 ]; then rm -f -- \"$__tmp\"; exit " + KEYBIND_EXIT_WRITE + "; fi; "
     + "chmod --reference=\"$__real\" -- \"$__tmp\" 2>/dev/null; "
     + "mv -f -- \"$__tmp\" \"$__real\" || { rm -f -- \"$__tmp\"; exit " + KEYBIND_EXIT_WRITE + "; }; "
     + "echo removed; "
     + keybindApplyShell()
-  return ["bash", "-c", cappedScript(script, MAX_STDERR_BYTES), "qsbw-keybind", line, AUTO_TYPE_BIND_COMMENT]
+  return ["bash", "-c", cappedScript(script, MAX_STDERR_BYTES), "qsbw-keybind", line, spec.comment, spec.oldComment]
 }
 
 // { ok, message } for the row, from either script.
 function parseAutoTypeKeybindResult(exitCode, stdout, chord) {
+  return parseKeybindResult(AUTO_TYPE_KEYBIND, exitCode, stdout, chord)
+}
+function parseQuickAccessKeybindResult(exitCode, stdout, chord) {
+  return parseKeybindResult(QUICK_ACCESS_KEYBIND, exitCode, stdout, chord)
+}
+
+function parseKeybindResult(spec, exitCode, stdout, chord) {
   var where = autoTypeBindingsDisplayPath()
   var failures = {}
   failures[KEYBIND_EXIT_NO_HOME] = { code: "NO_HOME", message: "No HOME is set, so there is no " + where + "." }
   failures[KEYBIND_EXIT_FILE] = { code: "FILE",
     message: where + " is not a regular file this plugin can read and write, so it was left alone." }
   failures[KEYBIND_EXIT_BOUND] = { code: "BOUND",
-    message: where + " already has a line that runs auto-type, so nothing was added." }
+    message: where + " already has a line that runs " + spec.label + ", so nothing was added." }
   failures[KEYBIND_EXIT_NOT_LOADED] = { code: "NOT_LOADED",
     message: where + " does not exist and your hyprland.lua does not load it, so it was not created. "
       + "Copy the line and add it where your bindings live." }
@@ -1853,7 +2092,7 @@ function parseAutoTypeKeybindResult(exitCode, stdout, chord) {
     }
     var message = action === "appended"
       ? (applied
-        ? "Registered " + shown + ". Arm a login, then press it in the window to type into."
+        ? "Registered " + shown + ". " + spec.registered
         : "Added " + shown + " to " + where + ". Hyprland uses it once it reloads its config (hyprctl reload).")
       : (applied
         ? "Removed the keybinding this plugin added."
@@ -2020,7 +2259,7 @@ function agentBranchScript() {
     + "if [ -p \"$__qsbw_fifo\" ]; then "
     // The nonce is read from the environment, not argv, where ps could see it.
     + "timeout 10 jq -c "
-    + shellQuote(AGENT_KEYS_FILTER) + " 2>/dev/null | timeout 10 node -e "
+    + shellQuote(AGENT_KEYS_FILTER) + " 2>/dev/null | timeout 10 " + NODE_UNCACHED + " -e "
     + shellQuote(fifoWriter) + " \"$__qsbw_fifo\" 2>/dev/null || true; "
     + "fi; "
     + "cat >/dev/null 2>&1 || true"
@@ -2035,7 +2274,7 @@ function sanitizedListCommand(opts) {
   var maxPlusOne = MAX_ITEMS_BYTES + 1
   var script = "export LC_ALL=C BW_NOINTERACTION=true; set -o pipefail; "
   script += "__qsbw_items=$({ bw list items | head -c " + maxPlusOne
-    + " | node -e " + shellQuote(STRICT_JSON_PASSTHROUGH) + " " + MAX_ITEMS_BYTES
+    + " | " + NODE_UNCACHED + " -e " + shellQuote(STRICT_JSON_PASSTHROUGH) + " " + MAX_ITEMS_BYTES
     // After the validator, so the agent only sees a strict JSON array.
     + " | " + (agentBranch ? agentBranchScript() : "")
     + "jq -c " + shellQuote(SANITIZED_ITEMS_FILTER)
@@ -2069,6 +2308,16 @@ function parseJsonArray(raw) {
     return Array.isArray(parsed) ? parsed : []
   } catch (e) {
     return []
+  }
+}
+
+// The parsed object (arrays included), or null for anything else.
+function parseJsonObject(raw) {
+  try {
+    var parsed = JSON.parse(raw)
+    return parsed && typeof parsed === "object" ? parsed : null
+  } catch (e) {
+    return null
   }
 }
 
@@ -2144,6 +2393,31 @@ function syncCommand() {
   return buildCappedCommand(["sync"], MAX_MISC_BYTES)
 }
 
+// `bw status`'s lastSync (an ISO date) as ms epoch, 0 if there is none.
+function lastSyncMs(value) {
+  var at = Date.parse(String(value || ""))
+  return isNaN(at) || at < 0 ? 0 : at
+}
+
+// How long ago the vault last synced, "" if not known. A time ahead of
+// `nowMs` (a server's clock, a tick from before the sync) is "just now".
+function formatLastSync(lastSyncAt, nowMs) {
+  var at = Number(lastSyncAt)
+  if (!(at > 0)) return ""
+  var minutes = Math.floor((Number(nowMs) - at) / 60000)
+  if (!(minutes >= 1)) return "just now"
+  if (minutes < 60) return minutes + "m ago"
+  if (minutes < 1440) return Math.floor(minutes / 60) + "h ago"
+  return Math.floor(minutes / 1440) + "d ago"
+}
+
+// The panel footer's sync line, "" when there is nothing to say.
+function syncStatusText(userSyncing, autoSyncFailed, lastSyncLabel) {
+  if (userSyncing) return "Syncing..."
+  if (autoSyncFailed) return "Auto-sync failed"
+  return lastSyncLabel ? "Synced " + lastSyncLabel : ""
+}
+
 function lockCommand() {
   return buildCappedCommand(["lock"], MAX_MISC_BYTES)
 }
@@ -2164,11 +2438,14 @@ function itemEnvVar() {
 // through the same strict-JSON + jq sanitizer as the list. The save's status
 // is captured first: a sanitizer failure after a successful save prints
 // SAVED_UNSANITIZED_MARKER (the panel reloads) instead of a false failure.
-function savePipelineScript(saveCommand) {
+// `prelude`, when given, runs first and may set the item itself
+// (favoriteItemCommand(), rotationSaveCommand()).
+function savePipelineScript(saveCommand, prelude) {
   var maxPlusOne = MAX_MISC_BYTES + 1
   // Keep stderr separate so bw warnings cannot corrupt the captured JSON.
   var script = "exec 2> >(head -c " + MAX_STDERR_BYTES + " >&2); "
   script += "export LC_ALL=C BW_NOINTERACTION=true; set -o pipefail; "
+  if (prelude) script += prelude
   script += "__qsbw_saved=$(printf '%s' \"$" + ITEM_ENV + "\" | " + ENCODE_CMD
     + " | " + saveCommand + " | head -c " + maxPlusOne + ")\n"
   script += "__rc=$?\n"
@@ -2176,7 +2453,7 @@ function savePipelineScript(saveCommand) {
   script += "if [ \"$__rc\" -ne 0 ]; then exit \"$__rc\"; fi\n"
   // Saved. From here nothing may turn a stored item into a reported failure.
   script += "__qsbw_env=$({ printf '%s' \"$__qsbw_saved\""
-    + " | node -e " + shellQuote(STRICT_JSON_ONE_OBJECT) + " " + MAX_MISC_BYTES
+    + " | " + NODE_UNCACHED + " -e " + shellQuote(STRICT_JSON_ONE_OBJECT) + " " + MAX_MISC_BYTES
     + " | jq -c " + shellQuote(SANITIZED_ITEMS_FILTER)
     + " | head -c " + maxPlusOne + "; } 2>/dev/null)\n"
   script += "if [ $? -ne 0 ] || [ -z \"$__qsbw_env\" ] || [ \"${#__qsbw_env}\" -gt " + MAX_MISC_BYTES + " ]; then\n"
@@ -2195,6 +2472,38 @@ function createItemCommand(itemData) {
 function editItemCommand(itemId, typeCode) {
   if (Number(typeCode) === 5) return []
   return savePipelineScript("bw edit item -- " + shellQuote(itemId))
+}
+
+// Flips one flag of the vault's own item: fetched, changed and written back in
+// one shell, so no secret of it reaches QML. Anything but that one item, whole,
+// from `bw get` writes nothing.
+function favoriteItemCommand(itemId, typeCode, favorite) {
+  if (Number(typeCode) === 5) return []
+  // Not exported on to `bw`: the save reads the variable as it does a payload.
+  var prelude = "export -n " + ITEM_ENV + "\n"
+  prelude += ITEM_ENV + "=$(bw get item -- " + shellQuote(itemId) + " | head -c " + MAX_DETAIL_BYTES
+    + " | jq -ce --arg id " + shellQuote(itemId)
+    + " " + shellQuote("if type == \"object\" and .id == $id then .favorite = " + (favorite ? "true" : "false")
+      + " else error(\"unexpected item\") end") + ") || exit 1\n"
+  return savePipelineScript("bw edit item -- " + shellQuote(itemId), prelude)
+}
+
+// The list row, or the open detail (`opened`, not marked as saving), with the
+// favorite flag a save in flight will give it.
+function favoriteRow(row, favorite, opened) {
+  if (!row) return row
+  var out = Object.assign({}, row, { favorite: Boolean(favorite) })
+  if (row.rawObject) out.rawObject = Object.assign({}, row.rawObject, { favorite: Boolean(favorite) })
+  if (!opened) out.pending = true
+  return out
+}
+
+// A login with a password and a first website this panel will open.
+function canOpenAndArm(item) {
+  if (!item || !isLoginItem(item)) return false
+  if (!(item.hasPassword !== undefined ? item.hasPassword : Boolean(item.password))) return false
+  var uris = toList(item.uris)
+  return uris.length > 0 && normalizeOpenableUrl(uris[0]).ok
 }
 
 function deleteItemCommand(itemId, typeCode) {
@@ -2236,11 +2545,10 @@ function keyringLookupCommand(slot) {
   return ["bash", "-c", cappedScript(script)]
 }
 
-// Exits 0 only once no session entry is left: `secret-tool clear` exits 1
-// when nothing matched and skips locked matches, so its own status says
-// nothing either way. The check searches without unlocking (no keyring
-// prompt) and counts the output rather than capturing it, since it contains
-// the secret.
+// Exits 0 only once no session entry is left: `secret-tool clear` exits 1 when
+// nothing matched and skips locked matches, so its own status says nothing.
+// The check searches without unlocking (no keyring prompt) and counts the
+// output rather than capturing it, since it contains the secret.
 function keyringClearCommand(slot) {
   var attrs = keyringAttributes(keyringEntryName(KEYRING_ACCOUNT, slot))
   var script = "secret-tool clear" + attrs + " >/dev/null 2>&1; "
@@ -2302,7 +2610,6 @@ function validatePin(pin, confirm) {
 // warning text; a faster machine is faster still.
 var PIN_GUESSES_PER_SECOND = 17
 
-// The time to try every PIN of `length` digits, in words.
 function pinGuessTime(length) {
   var seconds = Math.pow(10, length) / PIN_GUESSES_PER_SECOND
   var minutes = seconds / 60
@@ -2364,10 +2671,9 @@ var PINENTRY_RESOLVE = "__prog=\"$1\"; if [ -z \"$__prog\" ] || [ ! -x \"$__prog
 var PINENTRY_TEXT_MAX = 400
 var PINENTRY_DESC_ENV = "QSBW_PE_DESC"
 var PINENTRY_ERR_ENV = "QSBW_PE_ERR"
-// Pinentry closes itself after this long without an answer (SETTIMEOUT), so
-// a forgotten window does not keep the panel hidden and SSH prompts held
-// back. The script stops waiting a little later, for a pinentry that ignores
-// it.
+// Pinentry closes itself after this long without an answer (SETTIMEOUT), so a
+// forgotten window does not keep the panel hidden and SSH prompts held back.
+// The script waits a little longer, for a pinentry that ignores it.
 var PINENTRY_TIMEOUT_S = 120
 var PINENTRY_GIVE_UP_S = PINENTRY_TIMEOUT_S + 30
 // Exit codes of the script (and 127, 126 and 128+ for a program that is
@@ -2375,8 +2681,7 @@ var PINENTRY_GIVE_UP_S = PINENTRY_TIMEOUT_S + 30
 var PINENTRY_EXIT = { cancelled: 1, empty: 3, failed: 4, short: 5, missing: 127 }
 
 function pinentryExitCodes() {
-  return { cancelled: PINENTRY_EXIT.cancelled, empty: PINENTRY_EXIT.empty,
-           failed: PINENTRY_EXIT.failed, short: PINENTRY_EXIT.short, missing: PINENTRY_EXIT.missing }
+  return shallowCopy(PINENTRY_EXIT)
 }
 
 // pinentry's own "operation cancelled" is GPG_ERR_CANCELED (99) from source
@@ -2437,7 +2742,6 @@ function pinentryFailedNotice() {
   return "The unlock prompt stopped before answering. Try again, or type it here instead."
 }
 
-// The notice while the probe says the prompt cannot run here.
 function pinentryMissingNotice() {
   return "The unlock prompt cannot open here (it needs quickshell, node and a Wayland display)."
     + " Typed here, it stays in the shell's memory until the shell restarts."
@@ -2498,7 +2802,7 @@ function pinentryEnvironment(opts) {
   var env = {}
   env[PINENTRY_DESC_ENV] = pinentryText(o.description)
   env[PINENTRY_ERR_ENV] = pinentryText(o.error)
-  return env
+  return withoutCompileCache(env)
 }
 
 // Prints "found" or "missing": whether the frontend at `frontend` (as for
@@ -2516,15 +2820,14 @@ function pinentryProbeMissing(exitCode, stdoutText) {
   return exitCode === 0 && String(stdoutText || "").trim() === "missing"
 }
 
-// Where the master password and PIN are typed: "pinentry", "wait" or
-// "field" (the panel's own). `o`: { usePinentry, missing, declined,
-// helperState }. Pinentry runs under the vault helper, so until the helper is
-// up the panel waits for it: offering the field instead would put what is
-// typed into the shell whenever the helper is starting, restarting or was
-// left stopped (which a program running as you can cause by killing it). The
-// field is used only when pinentry is off, reported unable to run here or
-// declined, or when the vault is held in the shell as allowVaultWithoutHelper
-// allows.
+// Where the master password and PIN are typed: "pinentry", "wait" or "field"
+// (the panel's own). `o`: { usePinentry, missing, declined, helperState }.
+// Pinentry runs under the vault helper, so until the helper is up the panel
+// waits: offering the field instead would put what is typed into the shell
+// whenever the helper is starting, restarting or stopped (which a program
+// running as you can cause by killing it). The field is used only when
+// pinentry is off, cannot run here or was declined, or when the vault is held
+// in the shell as allowVaultWithoutHelper allows.
 function typedSecretEntry(o) {
   if (!o.usePinentry || o.missing || o.declined) return "field"
   if (o.helperState === "active") return "pinentry"
@@ -2889,11 +3192,10 @@ function repairedKeyringNoticeCommand() {
 // -------------------------------------------------------------------------
 //
 // The quick-unlock settings are shared switches, but each account's envelope
-// holds its own ways in. Turning a method off used to remove it from the
-// account on screen only, leaving every other account's way in stored (and
-// invisible, since the settings row then reads "off"). This removes one
-// method from each listed slot's envelope, and that slot's legacy entry for
-// the method, in one process queued like any envelope write.
+// holds its own ways in: one left stored for an account not on screen would be
+// invisible, since the settings row then reads "off". This removes one method
+// from each listed slot's envelope, and that slot's legacy entry for the
+// method, in one process queued like any envelope write.
 //
 // Fingerprint is the exception: its wrap holds the data key in the clear
 // (a fingerprint releases no secret), and the key is the envelope's for as
@@ -3189,13 +3491,8 @@ function keyringClearAllCommand(slot) {
 // -------------------------------------------------------------------------
 
 function parseStatus(raw) {
-  var st = null
-  try {
-    st = JSON.parse(raw)
-  } catch (e) {
-    return null
-  }
-  if (!st || typeof st !== "object") return null
+  var st = parseJsonObject(raw)
+  if (!st) return null
   return {
     authenticated: st.status !== "unauthenticated",
     locked: st.status === "locked",
@@ -3266,16 +3563,117 @@ function itemTypeGlyph(type) {
   }
 }
 
+var ITEM_TYPE_LABELS = { login: "Login", secureNote: "Secure Note", card: "Card", identity: "Identity", sshKey: "SSH Key" }
+
 function itemTypeLabel(type) {
   var t = itemTypeName(type)
-  switch (t) {
-    case "login": return "Login"
-    case "secureNote": return "Secure Note"
-    case "card": return "Card"
-    case "identity": return "Identity"
-    case "sshKey": return "SSH Key"
-    default: return "Item"
+  return ITEM_TYPE_LABELS.hasOwnProperty(t) ? ITEM_TYPE_LABELS[t] : "Item"
+}
+
+// -------------------------------------------------------------------------
+// Item icons
+// -------------------------------------------------------------------------
+//
+// What Bitwarden's own clients draw beside an item (buildCipherIcon() in
+// bitwarden/clients, libs/common/src/vault/icon/build-cipher-icon.ts): a
+// login's website icon from the server's icon service, an Android or Apple
+// mark for an app URI, a card's brand mark, and the type glyph otherwise.
+// Website icons and brand marks follow "Show website icons"; app marks do not.
+
+// Nerd Font Awesome card marks, for the brands Bitwarden draws a mark for and
+// the font has one. Maestro, UnionPay and RuPay keep the card glyph.
+var CARD_BRAND_GLYPHS = {
+  "visa": "",
+  "mastercard": "",
+  "discover": "",
+  "amex": "",
+  "jcb": "",
+  "diners club": ""
+}
+
+function firstItemUri(item) {
+  var uris = item && item.uris
+  if (!uris || !(uris.length > 0)) return ""
+  var first = uris[0]
+  if (first && typeof first === "object") first = first.uri
+  return first === undefined || first === null ? "" : String(first).trim()
+}
+
+// The glyph drawn for an item: under a website icon while it loads, and in its
+// place when there is none.
+function itemIconGlyph(item, showWebsiteIcons) {
+  if (!item) return itemTypeGlyph(1)
+  var type = itemTypeName(item.typeCode)
+  if (type === "login") {
+    var uri = firstItemUri(item).toLowerCase()
+    if (uri.indexOf("androidapp://") === 0) return "\u{F0032}" // md-android
+    if (uri.indexOf("iosapp://") === 0) return "\u{F0035}"     // md-apple
+  } else if (type === "card" && showWebsiteIcons === true) {
+    var brand = item.card ? String(item.card.brand || "").toLowerCase() : ""
+    if (CARD_BRAND_GLYPHS.hasOwnProperty(brand)) return CARD_BRAND_GLYPHS[brand]
   }
+  return itemTypeGlyph(item.typeCode)
+}
+
+// The host whose icon Bitwarden would fetch for a login URI, or "" for none.
+// Bitwarden's rule: a URI with a dot and no scheme is a website, as is an
+// http(s) one with a dot; .onion and .i2p never are. Narrower than its
+// hostname parser on purpose: only a plain ASCII host name goes into the
+// icon URL, so nothing in a vault entry can shape the request beyond naming
+// a host. An address that is only reachable at home or at work is never
+// named to the icon service: no IP literal (a last label of digits or 0x hex
+// is one to a URL parser), no single-label name, no local-only suffix.
+function websiteIconHost(uri) {
+  var u = String(uri || "").trim()
+  if (!u || u.length > 2048) return ""
+  // URL parsers read `\` as `/` in an http(s) authority; this one would not.
+  if (u.indexOf("\\") !== -1) return ""
+  if (u.indexOf("://") === -1) {
+    if (u.indexOf(".") === -1) return ""
+    u = "http://" + u
+  } else if (!/^https?:\/\//i.test(u) || u.indexOf(".") === -1) {
+    return ""
+  }
+  var m = u.match(/^https?:\/\/(?:[^\/?#@\s]*@)?([^\/?#:\s\\]+)/i)
+  if (!m) return ""
+  var host = m[1].toLowerCase().replace(/\.$/, "")
+  if (host.length > 253) return ""
+  if (!/^[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?)+$/.test(host)) return ""
+  if (/\.(?:onion|i2p)$/.test(host)) return ""
+  if (/(?:^|\.)(?:\d+|0x[0-9a-f]*)$/.test(host)) return ""
+  if (/\.(?:local|lan|internal|home\.arpa|localhost|test)$/.test(host)) return ""
+  return host
+}
+
+// The icon service for an account's server, as Bitwarden's environments set
+// it: icons.bitwarden.net for the US cloud (and no server set),
+// icons.bitwarden.eu for the EU cloud, `<server>/icons` when self-hosted.
+// "" when the server address is not one an icon could safely be fetched from.
+function iconServiceUrl(serverUrl) {
+  var raw = String(serverUrl || "").trim()
+  if (!raw) return "https://icons.bitwarden.net"
+  if (raw.indexOf("://") === -1) raw = "https://" + raw
+  var m = raw.match(/^(https?):\/\/([^\/?#\s\\@]+)([^?#\s\\]*)$/i)
+  if (!m) return ""
+  var scheme = m[1].toLowerCase()
+  var authority = m[2].toLowerCase()
+  var host = authority.replace(/:\d+$/, "")
+  if (!/^[a-z0-9.-]+$/.test(host) && !/^\[[0-9a-f:.]+\]$/.test(host)) return ""
+  if (host === "bitwarden.com" || /\.bitwarden\.com$/.test(host)) return "https://icons.bitwarden.net"
+  if (host === "bitwarden.eu" || /\.bitwarden\.eu$/.test(host)) return "https://icons.bitwarden.eu"
+  var path = m[3].replace(/\/+$/, "")
+  if (!/^[A-Za-z0-9._~\/-]*$/.test(path)) return ""
+  return scheme + "://" + authority + path + "/icons"
+}
+
+// The website icon to show for an item, or "" for none: logins only, and only
+// with "Show website icons" on.
+function websiteIconUrl(item, showWebsiteIcons, serverUrl) {
+  if (showWebsiteIcons !== true || !isLoginItem(item)) return ""
+  var host = websiteIconHost(firstItemUri(item))
+  if (!host) return ""
+  var base = iconServiceUrl(serverUrl)
+  return base ? base + "/" + host + "/icon.png" : ""
 }
 
 // -------------------------------------------------------------------------
@@ -3371,10 +3769,6 @@ function baseName(path) {
 // The decrypted file name travels in the environment: argv is world-readable
 // in /proc, and the vault helper passes argv through unchanged.
 var ATTACHMENT_NAME_ENV = "QSBW_ATTACHMENT_NAME"
-
-function attachmentNameEnvVar() {
-  return ATTACHMENT_NAME_ENV
-}
 
 function attachmentDownloadEnv(fileName) {
   var env = {}
@@ -3523,7 +3917,7 @@ function attachmentDownloadCommand(attachmentId, itemId, declaredSize) {
     "  echo 'Attachment exceeded the " + maxMb + " MB download limit.' >&2; exit 1",
     "fi",
 
-    "out=$(node -e " + shellQuote(ATTACHMENT_CLAIM_SCRIPT) + " \"$dir\" \"$tmp\")",
+    "out=$(" + NODE_UNCACHED + " -e " + shellQuote(ATTACHMENT_CLAIM_SCRIPT) + " \"$dir\" \"$tmp\")",
     "printf %s \"$out\" | head -c 4096"
   ].join("\n")
   // Its own process group, so cancelling on lock reaches bw, timeout and the
@@ -3562,7 +3956,7 @@ function attachmentOpenCommand() {
   var script = "set -e; umask 077; test -n \"${XDG_RUNTIME_DIR:-}\"; "
   script += "__dir=\"$XDG_RUNTIME_DIR/" + RUNTIME_SUBDIR + "\"; " + privateDirScript("__dir")
   script += "__open=\"$__dir/open\"; " + privateDirScript("__open")
-  script += "__link=$(node -e " + shellQuote(OPEN_LINK_SCRIPT) + " \"$__open\"); "
+  script += "__link=$(" + NODE_UNCACHED + " -e " + shellQuote(OPEN_LINK_SCRIPT) + " \"$__open\"); "
   script += "if command -v gio >/dev/null 2>&1; then exec env -u " + OPEN_PATH_ENV + " gio open \"$__link\"; fi; "
   script += "exec env -u " + OPEN_PATH_ENV + " xdg-open \"$__link\""
   return ["bash", "-c", script]
@@ -3602,49 +3996,34 @@ function loginUriEntries(login) {
   return out
 }
 
+// A card's and an identity's fields, in the order they are read and written.
+var CARD_FIELDS = ["cardholderName", "brand", "number", "expMonth", "expYear", "code"]
+var IDENTITY_FIELDS = ["title", "firstName", "middleName", "lastName", "username",
+  "company", "email", "phone", "ssn", "passportNumber",
+  "licenseNumber", "address1", "address2", "address3",
+  "city", "state", "postalCode", "country"]
+
+// `keys` of `source` as strings, "" for one it lacks; null without a source.
+function stringFields(source, keys) {
+  if (!source) return null
+  var out = {}
+  for (var i = 0; i < keys.length; i++) out[keys[i]] = String(source[keys[i]] || "")
+  return out
+}
+
 function cardDetail(card) {
-  if (!card) return null
-  return {
-    cardholderName: String(card.cardholderName || ""),
-    brand: String(card.brand || ""),
-    number: String(card.number || ""),
-    expMonth: String(card.expMonth || ""),
-    expYear: String(card.expYear || ""),
-    code: String(card.code || "")
-  }
+  return stringFields(card, CARD_FIELDS)
 }
 
 function identityDetail(identity) {
-  if (!identity) return null
-  return {
-    title: String(identity.title || ""),
-    firstName: String(identity.firstName || ""),
-    middleName: String(identity.middleName || ""),
-    lastName: String(identity.lastName || ""),
-    username: String(identity.username || ""),
-    company: String(identity.company || ""),
-    email: String(identity.email || ""),
-    phone: String(identity.phone || ""),
-    ssn: String(identity.ssn || ""),
-    passportNumber: String(identity.passportNumber || ""),
-    licenseNumber: String(identity.licenseNumber || ""),
-    address1: String(identity.address1 || ""),
-    address2: String(identity.address2 || ""),
-    address3: String(identity.address3 || ""),
-    city: String(identity.city || ""),
-    state: String(identity.state || ""),
-    postalCode: String(identity.postalCode || ""),
-    country: String(identity.country || "")
-  }
+  return stringFields(identity, IDENTITY_FIELDS)
 }
 
-// Title and names, skipping empty parts.
 function identityFullName(identity) {
   if (!identity) return ""
   return nonEmptyParts([identity.title, identity.firstName, identity.middleName, identity.lastName]).join(" ")
 }
 
-// The trimmed, non-empty strings among `parts`.
 function nonEmptyParts(parts) {
   return parts.map(function(part) { return String(part || "").trim() })
     .filter(function(part) { return part !== "" })
@@ -3713,10 +4092,9 @@ function repromptValue(value) {
   return Number(value) === 1 ? 1 : 0
 }
 
-// `raw` is the JSON text of an item array, or an array already parsed. The
+// `raw` is the JSON text of an item array, or an array already parsed: the
 // vault list is parsed once (readSanitizedVault()) and its items handed here
-// as an array: re-serializing them just to parse them again cost 4 parses
-// and 2 stringifies of the whole vault on the GUI thread per load.
+// as an array, not re-serialized to be parsed again on the GUI thread.
 function parseItems(raw) {
   var arr = Array.isArray(raw) ? raw : parseJsonArray(raw)
   var out = []
@@ -3787,6 +4165,9 @@ function parseItems(raw) {
       // Custom fields of an item the helper holds, hidden values already
       // gone: its detail is drawn from the row (publicItemDetail()).
       fields: held ? itemCustomFields(it.fields, it) : [],
+      // Dates of the previous passwords the helper holds (the passwords stay
+      // there); a row that carries its whole item has them in rawObject.
+      historyDates: held && Array.isArray(held.passwordHistory) ? held.passwordHistory.map(String) : [],
       // Which other secrets the helper holds for it (card code, identity
       // numbers), so the detail draws a row for each without the value.
       heldFlags: held,
@@ -3856,10 +4237,19 @@ var PENDING_ID_PREFIX = "qsbw-pending:"
 function pendingItemId(seed) { return PENDING_ID_PREFIX + String(seed) }
 function isPendingItemId(id) { return String(id || "").indexOf(PENDING_ID_PREFIX) === 0 }
 
+// The largest length a list can truthfully have (Number.MAX_SAFE_INTEGER):
+// Infinity is its own floor, and would be walked forever.
+var MAX_SAFE_LENGTH = 9007199254740991
+
+// Scans the list it is given: toList() would copy it and stop at
+// MAX_LIST_ENTRIES, and this is the panel's own list, not a server's claim.
 function findItemById(items, id) {
-  var existing = toList(items)
-  for (var i = 0; i < existing.length; i++) {
-    if (existing[i] && existing[i].id === id) return existing[i]
+  if (!items || typeof items !== "object") return null
+  var n = items.length
+  if (typeof n !== "number" || n < 0 || n > MAX_SAFE_LENGTH || n !== Math.floor(n)) return null
+  for (var i = 0; i < n; i++) {
+    var item = items[i]
+    if (item && item.id === id) return item
   }
   return null
 }
@@ -3878,14 +4268,19 @@ function optimisticItem(payload, itemId) {
 // Replace-or-insert by id (or remove, with no replacement), then sort.
 function replaceItemById(items, id, replacement) {
   var out = []
-  var existing = toList(items)
+  // Like findItemById(): the panel's own list, walked whole. toList() would
+  // drop every row past MAX_LIST_ENTRIES from the list a save leaves behind.
+  var n = (items && typeof items === "object") ? items.length : 0
+  if (typeof n !== "number" || n < 0 || n > MAX_SAFE_LENGTH || n !== Math.floor(n)) n = 0
   var replaced = false
-  for (var i = 0; i < existing.length; i++) {
-    if (existing[i] && existing[i].id === id) {
+  for (var i = 0; i < n; i++) {
+    var existing = items[i]
+    if (existing && existing.id === id) {
       if (replacement) out.push(replacement)
       replaced = true
-    } else {
-      out.push(existing[i])
+    } else if (existing && typeof existing === "object") {
+      // Not a row: compareItems() would throw on it.
+      out.push(existing)
     }
   }
   if (!replaced && replacement) out.push(replacement)
@@ -3895,29 +4290,32 @@ function replaceItemById(items, id, replacement) {
 
 function savedUnsanitizedMarker() { return SAVED_UNSANITIZED_MARKER }
 
-// Puts the item a save returned into the list. null if the output is not a
-// sanitized envelope; the caller then reloads.
-function spliceSavedItem(items, raw, replacingId) {
+// The one item a save printed, as a list row; null if the output is not a
+// sanitized envelope holding exactly one item with an id.
+function savedItemOf(raw) {
   var envelope = parseSanitizedEnvelope(raw)
   if (!envelope) return null
   var saved = envelope.items.concat(envelope.sshKeys)
   if (saved.length !== 1) return null
   var one = saved[0]
-  if (!one || !one.id) return null
-
-  // On a create, `replacingId` is the provisional row's id.
-  return replaceItemById(items, replacingId ? String(replacingId) : one.id, one)
+  return one && one.id ? one : null
 }
 
-function parseSanitizedItems(raw) {
-  var envelope = parseSanitizedEnvelope(raw)
-  return envelope ? envelope.items : []
+// Puts the item a save returned into the list, once: in place of the row
+// under its own id (an edit, or a refresh that listed a new item before its
+// save answered) and, on a create, of the provisional row `replacingId`.
+// `saved` is the save's output or the row savedItemOf() read from it. null
+// if there is no such item; the caller then reloads.
+function spliceSavedItem(items, saved, replacingId) {
+  var one = saved && typeof saved === "object" ? saved : savedItemOf(saved)
+  if (!one || !one.id) return null
+  var rest = replacingId && String(replacingId) !== one.id
+    ? replaceItemById(items, String(replacingId), null) : items
+  return replaceItemById(rest, one.id, one)
 }
 
 // The item list and the SSH capability from one parse of the sanitized vault
-// read. The panel calls this once per load; inspectSanitizedVault() and
-// parseSanitizedItems() each parse on their own and are kept for callers that
-// need only one of the two.
+// read. The panel calls this once per load.
 function readSanitizedVault(raw) {
   var envelope = parseSanitizedEnvelope(raw)
   return {
@@ -3927,13 +4325,7 @@ function readSanitizedVault(raw) {
 }
 
 function parseItemDetail(raw) {
-  var it = null
-  try {
-    it = JSON.parse(raw)
-  } catch (e) {
-    return null
-  }
-  return itemDetailFromObject(it)
+  return itemDetailFromObject(parseJsonObject(raw))
 }
 
 // The list already holds each full cipher as `rawObject`, so the detail view
@@ -3980,8 +4372,47 @@ function itemDetailFromObject(it) {
     card: cardDetail(it.card),
     identity: identityDetail(it.identity),
     fields: itemCustomFields(it.fields, it),
+    passwordHistory: Number(it.type || 1) === 1 ? passwordHistoryEntries(it.passwordHistory, false) : [],
     rawObject: it
   }
+}
+
+// A login's previous passwords (Bitwarden's `passwordHistory`), newest first,
+// as [{ index, date, password }]. `index` is the entry's position in the
+// stored list, which is how the helper names it ("passwordHistory:<index>").
+// `raw` is the stored array of { password, lastUsedDate }; with `withheld` it
+// is the helper's list of dates alone (the passwords stay in the helper) and
+// each password is the WITHHELD stand-in. Undated entries sort last.
+function passwordHistoryEntries(raw, withheld) {
+  var list = Array.isArray(raw) ? raw : []
+  var out = []
+  for (var i = 0; i < list.length; i++) {
+    var entry = list[i]
+    var date = withheld ? entry : (entry && typeof entry === "object" ? entry.lastUsedDate : "")
+    var password = ""
+    if (withheld) password = WITHHELD
+    else if (entry && typeof entry === "object" && entry.password !== undefined && entry.password !== null) password = String(entry.password)
+    if (!withheld && password === "") continue
+    date = typeof date === "string" ? date : ""
+    var ms = Date.parse(date)
+    out.push({ index: i, date: date, time: isNaN(ms) ? -Infinity : ms, password: password })
+  }
+  out.sort(function(a, b) {
+    if (a.time !== b.time) return a.time < b.time ? 1 : -1
+    // Equal times (or none): the later one in the list is the more recent.
+    return b.index - a.index
+  })
+  return out.map(function(e) { return { index: e.index, date: e.date, password: e.password } })
+}
+
+// "YYYY-MM-DD HH:MM" in local time for a history entry; "Unknown date" if the
+// stored date does not parse.
+function formatHistoryDate(iso) {
+  var d = new Date(String(iso || ""))
+  if (isNaN(d.getTime())) return "Unknown date"
+  var two = function(n) { return (n < 10 ? "0" : "") + n }
+  return d.getFullYear() + "-" + two(d.getMonth() + 1) + "-" + two(d.getDate())
+    + " " + two(d.getHours()) + ":" + two(d.getMinutes())
 }
 
 // Stands in for a secret in a row of publicItemDetail(): the row is drawn
@@ -4044,6 +4475,7 @@ function publicItemDetail(src) {
     card: card,
     identity: identity,
     fields: fields,
+    passwordHistory: passwordHistoryEntries(src.historyDates, true),
     rawObject: null,
     secretsWithheld: true
   }
@@ -4063,6 +4495,13 @@ function detailSecretValue(detail, key) {
     ssn: identity.ssn, passportNumber: identity.passportNumber, licenseNumber: identity.licenseNumber
   }
   var value = Object.prototype.hasOwnProperty.call(values, key) ? values[key] : undefined
+  if (String(key).indexOf("passwordHistory:") === 0) {
+    var at = Number(String(key).slice("passwordHistory:".length))
+    var history = toList(detail.passwordHistory)
+    for (var h = 0; h < history.length; h++) {
+      if (history[h].index === at) value = history[h].password
+    }
+  }
   if (String(key).indexOf("customField:") === 0) {
     var index = Number(String(key).slice("customField:".length))
     var fields = toList(detail.fields)
@@ -4144,6 +4583,355 @@ function filterItems(items, query, category, selectedOrg, selectedFolder) {
   return out
 }
 
+// -------------------------------------------------------------------------
+// Search filter tokens (type:, folder:, org:, has:, is:)
+// -------------------------------------------------------------------------
+//
+// 1Password-style tokens typed into the search box beside free text:
+// `type:login folder:"Client Work" has:totp bank`. A token whose key or value
+// is not recognized stays in the free text verbatim, so a URL, an SSH
+// fingerprint ("SHA256:...") or a folder name that does not exist is still
+// searched for as typed. Folder and organization values are names (quoted
+// when they hold spaces), matched without case, whole name first, then the
+// one name they begin.
+
+var SEARCH_TYPE_ALIASES = {
+  login: "login", logins: "login", password: "login", passwords: "login",
+  card: "card", cards: "card", creditcard: "card",
+  note: "secureNote", notes: "secureNote", securenote: "secureNote", "secure-note": "secureNote",
+  identity: "identity", identities: "identity", id: "identity",
+  ssh: "sshKey", sshkey: "sshKey", "ssh-key": "sshKey", key: "sshKey", keys: "sshKey"
+}
+
+var SEARCH_TYPE_LABELS = {
+  login: "Logins", card: "Cards", secureNote: "Notes", identity: "Identities", sshKey: "SSH keys"
+}
+
+var SEARCH_FAVORITE_WORDS = { fav: true, favs: true, favorite: true, favorites: true, favourite: true,
+  favourites: true, starred: true }
+
+// The query split at whitespace outside double quotes, each piece with where
+// it starts and ends in the raw text.
+function tokenizeSearchQuery(raw) {
+  var text = String(raw === undefined || raw === null ? "" : raw)
+  var out = []
+  var i = 0
+  while (i < text.length) {
+    while (i < text.length && /\s/.test(text[i])) i++
+    if (i >= text.length) break
+    var start = i
+    var quoted = false
+    while (i < text.length && (quoted || !/\s/.test(text[i]))) {
+      if (text[i] === "\"") quoted = !quoted
+      i++
+    }
+    out.push({ text: text.slice(start, i), start: start, end: i })
+  }
+  return out
+}
+
+function unquoteSearchValue(value) {
+  var v = String(value || "")
+  if (v.length >= 1 && v[0] === "\"") v = v.slice(1)
+  if (v.length >= 1 && v[v.length - 1] === "\"") v = v.slice(0, -1)
+  return v.trim()
+}
+
+// The entry of `entries` (folders or organizations) named `name`: the whole
+// name without case, else the only one whose name begins with it.
+function resolveSearchName(entries, name) {
+  var want = String(name || "").toLowerCase()
+  if (!want) return null
+  var list = toList(entries)
+  var prefixed = []
+  for (var i = 0; i < list.length; i++) {
+    var entry = list[i]
+    if (!entry || !entry.id) continue
+    var entryName = String(entry.name || "").toLowerCase()
+    if (entryName === want) return entry
+    if (entryName.indexOf(want) === 0) prefixed.push(entry)
+  }
+  return prefixed.length === 1 ? prefixed[0] : null
+}
+
+// One piece of the query as a token, or null when it is free text.
+function searchToken(piece, folders, organizations) {
+  var m = /^([A-Za-z]+):([\s\S]+)$/.exec(piece.text)
+  if (!m) return null
+  var key = m[1].toLowerCase()
+  var value = unquoteSearchValue(m[2])
+  var lower = value.toLowerCase()
+  if (!lower) return null
+  var token = function(kind, tokenValue, label) {
+    return { raw: piece.text, kind: kind, value: tokenValue, label: label, start: piece.start, end: piece.end }
+  }
+  if (key === "type" || key === "is") {
+    if (SEARCH_TYPE_ALIASES[lower]) {
+      var type = SEARCH_TYPE_ALIASES[lower]
+      return token("type", type, SEARCH_TYPE_LABELS[type])
+    }
+    if (key === "is" && SEARCH_FAVORITE_WORDS[lower]) return token("favorite", true, "Favorites")
+    return null
+  }
+  if (key === "fav" || key === "favorite" || key === "favourite") {
+    return lower === "true" || lower === "yes" || lower === "1" ? token("favorite", true, "Favorites") : null
+  }
+  if (key === "has") {
+    if (lower === "totp" || lower === "otp" || lower === "2fa" || lower === "mfa") return token("hasTotp", true, "Has TOTP")
+    if (lower === "attachment" || lower === "attachments" || lower === "file" || lower === "files") {
+      return token("hasAttachment", true, "Has attachment")
+    }
+    if (lower === "history" || lower === "oldpassword" || lower === "oldpasswords") {
+      return token("hasHistory", true, "Has password history")
+    }
+    return null
+  }
+  if (key === "folder") {
+    if (lower === "none" || lower === "no" || lower === "unfiled") return token("folder", "none", "No folder")
+    var folder = resolveSearchName(folders, value)
+    return folder ? token("folder", String(folder.id), "Folder: " + String(folder.name)) : null
+  }
+  if (key === "org" || key === "organization" || key === "organisation") {
+    if (lower === "personal" || lower === "mine" || lower === "me" || lower === "none") {
+      return token("org", "personal", "Personal vault")
+    }
+    var org = resolveSearchName(organizations, value)
+    return org ? token("org", String(org.id), "Org: " + String(org.name)) : null
+  }
+  return null
+}
+
+// { textQuery, tokens, filters } for the search box's text. textQuery is what
+// is left once the tokens are taken out (the raw text, trimmed, when there
+// are none); filters holds the last token of each kind, null where none.
+function parseSearchQuery(rawQuery, folders, organizations) {
+  var raw = String(rawQuery === undefined || rawQuery === null ? "" : rawQuery)
+  var filters = { type: null, folder: null, org: null, hasTotp: false, hasAttachment: false, hasHistory: false,
+    favoriteOnly: false }
+  var tokens = []
+  var pieces = tokenizeSearchQuery(raw)
+  for (var i = 0; i < pieces.length; i++) {
+    var token = searchToken(pieces[i], folders, organizations)
+    if (!token) continue
+    tokens.push(token)
+    if (token.kind === "type") filters.type = token.value
+    else if (token.kind === "folder") filters.folder = token.value
+    else if (token.kind === "org") filters.org = token.value
+    else if (token.kind === "hasTotp") filters.hasTotp = true
+    else if (token.kind === "hasAttachment") filters.hasAttachment = true
+    else if (token.kind === "hasHistory") filters.hasHistory = true
+    else if (token.kind === "favorite") filters.favoriteOnly = true
+  }
+  if (tokens.length === 0) return { textQuery: raw.trim(), tokens: tokens, filters: filters }
+  var text = ""
+  var at = 0
+  for (var t = 0; t < tokens.length; t++) {
+    text += raw.slice(at, tokens[t].start) + " "
+    at = tokens[t].end
+  }
+  text += raw.slice(at)
+  return { textQuery: text.replace(/\s+/g, " ").trim(), tokens: tokens, filters: filters }
+}
+
+function searchFiltersActive(filters) {
+  return Boolean(filters && (filters.type || filters.folder || filters.org
+    || filters.hasTotp || filters.hasAttachment || filters.hasHistory || filters.favoriteOnly))
+}
+
+// Whether a list row is a login with previous passwords, as its detail's
+// "Password history" counts them: the dates the helper holds, else the
+// row's own item (entries without a password dropped).
+function itemHasPasswordHistory(it) {
+  if (!it || Number(it.typeCode) !== 1) return false
+  if (toList(it.historyDates).length > 0) return true
+  return Boolean(it.rawObject) && passwordHistoryEntries(it.rawObject.passwordHistory, false).length > 0
+}
+
+// The items the structured part of a parsed query lets through.
+function applySearchFilters(items, filters) {
+  var list = toList(items)
+  if (!searchFiltersActive(filters)) return list
+  var out = []
+  for (var i = 0; i < list.length; i++) {
+    var it = list[i]
+    if (!it) continue
+    if (filters.type && !matchesCategoryFilter(it, filters.type)) continue
+    if (filters.folder && !matchesFolderFilter(it, filters.folder)) continue
+    if (filters.org && !matchesOrganizationFilter(it, filters.org)) continue
+    if (filters.hasTotp && !it.hasTotp) continue
+    if (filters.hasAttachment && !(it.hasAttachments || toList(it.attachments).length > 0)) continue
+    if (filters.hasHistory && !itemHasPasswordHistory(it)) continue
+    if (filters.favoriteOnly && !it.favorite) continue
+    out.push(it)
+  }
+  return out
+}
+
+// The query with its `index`th token taken out, by the token's place in the
+// text (a string replace would take out an earlier copy of the same words).
+function removeSearchToken(rawQuery, index, folders, organizations) {
+  var raw = String(rawQuery === undefined || rawQuery === null ? "" : rawQuery)
+  var tokens = parseSearchQuery(raw, folders, organizations).tokens
+  var token = tokens[Number(index)]
+  if (!token) return raw
+  var before = raw.slice(0, token.start).replace(/\s+$/, "")
+  var after = raw.slice(token.end).replace(/^\s+/, "")
+  return before + (before !== "" && after !== "" ? " " : "") + after
+}
+
+// Filter assist: what the search box offers below it.
+
+var SEARCH_SUGGESTION_LIMIT = 6
+var SEARCH_FILTER_WORD = /^(type|is|has|folder|org):([\s\S]*)$/i
+
+var SEARCH_TYPE_COMPLETIONS = ["login", "card", "note", "identity", "ssh"]
+
+// A folder or organization name as the value of its token, quoted when it
+// holds spaces; "" when typing it would not select exactly that entry (a
+// quote in the name, a reserved word, a duplicate name).
+function searchNameValue(key, entry, folders, organizations) {
+  var name = String(entry.name || "")
+  if (!name || name.indexOf("\"") !== -1) return ""
+  var value = /\s/.test(name) ? "\"" + name + "\"" : name
+  var token = searchToken({ text: key + ":" + value, start: 0, end: 0 }, folders, organizations)
+  return token && token.value === String(entry.id) ? value : ""
+}
+
+function searchCompletionCandidates(key, folders, organizations) {
+  var out = []
+  function add(value, label, words) {
+    out.push({ insert: key + ":" + value + " ", label: label, words: words })
+  }
+  if (key === "type" || key === "is") {
+    if (key === "is") add("fav", "\u2605 Fav", ["fav", "favorite", "starred"])
+    for (var t = 0; t < SEARCH_TYPE_COMPLETIONS.length; t++) {
+      var word = SEARCH_TYPE_COMPLETIONS[t]
+      add(word, SEARCH_TYPE_LABELS[SEARCH_TYPE_ALIASES[word]], [word, SEARCH_TYPE_ALIASES[word].toLowerCase()])
+    }
+  } else if (key === "has") {
+    add("totp", "Has TOTP", ["totp", "otp", "2fa", "mfa"])
+    add("attachment", "Has attachment", ["attachment", "file"])
+    add("history", "Has password history", ["history", "oldpassword"])
+  } else {
+    var folderKey = key === "folder"
+    if (folderKey) add("none", "No folder", ["none", "unfiled"])
+    else add("personal", "Personal vault", ["personal", "mine"])
+    var list = toList(folderKey ? folders : organizations)
+    for (var i = 0; i < list.length; i++) {
+      if (!list[i] || !list[i].id) continue
+      var value = searchNameValue(key, list[i], folders, organizations)
+      if (value) add(value, String(list[i].name), [String(list[i].name).toLowerCase()])
+    }
+  }
+  return out
+}
+
+// The word being typed at the end of the query, or null after a space. An
+// open quote keeps its spaces in the word.
+function searchActiveWord(raw) {
+  var pieces = tokenizeSearchQuery(raw)
+  var last = pieces[pieces.length - 1]
+  return last && last.end === raw.length ? last : null
+}
+
+// What to offer for the query: quick starters (`starter`) when no word is
+// being typed, completions of a type:, is:, has:, folder: or org: word, else
+// nothing. Each is { label, insert }; `keepTyping` leaves the word open.
+function searchFilterSuggestions(rawQuery, folders, organizations) {
+  var raw = String(rawQuery === undefined || rawQuery === null ? "" : rawQuery)
+  var word = searchActiveWord(raw)
+  if (!word) {
+    var starters = [
+      { label: "Logins", insert: "type:login " },
+      { label: "SSH", insert: "type:ssh " },
+      { label: "Cards", insert: "type:card " },
+      { label: "2FA", insert: "has:totp " },
+      { label: "\u2605 Fav", insert: "is:fav " }
+    ]
+    if (toList(folders).some(function(f) { return f && f.id })) {
+      starters.push({ label: "Folder\u2026", insert: "folder:", keepTyping: true })
+    }
+    return starters.map(function(s) { s.starter = true; return s })
+  }
+  var m = SEARCH_FILTER_WORD.exec(word.text)
+  if (!m) return []
+  var typed = unquoteSearchValue(m[2]).toLowerCase()
+  var candidates = searchCompletionCandidates(m[1].toLowerCase(), folders, organizations)
+  var starts = []
+  var holds = []
+  for (var i = 0; i < candidates.length; i++) {
+    var words = candidates[i].words
+    var entry = { label: candidates[i].label, insert: candidates[i].insert }
+    if (words.some(function(w) { return w.indexOf(typed) === 0 })) starts.push(entry)
+    else if (words.some(function(w) { return w.indexOf(typed) !== -1 })) holds.push(entry)
+  }
+  return starts.concat(holds).slice(0, SEARCH_SUGGESTION_LIMIT)
+}
+
+// The query with the suggestion in place of the filter word being typed, or
+// else added after what is there.
+function applySearchFilterSuggestion(rawQuery, suggestion) {
+  var raw = String(rawQuery === undefined || rawQuery === null ? "" : rawQuery)
+  if (!suggestion || !suggestion.insert) return raw
+  var active = searchActiveWord(raw)
+  var word = active && SEARCH_FILTER_WORD.test(active.text) ? active : null
+  var head = word ? raw.slice(0, word.start) : raw
+  if (!word && head !== "" && !/\s$/.test(head)) head += " "
+  return head + suggestion.insert
+}
+
+// -------------------------------------------------------------------------
+// Recently used items and the Quick Access order
+// -------------------------------------------------------------------------
+
+function recentItemLimit() { return 8 }
+
+// `ids` with `id` moved to the front, at most `max` long. Ids only: what an
+// item is called is read from the list when the recents are shown.
+function rememberRecentId(ids, id, max) {
+  var want = String(id === undefined || id === null ? "" : id)
+  var limit = Number(max) > 0 ? Math.floor(Number(max)) : recentItemLimit()
+  var list = toList(ids)
+  if (!want) return list.slice(0, limit)
+  var out = [want]
+  for (var i = 0; i < list.length && out.length < limit; i++) {
+    if (String(list[i]) !== want) out.push(String(list[i]))
+  }
+  return out
+}
+
+// Quick Access with nothing typed: the window's suggestions, then the items
+// used most recently, then the rest with favorites first. Each item once;
+// suggested and recent rows are copies marked isSuggested / isRecent.
+function quickAccessOrder(list, suggested, recentIds) {
+  var base = toList(list)
+  var seen = {}
+  var out = []
+  var sugg = toList(suggested)
+  for (var s = 0; s < sugg.length; s++) {
+    if (!sugg[s] || seen[sugg[s].id]) continue
+    seen[sugg[s].id] = true
+    out.push(Object.assign({}, sugg[s], { isSuggested: true }))
+  }
+  var byId = {}
+  for (var b = 0; b < base.length; b++) if (base[b]) byId[base[b].id] = base[b]
+  var recent = toList(recentIds)
+  for (var r = 0; r < recent.length; r++) {
+    var row = byId[String(recent[r])]
+    if (!row || seen[row.id]) continue
+    seen[row.id] = true
+    out.push(Object.assign({}, row, { isRecent: true }))
+  }
+  var others = []
+  for (var i = 0; i < base.length; i++) {
+    var it = base[i]
+    if (!it || seen[it.id]) continue
+    if (it.favorite) out.push(it)
+    else others.push(it)
+  }
+  return out.concat(others)
+}
+
 // Returns "" when the form is savable, or the reason it is not.
 function validateItemForm(name, organizationId, collectionIds, customFields) {
   if (!String(name || "").trim()) return "Item title is required"
@@ -4209,19 +4997,17 @@ function trimmedOrNull(value) {
   return t ? t : null
 }
 
-// The password is never trimmed: edge spaces can be part of it, and trimming
-// them on save silently broke the login.
+// The password is never trimmed: edge spaces can be part of it.
 function updateLoginFields(login, username, password, totp) {
   login.username = formValue(login.username, username, trimmedText)
   login.password = formValue(login.password, password, null)
   login.totp = formValue(login.totp, totp, trimmedOrNull)
 }
 
-// The websites an edit writes. The form edits the first one as a single
-// field (`typed`); every other website, and every match rule, is kept. Only
-// clearing the field drops the first website, and a changed address keeps the
-// match rule it had: saving used to replace the whole list with one entry and
-// reset its rule to the default, which widened browser-extension autofill.
+// The websites an edit writes. The form edits the first one as a single field
+// (`typed`); every other website, and every match rule, is kept. Only clearing
+// the field drops the first website, and a changed address keeps its match
+// rule: a reset to the default would widen browser-extension autofill.
 function editedUris(stored, typed) {
   var text = typed === undefined || typed === null ? "" : String(typed)
   var kept = toList(stored).filter(function(u) { return u && typeof u === "object" })
@@ -4233,32 +5019,27 @@ function editedUris(stored, typed) {
   var first = kept[0]
   if (text === String(first.uri === undefined || first.uri === null ? "" : first.uri)) return kept
   if (!text.trim()) return kept.slice(1)
-  var replaced = {}
-  for (var k in first) replaced[k] = first[k]
+  var replaced = shallowCopy(first)
   replaced.match = first.match === undefined ? null : first.match
   replaced.uri = text.trim()
   return [replaced].concat(kept.slice(1))
 }
 
-// Shared by create and edit. Absent fields are written as "" (not left
-// undefined) so a cleared box clears the value.
-function updateCardFields(card, fields) {
+// A card's or identity's form fields, for create and edit. Absent fields are
+// written as "" (not left undefined) so a cleared box clears the value.
+function writeTypeFields(target, fields, keys) {
   var f = fields || {}
-  var keys = ["cardholderName", "brand", "number", "expMonth", "expYear", "code"]
   for (var i = 0; i < keys.length; i++) {
-    card[keys[i]] = formValue(card[keys[i]], f[keys[i]], trimmedText)
+    target[keys[i]] = formValue(target[keys[i]], f[keys[i]], trimmedText)
   }
 }
 
+function updateCardFields(card, fields) {
+  writeTypeFields(card, fields, CARD_FIELDS)
+}
+
 function updateIdentityFields(identity, fields) {
-  var f = fields || {}
-  var keys = ["title", "firstName", "middleName", "lastName", "username",
-              "company", "email", "phone", "ssn", "passportNumber",
-              "licenseNumber", "address1", "address2", "address3",
-              "city", "state", "postalCode", "country"]
-  for (var i = 0; i < keys.length; i++) {
-    identity[keys[i]] = formValue(identity[keys[i]], f[keys[i]], trimmedText)
-  }
+  writeTypeFields(identity, fields, IDENTITY_FIELDS)
 }
 
 // Drops form-only state and writes values as Bitwarden clients do: booleans as
@@ -4288,8 +5069,7 @@ function customFieldsPayload(fields) {
   return out
 }
 
-// `typeFields` holds the card or identity fields as one object rather than
-// two dozen positional arguments.
+// `typeFields` holds the card or identity fields as one object.
 function buildCreatePayload(typeCode, name, username, password, totp, uri, notes, favorite, organizationId, folderId, collectionIds, typeFields, customFields) {
   if (Number(typeCode) === 5) return null
   var payload = {
@@ -4509,11 +5289,8 @@ function parseHost(host) {
     return { host: h, baseDomain: h, rootName: null, isIp: true }
   }
 
+  // A single label is its own root and base domain: rootIdx clamps to 0.
   var parts = h.split(".")
-  if (parts.length === 1) {
-    return { host: h, baseDomain: h, rootName: parts[0], isIp: false }
-  }
-
   var suffixCount = 1
   if (parts.length >= 3 && MULTI_SLD[parts[parts.length - 2]]) {
     suffixCount = 2
@@ -4590,6 +5367,12 @@ function escapeRegExp(text) {
 
 function hasWholeWord(haystack, word) {
   if (!haystack || !word) return false
+  // Most items are not in the title, and a RegExp per item is most of a pass
+  // over a large vault. A lowercase ASCII word can only match where it, or its
+  // ASCII capitals, stand in the text, so its absence from the lowercased text
+  // settles it. Only for two strings: the expression coerces the rest.
+  if (typeof haystack === "string" && typeof word === "string" && /^[a-z0-9-]+$/.test(word)
+      && haystack.toLowerCase().indexOf(word) === -1) return false
   var escaped = escapeRegExp(word)
   return new RegExp("(?:^|[^a-z0-9])" + escaped + "(?:$|[^a-z0-9])", "i").test(haystack)
 }
@@ -4623,42 +5406,28 @@ function getActiveWindowFromData(windowData) {
 function windowIdentity(cls, title) {
   var isBrowser = BROWSER_CLASS_RE.test(cls)
   var isTerminal = TERMINAL_CLASS_RE.test(cls)
+  function identity(cleanTitle, detectedDomain, displayName) {
+    return { cleanTitle: cleanTitle, detectedDomain: detectedDomain, displayName: displayName,
+      isBrowser: isBrowser, isTerminal: isTerminal }
+  }
 
   if (isBrowser) {
     var browserTitle = stripTitleNoise(title)
     var browserDomain = detectDomainInText(browserTitle)
-    return {
-      cleanTitle: browserTitle,
-      detectedDomain: browserDomain,
-      displayName: browserDomain ? browserDomain.baseDomain : browserTitle,
-      isBrowser: isBrowser,
-      isTerminal: isTerminal
-    }
+    return identity(browserTitle, browserDomain, browserDomain ? browserDomain.baseDomain : browserTitle)
   }
 
   if (isTerminal) {
     // Only remote sessions; a local shell title describes this machine.
     var remoteSession = title.match(REMOTE_SESSION_RE)
     if (!remoteSession) return null
-    return {
-      cleanTitle: remoteSession[1],
-      detectedDomain: parseHost(remoteSession[1]),
-      displayName: "SSH: " + remoteSession[1],
-      isBrowser: isBrowser,
-      isTerminal: isTerminal
-    }
+    return identity(remoteSession[1], parseHost(remoteSession[1]), "SSH: " + remoteSession[1])
   }
 
   // Native desktop app: the leading segment is the app, the rest is document state.
   var segments = splitSegments(stripTitleNoise(title))
   var appTitle = segments.length > 0 ? segments[0] : ""
-  return {
-    cleanTitle: appTitle,
-    detectedDomain: null,
-    displayName: appTitle || cls,
-    isBrowser: isBrowser,
-    isTerminal: isTerminal
-  }
+  return identity(appTitle, null, appTitle || cls)
 }
 
 function cleanWindowContext(windowData) {
@@ -4725,7 +5494,6 @@ function directDomainScore(domains, detectedDomain) {
   return score
 }
 
-// The item's registrable name appears in the page title.
 function domainTitleScore(domains, ctx) {
   var score = 0
   for (var i = 0; i < domains.length; i++) {
@@ -4745,7 +5513,6 @@ function domainTitleScore(domains, ctx) {
   return score
 }
 
-// The item name matches a whole title segment.
 function itemNameTitleScore(nameSquashed, ctx) {
   if (nameSquashed.length < 3) return 0
   var score = 0
@@ -4761,7 +5528,6 @@ function itemNameTitleScore(nameSquashed, ctx) {
   return score
 }
 
-// Shared significant words between the item name and the title.
 function sharedTitleTokenScore(nameTokens, titleTokens) {
   var overlap = 0
   for (var i = 0; i < nameTokens.length; i++) {
@@ -4770,7 +5536,6 @@ function sharedTitleTokenScore(nameTokens, titleTokens) {
   return overlap > 0 ? 78 + Math.min(overlap, 3) * 2 : 0
 }
 
-// Native app: match the window class against the item.
 function nativeAppScore(domains, nameSquashed, ctx) {
   if (ctx.isBrowser || ctx.isTerminal || ctx.clsSquashed.length < 3) return 0
   var score = 0
@@ -4848,6 +5613,170 @@ function isLoginItem(item) {
     || (item.typeCode === undefined && item.type === undefined)))
 }
 
+// -----------------------------------------------------------------------------
+// Action palette (Ctrl+K)
+// -----------------------------------------------------------------------------
+//
+// The commands the selected item supports, each with the letter that already
+// runs it (`key`, "" where it has none). context.screen is "main" (the list's
+// highlighted row, which has the letters of runShortcut() only) or "detail"
+// (the open item, with the detail screen's letters); context.revealed says
+// whether the item's primary secret is showing, which flips Reveal to Hide.
+// The panel runs an action through the same function its letter does; the rest
+// (no letter) through the same call as the field's copy button.
+function itemActions(item, context) {
+  var out = []
+  if (!item || typeof item !== "object") return out
+  var push = function(id, label, key) { out.push({ id: id, label: label, key: key || "" }) }
+  var detail = Boolean(context && context.screen === "detail")
+  var type = Number(item.typeCode || 1)
+  var login = isLoginItem(item)
+  var hasPassword = login && (item.hasPassword !== undefined ? Boolean(item.hasPassword) : Boolean(item.password))
+  var uris = toList(item.uris)
+  var openable = uris.length > 0 && normalizeOpenableUrl(uris[0]).ok
+  var card = type === 3 ? (item.card || {}) : null
+  var identity = type === 4 ? (item.identity || {}) : null
+
+  if (hasPassword) push("copyPassword", "Copy password", "p")
+  if (login && item.username) push("copyUsername", "Copy username", "u")
+  var armLabel = "Open website & " + (context && context.autoType ? "arm auto-type" : "copy password")
+  var starLabel = item.favorite ? "Remove from favorites" : "Add to favorites"
+  var large = largeTypePrimary(item)
+  var pushLarge = function() {
+    if (large) {
+      push(large.key === "password" ? "largePassword" : "largeCard",
+        "Show " + large.label.toLowerCase() + " in large type")
+    }
+    if (login && item.hasTotp) push("largeTotp", "Show TOTP in large type")
+  }
+  if (!detail) {
+    if (login && item.hasTotp) push("copyTotp", "Copy TOTP code", "m")
+    pushLarge()
+    if (openable) push("openWebsite", "Open website", "w")
+    if (canOpenAndArm(item)) push("openAndArm", armLabel)
+    if (type !== 5) push("toggleFavorite", starLabel, "*")
+    push("openDetail", "Open details", "e")
+    if (shareSendOptions(item).length > 0) push("share", "Share via Send")
+    return out
+  }
+
+  var revealed = Boolean(context && context.revealed)
+  if (identity && identity.username) push("copyUsername", "Copy username", "u")
+  if (identity && identity.email) push("copyEmail", "Copy email", "c")
+  if (login && item.hasTotp) push("copyTotp", "Copy TOTP code", "m")
+  if (openable) push("openWebsite", "Open website")
+  if (canOpenAndArm(item)) push("openAndArm", armLabel)
+  if (type === 5 && item.publicKey) push("copyPublicKey", "Copy public key")
+  if (type === 5 && item.fingerprint) push("copyFingerprint", "Copy fingerprint")
+  if (card && card.number) push("copyCardNumber", "Copy card number", "n")
+  if (card && card.code) push("copyCardCode", "Copy security code", "k")
+  if (hasPassword) push("reveal", (revealed ? "Hide" : "Reveal") + " password", "v")
+  else if (card && card.number) push("reveal", (revealed ? "Hide" : "Reveal") + " card number", "v")
+  pushLarge()
+  if (item.hasAttachments) push("saveAttachments", "Save attachments", "a")
+  if (login && toList(item.passwordHistory).length > 0) push("passwordHistory", "Password history", "h")
+
+  if (card) {
+    if (card.cardholderName) push("copyCardholder", "Copy cardholder name")
+    if (card.brand) push("copyCardBrand", "Copy card brand")
+    if (card.expMonth || card.expYear) push("copyCardExpiry", "Copy card expiry")
+  }
+  if (identity) {
+    if (identityFullName(identity)) push("copyIdentityName", "Copy name")
+    if (identity.company) push("copyCompany", "Copy company")
+    if (identity.phone) push("copyPhone", "Copy phone")
+    if (identity.ssn) push("copySsn", "Copy social security number")
+    if (identity.passportNumber) push("copyPassport", "Copy passport number")
+    if (identity.licenseNumber) push("copyLicense", "Copy licence number")
+    if (nonEmptyParts([identity.address1, identity.address2, identity.address3, identity.city,
+      identity.state, identity.postalCode, identity.country]).length > 0) push("copyAddress", "Copy address")
+  }
+  if (type !== 5 && (item.hasNotes || item.notes)) push("copyNotes", "Copy notes")
+  var fields = toList(item.fields)
+  for (var i = 0; i < fields.length; i++) {
+    var f = fields[i]
+    if (!f || !f.name) continue
+    if (!f.sensitive && f.value === "") continue
+    push("customField:" + f.index, "Copy field: " + f.name)
+  }
+
+  if (shareSendOptions(item).length > 0) push("share", "Share via Send")
+  // An SSH key is read-only here.
+  if (type !== 5) {
+    push("toggleFavorite", starLabel, "*")
+    push("edit", "Edit", "e")
+    push("delete", "Delete", "x")
+  }
+  return out
+}
+
+// What Ctrl+L spells out: a login's password or a card's number, else null.
+function largeTypePrimary(item) {
+  if (!item) return null
+  if (Number(item.typeCode) === 3) {
+    return item.card && item.card.number ? { key: "cardNumber", label: "Card number" } : null
+  }
+  var has = item.hasPassword !== undefined ? Boolean(item.hasPassword) : Boolean(item.password)
+  return isLoginItem(item) && has ? { key: "password", label: "Password" } : null
+}
+
+// One cell per code point of `text` for the large type view: what to draw,
+// its class (which picks the colour) and its 1-based position. Anything that
+// would be invisible gets a visible stand-in: a mark for a space, tab or line
+// break, the code point in hex for the rest (a no-break space is "U+A0"), so
+// none passes for another. Plain ranges rather than \p{...}, which Qt's
+// engine does not have.
+function largeTypeCells(text) {
+  // By hand: Array.from() on a string splits surrogate pairs in Qt's engine.
+  var source = String(text === undefined || text === null ? "" : text)
+  var chars = []
+  for (var at = 0; at < source.length; at += chars[chars.length - 1].length) {
+    chars.push(String.fromCodePoint(source.codePointAt(at)))
+  }
+  var marks = { 32: "\u2423", 9: "\u21e5", 10: "\u21b5", 13: "\u240d" }
+  var hidden = /^[\u0000-\u001f\u007f-\u00a0\u00ad\u061c\u115f\u1160\u1680\u180e\u2000-\u200f\u2028-\u202f\u205f-\u206f\u2800\u3000\u3164\ufe00-\ufe0f\ufeff\uffa0\ufff9-\ufffb]$/
+  var symbols = /^[\u00a1-\u00bf\u00d7\u00f7\u2010-\u2bff\u3001-\u303f]$/
+  return chars.map(function(ch, i) {
+    var code = ch.codePointAt(0)
+    var display = ch
+    var kind = "letter"
+    if (marks[code] !== undefined) {
+      display = marks[code]
+      kind = "space"
+    } else if (hidden.test(ch) || (code >= 0xe0000 && code <= 0xe0fff)) {
+      display = "U+" + code.toString(16).toUpperCase()
+      kind = "space"
+    } else if (code >= 48 && code <= 57) {
+      kind = "digit"
+    } else if (code < 128 ? !/^[A-Za-z]$/.test(ch) : (symbols.test(ch) || code >= 0x1f000)) {
+      kind = "symbol"
+    } else if (code >= 0x300 && code <= 0x36f) {
+      // A combining mark on its own, drawn on a dotted circle.
+      display = "\u25cc" + ch
+      kind = "symbol"
+    }
+    return { ch: ch, display: display, kind: kind, index: i + 1 }
+  })
+}
+
+// What the palette's box leaves of `actions`: every word of the query within
+// the label, label-start matches first, the list's order otherwise.
+function filterActions(actions, query) {
+  var list = toList(actions)
+  var words = String(query || "").toLowerCase().split(/\s+/).filter(function(w) { return w !== "" })
+  if (words.length === 0) return list.slice()
+  var first = []
+  var rest = []
+  for (var i = 0; i < list.length; i++) {
+    var label = String(list[i].label).toLowerCase()
+    var all = words.every(function(w) { return label.indexOf(w) !== -1 })
+    if (!all) continue
+    if (label.indexOf(words[0]) === 0) first.push(list[i])
+    else rest.push(list[i])
+  }
+  return first.concat(rest)
+}
+
 function compareContextualMatches(a, b) {
   if (b.score !== a.score) return b.score - a.score
   if (a.item.favorite !== b.item.favorite) return a.item.favorite ? -1 : 1
@@ -4886,6 +5815,27 @@ function findContextualMatches(items, windowData, associations) {
   return { matches: matches.slice(0, MAX_SUGGESTIONS), context: ctx, learnedIds: learned.ids }
 }
 
+// What one findContextualMatches() answer was worked out from, as a string
+// to compare: `inputsGen` stands for the list and the learned picks (the
+// panel moves it whenever either is replaced), and the window's data is
+// spelled out. "" for a window that cannot be spelled, which equals nothing.
+function contextMatchKey(inputsGen, windowData) {
+  var text
+  // JSON writes a number that is not finite as null, and leaves out what it
+  // cannot write at all: two windows the matcher tells apart would then
+  // share a key. Such a window gets none, and is matched every time.
+  var exact = true
+  try {
+    text = JSON.stringify(windowData, function(name, value) {
+      var kind = typeof value
+      if ((kind === "number" && !isFinite(value)) || kind === "undefined" || kind === "function"
+          || kind === "symbol" || kind === "bigint") exact = false
+      return value
+    })
+  } catch (e) { return "" }
+  return exact && typeof text === "string" ? String(inputsGen) + "|" + text : ""
+}
+
 // -------------------------------------------------------------------------
 // Learned associations
 // -------------------------------------------------------------------------
@@ -4903,29 +5853,16 @@ function associationsFileName(slot) {
 }
 
 function associationsReadCommand(slot) {
-  var script = "d=\"" + ASSOC_DIR + "\"; f=\"$d/" + associationsFileName(slot) + "\"; "
-    + "if [ -d \"$d\" ] && [ ! -L \"$d\" ] && [ -f \"$f\" ] && [ ! -L \"$f\" ]; then "
-    + "head -c " + MAX_ASSOC_BYTES + " \"$f\" 2>/dev/null || printf '{}'; else printf '{}'; fi"
-  return ["bash", "-c", script]
+  return privateFileReadCommand(ASSOC_DIR, associationsFileName(slot), MAX_ASSOC_BYTES, "printf '{}'")
 }
 
 // The payload arrives on stdin, which the panel closes after writing
-// (stdinEnabled = false). It used to travel in an environment variable, and
-// Linux caps one at 128 KiB (MAX_ARG_STRLEN), so a store past that failed to
-// start and learning silently stopped being saved. A payload over the read
-// cap is refused rather than written truncated (which would read back as
-// no store at all).
+// (stdinEnabled = false), not in an environment variable: Linux caps one at
+// 128 KiB (MAX_ARG_STRLEN), and a store past that would fail to start. A
+// payload over the read cap is refused rather than written truncated (which
+// would read back as no store at all).
 function associationsWriteCommand(slot) {
-  // Write a private temp file and rename it, so a symlink is replaced, not
-  // followed, and the file is always 0600.
-  var script = "set -e; d=\"" + ASSOC_DIR + "\"; "
-    + privateDirScript("d")
-    + "umask 077; tmp=$(mktemp -- \"$d/.associations.XXXXXXXX\"); "
-    + "trap 'rm -f -- \"$tmp\"' EXIT HUP INT TERM; "
-    + "head -c " + (MAX_ASSOC_BYTES + 1) + " > \"$tmp\"; "
-    + "[ \"$(wc -c < \"$tmp\")\" -le " + MAX_ASSOC_BYTES + " ]; chmod 600 \"$tmp\"; "
-    + "mv -fT -- \"$tmp\" \"$d/" + associationsFileName(slot) + "\"; trap - EXIT HUP INT TERM"
-  return ["bash", "-c", script]
+  return privateFileWriteCommand(ASSOC_DIR, associationsFileName(slot), "associations", MAX_ASSOC_BYTES)
 }
 
 // Cleared on logout: it records the sites the account has credentials for.
@@ -4949,6 +5886,14 @@ function associationKeyWeight(key) {
   return 0
 }
 
+// A number field of the learned-picks file: a number, or digits in a string
+// (as a hand-edited file might hold); NaN for anything else. Never coerced:
+// Number() of an object calls its toString, which the file can set to null.
+function associationNumber(value) {
+  if (typeof value === "number") return value
+  return typeof value === "string" && /^[0-9]{1,9}$/.test(value) ? Number(value) : NaN
+}
+
 function cleanAssociationEntry(key, entry) {
   var weight = associationKeyWeight(key)
   if (!weight || !entry || typeof entry !== "object" || Array.isArray(entry)) return null
@@ -4957,7 +5902,7 @@ function cleanAssociationEntry(key, entry) {
       || entry.itemId.length === 0 || entry.itemId.length > 256
       || /[\x00-\x1f\x7f]/.test(entry.itemId)) return null
 
-  var count = Number(entry.count)
+  var count = associationNumber(entry.count)
   if (!isFinite(count) || count < 1) count = 1
   count = Math.min(1000000, Math.floor(count))
 
@@ -4977,9 +5922,10 @@ function parseAssociations(raw) {
   } catch (e) {
     return emptyAssociations()
   }
-  var version = Number(parsed && parsed.version === undefined ? ASSOC_VERSION : parsed.version)
-  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)
-      || version !== ASSOC_VERSION || !parsed.keys
+  // Before anything is read from it: `null` parses, and is not an object.
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return emptyAssociations()
+  var version = parsed.version === undefined ? ASSOC_VERSION : associationNumber(parsed.version)
+  if (version !== ASSOC_VERSION || !parsed.keys
       || typeof parsed.keys !== "object" || Array.isArray(parsed.keys)) {
     return emptyAssociations()
   }
@@ -5041,9 +5987,7 @@ var MAX_ASSOC_WRITE_BYTES = MAX_ASSOC_BYTES / 2
 // words recorded (see associationEntryCounts()); an ordinary pick learns the
 // domain and app keys only.
 function recordAssociation(assoc, ctx, itemId, timestamp, pinned) {
-  var next = { version: ASSOC_VERSION, keys: {} }
-  var k
-  for (k in assoc.keys) next.keys[k] = assoc.keys[k]
+  var next = { version: ASSOC_VERSION, keys: shallowCopy(assoc.keys) }
 
   var keys = contextKeys(ctx, pinned === true)
   if (keys.length === 0 || !itemId) return next
@@ -5107,7 +6051,6 @@ function forgetAssociation(assoc, ctx, itemId) {
   return next
 }
 
-// Whether the context already resolves to this item.
 function isAssociated(assoc, ctx, itemId) {
   if (!assoc || !ctx || !itemId) return false
   var keys = contextKeys(ctx)
@@ -5358,24 +6301,13 @@ function normalizeReleaseVersion(raw) {
 function compareReleaseVersions(a, b) {
   var left = normalizeReleaseVersion(a)
   var right = normalizeReleaseVersion(b)
-  if (!left || !right) return null
-  var la = left.split(".")
-  var ra = right.split(".")
-  for (var i = 0; i < 3; i++) {
-    var lv = Number(la[i] || 0)
-    var rv = Number(ra[i] || 0)
-    if (lv < rv) return -1
-    if (lv > rv) return 1
-  }
-  return 0
+  // Normalized, each is three plain numbers, which compareSemver() orders.
+  return left && right ? compareSemver(left, right) : null
 }
 
 function dependencyByKey(deps, key) {
   if (!deps || !Array.isArray(deps.items)) return null
-  for (var i = 0; i < deps.items.length; i++) {
-    if (deps.items[i].key === key) return deps.items[i]
-  }
-  return null
+  return findBy(deps.items, "key", key)
 }
 
 function dependencyInstalled(deps, key) {
@@ -5407,10 +6339,6 @@ function defaultSshCapability() {
     keyCount: 0,
     message: "SSH key availability has not been checked yet."
   }
-}
-
-function inspectSanitizedVault(raw) {
-  return sshCapabilityOf(parseSanitizedEnvelope(raw))
 }
 
 // The SSH capability of an already-parsed sanitized envelope (null: unread).
@@ -5464,7 +6392,6 @@ function vaultListFailureMessage(stderrText, deps, mode) {
 var SSH_AGENT_CONTROL_VERSION = 1
 var SSH_AGENT_MAX_LINE_BYTES = 64 * 1024
 
-// How long a started helper has to answer `hello`.
 var SSH_AGENT_HANDSHAKE_TIMEOUT_MS = 5000
 var SSH_AGENT_BACKOFF_BASE_MS = 500
 var SSH_AGENT_BACKOFF_MAX_MS = 30000
@@ -5482,8 +6409,6 @@ var SSH_AGENT_EVENT_TYPES = [
   "keys_loaded", "public_key", "locked", "load_failed", "grants_changed", "state_changed", "error"
 ]
 
-function sshAgentMaxLineBytes() { return SSH_AGENT_MAX_LINE_BYTES }
-function sshAgentMaxRestarts() { return SSH_AGENT_MAX_RESTARTS }
 function sshAgentHandshakeTimeoutMs() { return SSH_AGENT_HANDSHAKE_TIMEOUT_MS }
 
 // The plugin directory from QML's `file://` URL. It is the base of the only
@@ -5569,33 +6494,28 @@ function utf8ByteLength(text) {
 // fatal}. Only a blank line (SplitParser's remainder) is non-fatal; anything
 // not a well-formed v1 known-type object closes the gate.
 function parseAgentEvent(line) {
+  function fatal(code) { return { ok: false, code: code, fatal: true } }
   var text = (line === undefined || line === null) ? "" : String(line)
   if (text.charAt(text.length - 1) === "\n") text = text.slice(0, text.length - 1)
   if (text.charAt(text.length - 1) === "\r") text = text.slice(0, text.length - 1)
   if (text === "") return { ok: false, code: "EMPTY", fatal: false }
-  if (utf8ByteLength(text) > SSH_AGENT_MAX_LINE_BYTES) {
-    return { ok: false, code: "LINE_TOO_LONG", fatal: true }
-  }
+  if (utf8ByteLength(text) > SSH_AGENT_MAX_LINE_BYTES) return fatal("LINE_TOO_LONG")
   var parsed
   try {
     parsed = JSON.parse(text)
   } catch (e) {
-    return { ok: false, code: "MALFORMED", fatal: true }
+    return fatal("MALFORMED")
   }
-  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
-    return { ok: false, code: "MALFORMED", fatal: true }
-  }
-  if (parsed.v !== SSH_AGENT_CONTROL_VERSION) {
-    return { ok: false, code: "VERSION_MISMATCH", fatal: true }
-  }
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return fatal("MALFORMED")
+  if (parsed.v !== SSH_AGENT_CONTROL_VERSION) return fatal("VERSION_MISMATCH")
   if (typeof parsed.type !== "string" || SSH_AGENT_EVENT_TYPES.indexOf(parsed.type) < 0) {
-    return { ok: false, code: "UNKNOWN_TYPE", fatal: true }
+    return fatal("UNKNOWN_TYPE")
   }
   if (parsed.type === "ready") {
     if (typeof parsed.socketPath !== "string" || parsed.socketPath === ""
         || typeof parsed.fifoPath !== "string" || parsed.fifoPath === ""
         || typeof parsed.agentVersion !== "string" || parsed.agentVersion === "") {
-      return { ok: false, code: "MALFORMED", fatal: true }
+      return fatal("MALFORMED")
     }
   }
   return { ok: true, message: parsed }
@@ -5661,7 +6581,6 @@ function runtimeFilePath(runtimeDir, name) {
 }
 
 function sshAgentSocketPath(runtimeDir) { return runtimeFilePath(runtimeDir, "ssh-agent.sock") }
-function sshAgentFifoPath(runtimeDir) { return runtimeFilePath(runtimeDir, "ssh-keys.fifo") }
 
 // Per-load nonce, so no other same-UID process can inject keys into the FIFO.
 // Sent to the companion on stdin and to jq in the environment, never argv.
@@ -5839,30 +6758,22 @@ function parseExitCodeResult(exitCode, stdout, parseSuccess, failureMap, default
 }
 
 function parseUwsmInspection(raw) {
-  var verdict = String(raw === undefined || raw === null ? "" : raw).trim()
-  switch (verdict) {
-    case "managed":
-      return { state: "managed", removable: true,
-        message: "Routing is set up. " + uwsmFragmentDisplayPath() + " is the file this plugin wrote, "
-          + "and turning the agent off removes it." }
-    case "absent":
-      return { state: "absent", removable: false,
-        message: "No routing file. SSH clients will keep using whatever agent your session already has." }
-    case "symlink":
-      return { state: "symlink", removable: false,
-        message: uwsmFragmentDisplayPath() + " is a symlink, so this plugin will not write to it or "
-          + "remove it. Replace it with a regular file yourself if you want it managed here." }
-    case "unreadable":
-      return { state: "unreadable", removable: false,
-        message: uwsmFragmentDisplayPath() + " exists but cannot be read, so it is left alone." }
-    case "no-home":
-      return { state: "no-home", removable: false,
-        message: "No HOME is set, so there is nowhere to put a routing file." }
-    default:
-      return { state: "foreign", removable: false,
-        message: uwsmFragmentDisplayPath() + " already exists and is not the file this plugin writes, "
-          + "so it is left untouched. Remove or edit it yourself to change routing." }
+  var where = uwsmFragmentDisplayPath()
+  var messages = {
+    "managed": "Routing is set up. " + where + " is the file this plugin wrote, "
+      + "and turning the agent off removes it.",
+    "absent": "No routing file. SSH clients will keep using whatever agent your session already has.",
+    "symlink": where + " is a symlink, so this plugin will not write to it or "
+      + "remove it. Replace it with a regular file yourself if you want it managed here.",
+    "unreadable": where + " exists but cannot be read, so it is left alone.",
+    "no-home": "No HOME is set, so there is nowhere to put a routing file.",
+    "foreign": where + " already exists and is not the file this plugin writes, "
+      + "so it is left untouched. Remove or edit it yourself to change routing."
   }
+  var verdict = String(raw === undefined || raw === null ? "" : raw).trim()
+  // An unrecognised verdict reads as a file that is not this plugin's.
+  var state = messages.hasOwnProperty(verdict) ? verdict : "foreign"
+  return { state: state, removable: state === "managed", message: messages[state] }
 }
 
 // The status line about routing, judged by the fragment file (what the next
@@ -6006,11 +6917,8 @@ function helperCandidates(pluginDir, spec, arch) {
 // guess: an unaccepted source launches nothing, and the shipped one needs the
 // architecture the inspection reported.
 function helperPath(pluginDir, spec, source, arch) {
-  var candidates = helperCandidates(pluginDir, spec, arch)
-  for (var i = 0; i < candidates.length; i++) {
-    if (candidates[i].source === source) return candidates[i].path
-  }
-  return ""
+  var accepted = findBy(helperCandidates(pluginDir, spec, arch), "source", source)
+  return accepted ? accepted.path : ""
 }
 
 // Banner text when a local build serves SSH keys: it has no digest or
@@ -6081,10 +6989,11 @@ function helperInspectCommand(pluginDir, spec) {
     + "  __machine=\"$(od -An -tx1 -j 18 -N 1 -- \"$__bin\" 2>/dev/null | tr -d ' \\n')\"; "
     + "  [ -z \"$__elf\" ] || [ \"$__machine\" = \"$__elf\" ] || { __state=wrong-architecture; continue; }; "
     // Shipped artifact only, and only its own SHA256SUMS line, so one stale
-    // helper cannot disable the other. A missing line is a mismatch.
+    // helper cannot disable the other. A missing line is a mismatch, and so
+    // is a missing SHA256SUMS: shipped bytes are never run unchecked.
     + "  __checksum=unchecked; "
-    + "  if [ \"$__source\" = bundled ] && [ -f \"$__root/" + SSH_AGENT_SUMS_RELATIVE + "\" ]; then "
-    + "    __line=\"$(grep -E \"$__sums_line\" \"$__root/" + SSH_AGENT_SUMS_RELATIVE + "\" | head -1)\"; "
+    + "  if [ \"$__source\" = bundled ]; then "
+    + "    __line=\"$(grep -E \"$__sums_line\" \"$__root/" + SSH_AGENT_SUMS_RELATIVE + "\" 2>/dev/null | head -1)\"; "
     + "    if [ -n \"$__line\" ] && ( cd \"$__root/bin\" && printf '%s\\n' \"$__line\" | sha256sum -c --status ) 2>/dev/null; then "
     + "      __checksum=match; "
     + "    else __checksum=mismatch; __state=checksum-mismatch; continue; fi; "
@@ -6094,10 +7003,20 @@ function helperInspectCommand(pluginDir, spec) {
     + "  case \"$__version\" in *" + shellQuote(spec.name + " ") + "*) ;; *) __state=no-version; continue;; esac; "
     + "  __semver=\"$(printf '%s' \"$__version\" | sed -n " + shellQuote("s/.*" + spec.name + " \\([0-9.]*\\).*/\\1/p") + ")\"; "
     + "  __proto=\"$(printf '%s' \"$__version\" | sed -n " + shellQuote(spec.protocolSed) + ")\"; "
+    // What the helper says after its protocol (spec.capability), if this
+    // helper has one to say: one from before it reports 0.
+    + (spec.capability
+      ? "  __cap=0; case \"$__version\" in *" + shellQuote(") " + spec.capability) + ") __cap=1;; esac; "
+      : "")
+    // The audit (vault/src/main.rs AUDIT), said before the protocol.
+    + (spec.audit
+      ? "  __audit=0; case \"$__version\" in *" + shellQuote(" " + spec.audit + " (protocol ") + "*) __audit=1;; esac; "
+      : "")
     + "  if timeout 20 \"$__bin\" --self-test >/dev/null 2>&1; then __self=pass; "
     + "  else __self=fail; __state=self-test-failed; continue; fi; "
     + "  __report state=ok \"source=$__source\" \"version=$__semver\" \"protocol=$__proto\" "
-    + "\"checksum=$__checksum\" \"selfTest=$__self\"; "
+    + "\"checksum=$__checksum\" \"selfTest=$__self\"" + (spec.capability ? " \"capability=$__cap\"" : "")
+    + (spec.audit ? " \"audit=$__audit\"" : "") + "; "
     + "done; "
     + "if [ -z \"$__found\" ]; then __report state=missing; fi; "
     // Keep the checksum verdict in failures, so "mismatch" is not "unchecked".
@@ -6116,7 +7035,6 @@ function sshAgentHelperInspectCommand(pluginDir) {
   return helperInspectCommand(pluginDir, SSH_AGENT_HELPER_SPEC)
 }
 
-// A helper's state before its inspection has run.
 function uninspectedHelper() {
   return { state: "unknown", source: "", arch: "", version: "", protocol: 0,
     checksum: "unchecked", selfTest: "", message: "" }
@@ -6145,7 +7063,6 @@ function parseHelperInspection(raw, expectedProtocol, messages) {
   return fields
 }
 
-// User-facing text for each failed inspection state of a helper.
 function helperMessages(noun, manifest, protocolMismatch) {
   var the = "The " + noun
   return {
@@ -6249,10 +7166,15 @@ function heldSecretName(value) {
 }
 var VAULT_HELPER_DEVELOPMENT_RELATIVE = "vault/target/debug/qs-bitwarden-vault"
 
+// `capability`: what a helper that stages list reads says after its protocol
+// in `--version` (vault/src/main.rs STAGED_LISTS). The protocol number is the
+// same with and without it, so each works with the other's panel.
 var VAULT_HELPER_SPEC = {
   name: "qs-bitwarden-vault",
   development: VAULT_HELPER_DEVELOPMENT_RELATIVE,
-  protocolSed: "s/.*protocol \\([0-9]*\\).*/\\1/p"
+  protocolSed: "s/.*protocol \\([0-9]*\\).*/\\1/p",
+  capability: "staged-lists",
+  audit: "audit"
 }
 
 function vaultHelperInspectCommand(pluginDir) {
@@ -6262,8 +7184,16 @@ function vaultHelperInspectCommand(pluginDir) {
 var VAULT_HELPER_MESSAGES = helperMessages("vault helper", "vault/Cargo.toml",
   "speaks a different protocol")
 
+// `staging`: the helper inspected stages a list read until the panel commits
+// it. Only the inspection's own `capability=1` says so; a helper from before
+// staging prints no such line and is asked the old way.
 function parseVaultHelperInspection(raw) {
-  return parseHelperInspection(raw, VAULT_HELPER_PROTOCOL, VAULT_HELPER_MESSAGES)
+  var fields = parseHelperInspection(raw, VAULT_HELPER_PROTOCOL, VAULT_HELPER_MESSAGES)
+  fields.staging = fields.state === "ok" && String(raw || "").split("\n").indexOf("capability=1") !== -1
+  // And whether it answers the audit (Watchtower): one that does not is
+  // never asked, since its error could not be tied to the question.
+  fields.audit = fields.state === "ok" && String(raw || "").split("\n").indexOf("audit=1") !== -1
+  return fields
 }
 
 function vaultHelperPath(pluginDir, source, arch) {
@@ -6299,6 +7229,24 @@ function vaultExecLine(id, argv, env, inject, capture, stdin) {
   return vaultHelperLine("exec", fields)
 }
 
+// The helper's longest request (vault/src/control.rs MAX_LINE), in bytes
+// without the newline. It reads a longer one to its end and drops it without
+// a word, so a run sent that way never exits.
+var VAULT_HELPER_MAX_LINE_BYTES = 4 * 1024 * 1024
+
+function vaultHelperLineTooLong(line) {
+  var text = String(line || "").replace(/\n$/, "")
+  // A UTF-16 unit is one to three bytes (a surrogate pair four for two).
+  if (text.length > VAULT_HELPER_MAX_LINE_BYTES) return true
+  if (text.length * 3 <= VAULT_HELPER_MAX_LINE_BYTES) return false
+  var bytes = 0
+  for (var i = 0; i < text.length; i++) {
+    var code = text.charCodeAt(i)
+    bytes += code < 0x80 ? 1 : (code < 0x800 || (code >= 0xd800 && code <= 0xdfff) ? 2 : 3)
+  }
+  return bytes > VAULT_HELPER_MAX_LINE_BYTES
+}
+
 // A reply line, or null if it is not one.
 function parseVaultHelperLine(line) {
   try {
@@ -6332,6 +7280,977 @@ function unlockKeyPath(pluginDir, source, arch) {
 }
 
 // -------------------------------------------------------------------------
+// Secret injection
+// -------------------------------------------------------------------------
+//
+// `qs-bitwarden-run` (secret-run/) asks the vault helper's secret socket for
+// `bw://<item>/<field>` values for a terminal command, a printed value or a
+// filled template (docs/secret-injection.md). The helper opens that socket
+// only while the panel asks it to: the setting is on and the user signed in.
+// A request on a locked vault waits for an unlock (protocol 2's "waiting"
+// line). Every request is a card here, and the decision goes back to the
+// helper, which alone holds the values: the card names items and fields,
+// never a value.
+var SECRET_RUN_PROTOCOL = 2
+var SECRET_RUN_DEVELOPMENT_RELATIVE = "secret-run/target/debug/qs-bitwarden-run"
+
+var SECRET_RUN_SPEC = {
+  name: "qs-bitwarden-run",
+  development: SECRET_RUN_DEVELOPMENT_RELATIVE,
+  protocolSed: "s/.*protocol \\([0-9]*\\).*/\\1/p"
+}
+
+function secretRunInspectCommand(pluginDir) {
+  return helperInspectCommand(pluginDir, SECRET_RUN_SPEC)
+}
+
+var SECRET_RUN_MESSAGES = helperMessages("qs-bitwarden-run command", "secret-run/Cargo.toml",
+  "speaks a different protocol")
+
+function parseSecretRunInspection(raw) {
+  return parseHelperInspection(raw, SECRET_RUN_PROTOCOL, SECRET_RUN_MESSAGES)
+}
+
+// The absolute path of the command the inspection accepted, or "".
+function secretRunPath(pluginDir, source, arch) {
+  return helperPath(pluginDir, SECRET_RUN_SPEC, source, arch)
+}
+
+// "Install on PATH": a symlink ~/.local/bin/qs-bitwarden-run to the command.
+// It is this plugin's only while it points inside the plugin's directory;
+// anything else at that path is the user's and is never replaced or removed.
+var SECRET_LINK_REL = ".local/bin/qs-bitwarden-run"
+var SECRET_LINK_EXIT_NO_HOME = 3
+var SECRET_LINK_EXIT_PARENT = 4
+var SECRET_LINK_EXIT_FOREIGN = 6
+var SECRET_LINK_EXIT_WRITE = 7
+var SECRET_LINK_EXIT_TARGET = 8
+
+function secretRunLinkDisplayPath() {
+  return "~/" + SECRET_LINK_REL
+}
+
+// $1 is the plugin's directory and $2 the command: positional arguments,
+// never part of the script. A target with "." or ".." in it could leave the
+// directory it appears to be in, so it is not ours.
+function secretRunLinkCommand(body, pluginDir, target) {
+  var script = "test -n \"${HOME:-}\" || exit " + SECRET_LINK_EXIT_NO_HOME + "; "
+    + "__link=\"$HOME/" + SECRET_LINK_REL + "\"; "
+    + "__owned() { local __to; [ -n \"$1\" ] || return 1; __to=\"$(readlink -- \"$__link\")\" || return 1; "
+    + "case \"$__to\" in */../*|*/..|*/./*) return 1;; \"$1\"/*) return 0;; *) return 1;; esac; }; "
+    + body
+  return ["bash", "-c", cappedScript(script, MAX_STDERR_BYTES), "bash",
+    cleanAbsoluteDir(pluginDir), String(target || "")]
+}
+
+function secretRunLinkInspectCommand(pluginDir, target) {
+  return secretRunLinkCommand("if [ -L \"$__link\" ]; then "
+    + "  if ! __owned \"$1\"; then echo foreign-link; "
+    + "  elif [ \"$(readlink -- \"$__link\")\" = \"$2\" ]; then echo installed; else echo stale; fi; "
+    + "elif [ -e \"$__link\" ]; then echo not-a-link; else echo missing; fi", pluginDir, target)
+}
+
+// -T never writes into a directory that appeared at the path; without -f, a
+// path that something else took meanwhile is left to it.
+function secretRunLinkInstallCommand(pluginDir, target) {
+  var refuse = "exit " + SECRET_LINK_EXIT_TARGET
+  return secretRunLinkCommand("[ -n \"$1\" ] && [ -x \"$2\" ] || " + refuse + "; "
+    + "case \"$2\" in */../*) " + refuse + ";; \"$1\"/*) ;; *) " + refuse + ";; esac; "
+    + "mkdir -p -- \"$HOME/.local/bin\" || exit " + SECRET_LINK_EXIT_PARENT + "; "
+    + "if [ -L \"$__link\" ]; then "
+    + "  __owned \"$1\" || exit " + SECRET_LINK_EXIT_FOREIGN + "; "
+    + "  ln -sfnT -- \"$2\" \"$__link\" || exit " + SECRET_LINK_EXIT_WRITE + "; "
+    + "elif [ -e \"$__link\" ]; then exit " + SECRET_LINK_EXIT_FOREIGN + "; "
+    + "else ln -sT -- \"$2\" \"$__link\" || exit " + SECRET_LINK_EXIT_WRITE + "; fi; "
+    + "echo installed", pluginDir, target)
+}
+
+function secretRunLinkRemoveCommand(pluginDir) {
+  return secretRunLinkCommand("if [ ! -L \"$__link\" ]; then "
+    + "  [ ! -e \"$__link\" ] || exit " + SECRET_LINK_EXIT_FOREIGN + "; echo absent; exit 0; fi; "
+    + "__owned \"$1\" || exit " + SECRET_LINK_EXIT_FOREIGN + "; "
+    + "rm -f -- \"$__link\" || exit " + SECRET_LINK_EXIT_WRITE + "; "
+    + "echo removed", pluginDir, "")
+}
+
+function uninspectedSecretRunLink() {
+  return { state: "unknown", installable: false, removable: false, message: "" }
+}
+
+function parseSecretRunLinkInspection(raw) {
+  var where = secretRunLinkDisplayPath()
+  var verdicts = {
+    "installed": ["installed", "Linked: " + where + " points at this command."],
+    "stale": ["stale", where + " points at another path inside this plugin. Update it to use this command."],
+    "missing": ["missing", "Not linked: there is no " + where + "."],
+    "foreign-link": ["conflict", where + " is a symlink to something outside this plugin, so it is "
+      + "left alone. Remove it yourself to install this command there."],
+    "not-a-link": ["conflict", where + " already exists and is not a symlink, so it is left alone. "
+      + "Move or remove it yourself to install this command there."]
+  }
+  var verdict = String(raw === undefined || raw === null ? "" : raw).trim()
+  if (!verdicts.hasOwnProperty(verdict)) return uninspectedSecretRunLink()
+  var state = verdicts[verdict][0]
+  return {
+    state: state,
+    installable: state === "missing" || state === "stale",
+    removable: state === "installed" || state === "stale",
+    message: verdicts[verdict][1]
+  }
+}
+
+function parseSecretRunLinkResult(exitCode, stdout) {
+  var where = secretRunLinkDisplayPath()
+  var failures = {}
+  failures[SECRET_LINK_EXIT_NO_HOME] = { code: "NO_HOME", message: "No HOME is set, so there is no " + where + "." }
+  failures[SECRET_LINK_EXIT_PARENT] = { code: "PARENT", message: "Could not create ~/.local/bin." }
+  failures[SECRET_LINK_EXIT_FOREIGN] = { code: "FOREIGN",
+    message: where + " is not this plugin's link, so it was left untouched." }
+  failures[SECRET_LINK_EXIT_TARGET] = { code: "TARGET", message: "The command is not there to link to." }
+  return parseExitCodeResult(exitCode, stdout, function(out) {
+    if (out === "installed") return { ok: true, code: "INSTALLED", message: "Linked " + where + "." }
+    if (out === "removed") return { ok: true, code: "REMOVED", message: "Removed " + where + "." }
+    if (out === "absent") return { ok: true, code: "ABSENT", message: "There was no " + where + " to remove." }
+    return null
+  }, failures, "Could not update " + where + ".")
+}
+
+// bw:// references (secret-run/src/reference.rs, vault/src/store.rs). The
+// item is everything up to the last "/", so a name may hold slashes and a
+// field may not. Limits are in characters.
+var SECRET_REF_MAX_ITEM = 256
+var SECRET_REF_MAX_CUSTOM = 128
+// The linked ids the helper resolves (store.rs reference_in()).
+var SECRET_REF_LINKED_IDS = [100, 101, 303, 305, 412, 414, 415]
+
+// A name fit to paste: within the parser's rules, and nothing that quoting,
+// an env file (" #", trimmed ends) or a template ("}}") would change.
+function secretRefSafeName(text, max) {
+  var value = String(text || "")
+  if (value === "" || value !== value.trim()) return false
+  if (value.replace(/[\uD800-\uDBFF][\uDC00-\uDFFF]/g, "_").length > max) return false
+  if (/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2066-\u2069\ufeff]/.test(value)) return false
+  return !/["'`\\$]|\{\{|\}\}|\s#/.test(value)
+}
+
+// The item by name where that finds only this one, else by id. The helper
+// tries ids first (store.rs Store::find), so a name that is another item's id
+// would find that item. "Untitled" stands in here for an item with no name.
+function secretRefItem(item, items) {
+  var id = String((item && item.id) || "")
+  if (!id) return ""
+  var name = String(item.name || "")
+  if (name === "Untitled" || !secretRefSafeName(name, SECRET_REF_MAX_ITEM)) return id
+  var list = items || []
+  var listed = false
+  for (var i = 0; i < list.length; i++) {
+    var other = list[i]
+    if (!other) continue
+    if (String(other.id) === id) listed = String(other.name) === name
+    else if (String(other.name) === name || String(other.id) === name) return id
+  }
+  return listed ? name : id
+}
+
+// The fields of `item` (a list row or the open detail) a reference can give,
+// as [{ field, label }]. Presence only: no value is returned.
+function secretRefFields(item) {
+  var out = []
+  if (!item) return out
+  var push = function(field, label) { out.push({ field: field, label: label }) }
+  var type = Number(item.typeCode || 1)
+  if (type === 5) return out
+  if (type === 1) {
+    if (item.hasPassword !== undefined ? item.hasPassword : item.password) push("password", "password")
+    if (item.username) push("username", "username")
+    if (item.hasTotp) push("totp", "TOTP")
+  }
+  if (type === 3 && item.card) {
+    var flags = item.heldFlags || {}
+    if (item.card.number) push("number", "card number")
+    if (flags.cardCode !== undefined ? flags.cardCode : (item.card.code || item.secretsHeld)) {
+      push("code", "security code")
+    }
+  }
+  if (item.hasNotes || item.notes) push("notes", "notes")
+  var fields = toList(item.fields)
+  if (fields.length === 0 && item.rawObject) fields = itemCustomFields(item.rawObject.fields, item.rawObject)
+  var count = {}
+  for (var i = 0; i < fields.length; i++) {
+    if (fields[i]) count["$" + fields[i].name] = (count["$" + fields[i].name] || 0) + 1
+  }
+  for (var j = 0; j < fields.length; j++) {
+    var f = fields[j]
+    // The helper refuses a name two fields share.
+    if (!f || count["$" + f.name] !== 1) continue
+    if (!secretRefSafeName(f.name, SECRET_REF_MAX_CUSTOM) || String(f.name).indexOf("/") >= 0) continue
+    if (!f.sensitive && f.value === "") continue
+    if (f.type === 3 && SECRET_REF_LINKED_IDS.indexOf(f.linkedId) === -1) continue
+    push("custom:" + f.name, "field: " + f.name)
+  }
+  return out
+}
+
+// bw://<item>/<field>, or "" when `item` has no such field to give.
+function secretReferenceUri(item, field, items) {
+  var known = secretRefFields(item).some(function(entry) { return entry.field === field })
+  var name = known ? secretRefItem(item, items) : ""
+  return name ? "bw://" + name + "/" + field : ""
+}
+
+// The field a reference gives when none is chosen: a login's password, a
+// card's number, a note's notes, else the first the item has. "" for none.
+function secretRefPrimaryField(item) {
+  var fields = secretRefFields(item).map(function(entry) { return entry.field })
+  var type = Number((item && item.typeCode) || 1)
+  var want = type === 3 ? "number" : (type === 2 ? "notes" : "password")
+  return fields.indexOf(want) >= 0 ? want : (fields[0] || "")
+}
+
+// The palette's one "Copy bw:// reference" action for `item`, and with
+// `envLine` (Quick Access) its "Copy .env line".
+function secretReferenceActions(item, items, envLine) {
+  var field = secretRefItem(item, items) ? secretRefPrimaryField(item) : ""
+  if (!field) return []
+  var out = [{ id: "secretRef:" + field, label: "Copy bw:// reference", key: "" }]
+  if (envLine) out.push({ id: "secretEnv:" + field, label: "Copy .env line", key: "" })
+  return out
+}
+
+// --- .env, MCP and CLI tool snippets -------------------------------------
+
+// Variables a well-known item name stands for; the first match wins.
+var SECRET_ENV_KNOWN = [
+  { match: /\bgithub\b|\bgh\b/i, password: "GITHUB_TOKEN" },
+  { match: /\baws\b|\bamazon web services\b/i, password: "AWS_SECRET_ACCESS_KEY", username: "AWS_ACCESS_KEY_ID" },
+  { match: /\bstripe\b/i, password: "STRIPE_API_KEY" },
+  { match: /\bpostgres(ql)?\b|\bpsql\b/i, password: "PGPASSWORD" },
+  { match: /\bcloudflare\b|\bwrangler\b/i, password: "CLOUDFLARE_API_TOKEN" },
+  { match: /\bhome assistant\b|\bhass\b|\bhomeassistant\b/i, password: "HASS_TOKEN" }
+]
+
+function secretEnvIdent(text) {
+  return String(text || "").toUpperCase().replace(/[^A-Z0-9]+/g, "_").replace(/^_+|_+$/g, "")
+}
+
+// An environment variable name for `field` of `item`.
+function secretEnvVarName(item, field) {
+  var name = String((item && item.name) || "")
+  var chosen = String(field || "")
+  var custom = chosen.indexOf("custom:") === 0 ? secretEnvIdent(chosen.slice(7)) : ""
+  for (var i = 0; !custom && i < SECRET_ENV_KNOWN.length; i++) {
+    var known = SECRET_ENV_KNOWN[i]
+    if (known.match.test(name) && known.hasOwnProperty(chosen)) return known[chosen]
+  }
+  var out = custom
+  if (!out) out = (secretEnvIdent(name) || "SECRET") + "_" + (secretEnvIdent(chosen) || "VALUE")
+  if (/^[0-9]/.test(out)) out = "_" + out
+  out = out.slice(0, 64)
+  return shellPluginValidVar(out) ? out : "SECRET_VALUE"
+}
+
+// KEY='bw://item/field' for an env file or a shell, or "". The reference
+// rules leave no quote in it (secretRefSafeName()).
+function secretEnvLine(item, field, items) {
+  var uri = secretReferenceUri(item, field, items)
+  return uri ? secretEnvVarName(item, field) + "='" + uri + "'" : ""
+}
+
+// An MCP client's server entry with the reference where the key would be.
+function secretMcpSnippet(item, field, items) {
+  var uri = secretReferenceUri(item, field, items)
+  if (!uri) return ""
+  var env = {}
+  env[secretEnvVarName(item, field)] = uri
+  return JSON.stringify({ mcpServers: { example: { command: "qs-bitwarden-run",
+    args: ["run", "--no-masking", "--", "<server>"], env: env } } }, null, 2)
+}
+
+// CLI tool bindings: a shell function per tool that runs it through
+// `qs-bitwarden-run run` with bw:// references in its environment. Only
+// names are stored or written, never a value. shell-plugins.json is read back
+// as untrusted: everything in it is checked again before it becomes shell.
+var SHELL_PLUGIN_PRESETS = [
+  { id: "gh", command: "gh", label: "GitHub CLI", match: /\bgithub\b|\bgh\b/i,
+    envs: [{ varName: "GH_TOKEN", field: "password" }] },
+  { id: "aws", command: "aws", label: "AWS CLI", match: /\baws\b|\bamazon web services\b/i,
+    envs: [{ varName: "AWS_ACCESS_KEY_ID", field: "username" },
+           { varName: "AWS_SECRET_ACCESS_KEY", field: "password" }] },
+  { id: "stripe", command: "stripe", label: "Stripe CLI", match: /\bstripe\b/i,
+    envs: [{ varName: "STRIPE_API_KEY", field: "password" }] },
+  { id: "psql", command: "psql", label: "PostgreSQL", match: /\bpostgres(ql)?\b|\bpsql\b/i,
+    envs: [{ varName: "PGPASSWORD", field: "password" }] },
+  { id: "wrangler", command: "wrangler", label: "Cloudflare Wrangler", match: /\bcloudflare\b|\bwrangler\b/i,
+    envs: [{ varName: "CLOUDFLARE_API_TOKEN", field: "password" }] },
+  // The server's URL is not a secret or a field: HASS_SERVER is exported as usual.
+  { id: "hass-cli", command: "hass-cli", label: "Home Assistant CLI",
+    match: /\bhome assistant\b|\bhass\b|\bhomeassistant\b/i,
+    envs: [{ varName: "HASS_TOKEN", field: "password" }] }
+]
+var SHELL_PLUGIN_CUSTOM = "custom"
+var SHELL_PLUGIN_MAX = 64
+// Shells, builtins and keywords (bash, zsh, fish), privilege tools, and what
+// the generated file itself runs.
+var SHELL_PLUGIN_REFUSED = ("alias and argparse autoload begin bg bind bindkey block break builtin bw-run "
+  + "caller case cd command commandline compgen complete compopt contains continue coproc count declare "
+  + "dirs disown do doas done echo elif else emit emulate enable end esac eval exec exit export false fc fg "
+  + "fi fish float for funced funcsave function functions getopts hash help history if in integer jobs "
+  + "kill let local logout mapfile math nocorrect noglob not or popd printf pushd pwd qs-bitwarden-run "
+  + "random read readarray readonly repeat return run0 select set set_color setopt sh bash zsh dash ksh "
+  + "shift shopt source status string su sudo suspend switch test then time times trap true type "
+  + "typeset ulimit umask unalias unfunction unset unsetopt until wait whence where which while zle "
+  + "zmodload zstyle abbr env pkexec").split(" ")
+// Variables that change what a shell or the loader does.
+var SHELL_PLUGIN_REFUSED_VARS = ("PATH HOME IFS ENV BASH_ENV SHELL SHELLOPTS BASHOPTS PWD USER PS4 "
+  + "PROMPT_COMMAND ZDOTDIR CDPATH").split(" ")
+
+function shellPluginValidCommand(command) {
+  return typeof command === "string" && /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,31}$/.test(command)
+    && SHELL_PLUGIN_REFUSED.indexOf(command) === -1
+}
+
+function shellPluginValidVar(name) {
+  return typeof name === "string" && /^[A-Z_][A-Z0-9_]{0,63}$/.test(name)
+    && SHELL_PLUGIN_REFUSED_VARS.indexOf(name) === -1 && !/^(LD_|DYLD_|BASH_FUNC)/.test(name) && name !== "_"
+}
+
+function shellPluginValidField(field) {
+  if (typeof field !== "string") return false
+  if (/^(password|username|totp|notes|number|code)$/.test(field)) return true
+  var name = field.indexOf("custom:") === 0 ? field.slice(7) : ""
+  return name.indexOf("/") === -1 && secretRefSafeName(name, SECRET_REF_MAX_CUSTOM)
+}
+
+// Item ids only: stable across renames, and nothing in one needs quoting.
+function shellPluginValidItemId(id) {
+  return typeof id === "string" && /^[A-Za-z0-9][A-Za-z0-9-]{0,63}$/.test(id)
+}
+
+function shellPluginPreset(id) {
+  return findBy(SHELL_PLUGIN_PRESETS, "id", id)
+}
+
+// The preset an item's name or website suggests, or "".
+function shellPluginSuggest(item) {
+  if (!item) return ""
+  var text = String(item.name || "")
+  var uris = toList(item.uris)
+  for (var u = 0; u < uris.length; u++) text += " " + String((uris[u] && uris[u].uri) || uris[u] || "")
+  for (var i = 0; i < SHELL_PLUGIN_PRESETS.length; i++) {
+    if (SHELL_PLUGIN_PRESETS[i].match.test(text)) return SHELL_PLUGIN_PRESETS[i].id
+  }
+  return ""
+}
+
+// A binding of `toolId` to `item`, or why not. `custom` is { command,
+// varName }; `field` overrides the field of a tool with one variable.
+function shellPluginBinding(toolId, item, custom, field) {
+  var refuse = function(message) { return { ok: false, message: message, binding: null } }
+  var preset = shellPluginPreset(toolId)
+  if (!preset && toolId !== SHELL_PLUGIN_CUSTOM) return refuse("Pick a tool.")
+  var id = String((item && item.id) || "")
+  if (!shellPluginValidItemId(id)) return refuse("Pick an item.")
+  var command = preset ? preset.command : String((custom && custom.command) || "")
+  var envs = preset ? preset.envs : [{ varName: String((custom && custom.varName) || ""), field: "password" }]
+  if (!shellPluginValidCommand(command)) {
+    return refuse("Use a command name of letters, digits, . _ - that is not a shell word.")
+  }
+  var have = secretRefFields(item).map(function(entry) { return entry.field })
+  var out = []
+  for (var i = 0; i < envs.length; i++) {
+    if (!shellPluginValidVar(envs[i].varName)) {
+      return refuse("Use a variable name in capitals, digits and _ that the shell does not depend on.")
+    }
+    var use = envs.length === 1 && field ? String(field) : envs[i].field
+    // A token kept as a custom field or a note, where there is no password.
+    if (envs.length === 1 && !field && have.indexOf(use) === -1) {
+      use = have.filter(function(f) { return f.indexOf("custom:") === 0 || f === "notes" })[0] || use
+    }
+    if (have.indexOf(use) === -1 || !shellPluginValidField(use)) return refuse("This item has no " + use + " to give.")
+    out.push({ varName: envs[i].varName, itemId: id, itemName: shellPluginItemName(item.name), field: use })
+  }
+  return { ok: true, message: "", binding: { tool: preset ? preset.id : SHELL_PLUGIN_CUSTOM, command: command, env: out } }
+}
+
+// For display only; never written into a script.
+function shellPluginItemName(name) {
+  return String(name || "").replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2066-\u2069\ufeff]/g, " ")
+    .slice(0, SECRET_REF_MAX_ITEM)
+}
+
+// The valid entries of `list`, one per command, a later one winning.
+function shellPluginClean(list) {
+  var byCommand = []
+  var entries = toList(list)
+  for (var i = 0; i < entries.length; i++) {
+    var b = entries[i]
+    if (!b || !shellPluginValidCommand(b.command)) continue
+    var envs = toList(b.env)
+    var env = []
+    for (var j = 0; j < envs.length && j < 8; j++) {
+      var e = envs[j]
+      if (!e || !shellPluginValidVar(e.varName) || !shellPluginValidItemId(e.itemId)
+          || !shellPluginValidField(e.field)) break
+      env.push({ varName: e.varName, itemId: e.itemId, itemName: shellPluginItemName(e.itemName), field: e.field })
+    }
+    if (env.length === 0 || env.length !== envs.length) continue
+    byCommand = byCommand.filter(function(other) { return other.command !== b.command })
+    byCommand.push({ tool: shellPluginPreset(b.tool) ? b.tool : SHELL_PLUGIN_CUSTOM, command: b.command, env: env })
+  }
+  return byCommand.slice(0, SHELL_PLUGIN_MAX)
+}
+
+function shellPluginAdd(bindings, binding) {
+  return shellPluginClean(toList(bindings).concat([binding]))
+}
+
+function shellPluginRemove(bindings, command) {
+  return toList(bindings).filter(function(b) { return b.command !== command })
+}
+
+function shellPluginJson(bindings) {
+  return JSON.stringify({ version: 1, bindings: shellPluginClean(bindings) }, null, 2)
+}
+
+// "gh  ←  GitHub (password)". `items` gives the item's current name.
+function shellPluginSummary(binding, items) {
+  var parts = toList(binding && binding.env).map(function(e) {
+    var item = findItemById(items || [], e.itemId)
+    return ((item && item.name) || e.itemName || e.itemId) + " (" + e.field.replace(/^custom:/, "") + ")"
+  })
+  var unique = parts.filter(function(p, i) { return parts.indexOf(p) === i })
+  return binding.command + "  ←  " + unique.join(", ")
+}
+
+// The commands bound to this item.
+function shellPluginCommandsFor(bindings, itemId) {
+  return toList(bindings).filter(function(b) {
+    return toList(b.env).some(function(e) { return e.itemId === String(itemId) })
+  }).map(function(b) { return b.command })
+}
+
+var SHELL_PLUGIN_HEADER = "# Managed by qs-bitwarden-cli"
+var SHELL_PLUGIN_DIR_REL = ".config/qs-bitwarden"
+var SHELL_PLUGIN_FISH_REL = ".config/fish/conf.d/qs-bitwarden-plugins.fish"
+var SHELL_PLUGIN_MARKER = "# qs-bitwarden-cli shell plugins"
+var SHELL_PLUGIN_SOURCE_LINE = "[ -f \"$HOME/.config/qs-bitwarden/shell-plugins.sh\" ] "
+  + "&& source \"$HOME/.config/qs-bitwarden/shell-plugins.sh\""
+
+function shellPluginSourceLine() { return SHELL_PLUGIN_SOURCE_LINE }
+
+function shellPluginAssignments(binding) {
+  return binding.env.map(function(e) {
+    return e.varName + "=" + shellQuote("bw://" + e.itemId + "/" + e.field)
+  }).join(" ")
+}
+
+// For bash and zsh. `function name` is not alias-expanded, so an alias of the
+// same name is no syntax error. qs-bitwarden-run executes the tool from PATH,
+// where a shell function does not exist, so a wrapper never calls itself.
+function shellPluginsShText(bindings) {
+  var lines = [SHELL_PLUGIN_HEADER,
+    "# Rewritten on every change in Settings -> Secret Injection; edits are lost.",
+    "# References only: no secret is stored here.", ""]
+  shellPluginClean(bindings).forEach(function(b) {
+    lines.push("function " + b.command + " { " + shellPluginAssignments(b)
+      + " command qs-bitwarden-run run --no-masking -- " + b.command + " \"$@\"; }")
+  })
+  lines.push("",
+    "# bw-run <command>: with ./.env.secrets if the directory has one.",
+    "function bw-run {",
+    "  if [ -f .env.secrets ]; then command qs-bitwarden-run run --env-file .env.secrets -- \"$@\"",
+    "  else command qs-bitwarden-run run -- \"$@\"; fi",
+    "}")
+  return lines.join("\n") + "\n"
+}
+
+// fish's autoloaded file, "" with nothing bound (the file is then removed).
+function shellPluginsFishText(bindings) {
+  var clean = shellPluginClean(bindings)
+  if (clean.length === 0) return ""
+  var lines = [SHELL_PLUGIN_HEADER, "# References only: no secret is stored here.", ""]
+  clean.forEach(function(b) {
+    lines.push("function " + b.command + " --wraps=" + b.command,
+      "    " + shellPluginAssignments(b) + " command qs-bitwarden-run run --no-masking -- " + b.command + " $argv",
+      "end")
+  })
+  lines.push("function bw-run",
+    "    if test -f .env.secrets",
+    "        command qs-bitwarden-run run --env-file .env.secrets -- $argv",
+    "    else",
+    "        command qs-bitwarden-run run -- $argv",
+    "    end",
+    "end")
+  return lines.join("\n") + "\n"
+}
+
+var SHELL_PLUGIN_EXIT_NO_HOME = 3
+var SHELL_PLUGIN_EXIT_DIR = 4
+var SHELL_PLUGIN_EXIT_FOREIGN = 6
+var SHELL_PLUGIN_EXIT_WRITE = 7
+var SHELL_PLUGIN_EXIT_SYMLINK = 8
+var SHELL_PLUGIN_JSON_BYTES = 262144
+
+// The contents travel in the environment, not the argument list. An empty
+// QSBW_PLUGINS_SH or _FISH removes that file; an empty _JSON leaves the
+// bindings as they are. A file without our header is never touched.
+function shellPluginsEnvironment(bindings, enabled, saveBindings) {
+  return {
+    QSBW_PLUGINS_JSON: saveBindings ? shellPluginJson(bindings) : "",
+    QSBW_PLUGINS_SH: enabled ? shellPluginsShText(bindings) : "",
+    QSBW_PLUGINS_FISH: enabled ? shellPluginsFishText(bindings) : ""
+  }
+}
+
+function shellPluginsWriteCommand() {
+  var script = "test -n \"${HOME:-}\" || exit " + SHELL_PLUGIN_EXIT_NO_HOME + "; umask 077; __rc=0; "
+    + "__d=\"$HOME/" + SHELL_PLUGIN_DIR_REL + "\"; __fish=\"$HOME/" + SHELL_PLUGIN_FISH_REL + "\"; "
+    + "__ours() { [ ! -L \"$1\" ] && [ -f \"$1\" ] && [ \"$(head -n 1 -- \"$1\")\" = "
+    + shellQuote(SHELL_PLUGIN_HEADER) + " ]; }; "
+    + "__put() { local t; t=$(mktemp -- \"$(dirname -- \"$1\")/.qsbw.XXXXXXXX\") || return 1; "
+    + "{ printf '%s' \"$2\" > \"$t\" && mv -fT -- \"$t\" \"$1\"; } || { rm -f -- \"$t\"; return 1; }; }; "
+    // $1 path, $2 content ("" removes), for a file that carries our header.
+    + "__managed() { if [ -e \"$1\" ] || [ -L \"$1\" ]; then __ours \"$1\" || return " + SHELL_PLUGIN_EXIT_FOREIGN + "; fi; "
+    + "if [ -z \"$2\" ]; then rm -f -- \"$1\" || return " + SHELL_PLUGIN_EXIT_WRITE + "; "
+    + "else __put \"$1\" \"$2\" || return " + SHELL_PLUGIN_EXIT_WRITE + "; fi; }; "
+    + "if [ -n \"${QSBW_PLUGINS_JSON:-}${QSBW_PLUGINS_SH:-}\" ]; then "
+    + "mkdir -p -m 700 -- \"$__d\" && [ -O \"$__d\" ] || exit " + SHELL_PLUGIN_EXIT_DIR + "; "
+    + "[ -L \"$__d\" ] || chmod 700 -- \"$__d\" || exit " + SHELL_PLUGIN_EXIT_DIR + "; fi; "
+    + "if [ -n \"${QSBW_PLUGINS_JSON:-}\" ]; then __j=\"$__d/shell-plugins.json\"; "
+    + "[ ! -L \"$__j\" ] && { [ ! -e \"$__j\" ] || [ -f \"$__j\" ]; } || exit " + SHELL_PLUGIN_EXIT_FOREIGN + "; "
+    + "__put \"$__j\" \"$QSBW_PLUGINS_JSON\" || exit " + SHELL_PLUGIN_EXIT_WRITE + "; fi; "
+    + "__managed \"$__d/shell-plugins.sh\" \"${QSBW_PLUGINS_SH:-}\" || __rc=$?; "
+    + "if [ -z \"${QSBW_PLUGINS_FISH:-}\" ]; then if __ours \"$__fish\"; then rm -f -- \"$__fish\" || __rc="
+    + SHELL_PLUGIN_EXIT_WRITE + "; fi; "
+    + "elif [ -d \"$HOME/.config/fish\" ]; then "
+    + "{ mkdir -p -- \"$(dirname -- \"$__fish\")\" && __managed \"$__fish\" \"$QSBW_PLUGINS_FISH\"; } || __rc=$?; fi; "
+    + "[ \"$__rc\" -eq 0 ] || exit \"$__rc\"; echo written"
+  return ["bash", "-c", cappedScript(script, MAX_STDERR_BYTES)]
+}
+
+function parseShellPluginsWrite(exitCode, stdout) {
+  var failures = {}
+  failures[SHELL_PLUGIN_EXIT_NO_HOME] = { code: "NO_HOME", message: "No HOME is set." }
+  failures[SHELL_PLUGIN_EXIT_DIR] = { code: "DIR", message: "Could not create ~/.config/qs-bitwarden." }
+  failures[SHELL_PLUGIN_EXIT_FOREIGN] = { code: "FOREIGN",
+    message: "A shell plugin file there is not this plugin's, so it was left alone." }
+  failures[SHELL_PLUGIN_EXIT_WRITE] = { code: "WRITE", message: "Could not write the shell plugin files." }
+  return parseExitCodeResult(exitCode, stdout, function(out) {
+    return out === "written" ? { ok: true, code: "WRITTEN", message: "" } : null
+  }, failures, "Could not write the shell plugin files.")
+}
+
+// Read-only: each rc file's state, then shell-plugins.json after a `---` line.
+// A symlinked rc file (GNU Stow and the like) is reported, never written.
+function shellPluginsInspectCommand() {
+  var script = "test -n \"${HOME:-}\" || { echo home=0; exit 0; }; echo home=1; "
+    + "__rc() { local f=\"$HOME/$1\" n; "
+    + "if grep -v '^[[:space:]]*#' -- \"$f\" 2>/dev/null | grep -Fq 'qs-bitwarden/shell-plugins.sh'; then "
+    + "n=$(grep -Fxc -- " + shellQuote(SHELL_PLUGIN_SOURCE_LINE) + " \"$f\"); "
+    + "if [ ! -L \"$f\" ] && [ -w \"$f\" ] && [ \"$n\" = 1 ] && grep -Fxq -- " + shellQuote(SHELL_PLUGIN_MARKER)
+    + " \"$f\"; then echo ours; else echo connected; fi; "
+    + "elif [ -L \"$f\" ]; then echo symlink; elif [ ! -e \"$f\" ]; then echo absent; "
+    + "elif [ -f \"$f\" ] && [ -r \"$f\" ] && [ -w \"$f\" ]; then echo available; else echo unusable; fi; }; "
+    + "echo \"bash=$(__rc .bashrc)\"; echo \"zsh=$(__rc .zshrc)\"; "
+    + "[ -d \"$HOME/.config/fish\" ] && echo fish=1 || echo fish=0; "
+    + "__j=\"$HOME/" + SHELL_PLUGIN_DIR_REL + "/shell-plugins.json\"; "
+    + "if [ ! -e \"$__j\" ] && [ ! -L \"$__j\" ]; then echo json=absent; "
+    + "elif [ -L \"$__j\" ] || [ ! -f \"$__j\" ] || [ ! -r \"$__j\" ]; then echo json=unusable; "
+    + "else echo json=present; echo ---; head -c " + SHELL_PLUGIN_JSON_BYTES + " -- \"$__j\"; fi"
+  return ["bash", "-c", cappedScript(script, MAX_STDERR_BYTES)]
+}
+
+function uninspectedShellPlugins() {
+  return { checked: false, usable: false, bindings: [], bash: "", zsh: "", fish: false, message: "" }
+}
+
+// `usable` is false where the saved bindings could not be read, so that they
+// are not written over.
+function parseShellPluginsInspection(raw) {
+  var text = String(raw === undefined || raw === null ? "" : raw)
+  var cut = text.indexOf("\n---\n")
+  var found = probeFields(cut >= 0 ? text.slice(0, cut) : text)
+  if (found["home"] !== "1") return uninspectedShellPlugins()
+  var state = { checked: true, usable: found["json"] === "absent", bindings: [], bash: String(found["bash"] || ""),
+    zsh: String(found["zsh"] || ""), fish: found["fish"] === "1", message: "" }
+  if (found["json"] === "present" && cut >= 0) {
+    try {
+      var data = JSON.parse(text.slice(cut + 5))
+      if (data && data.version === 1) {
+        state.bindings = shellPluginClean(data.bindings)
+        state.usable = true
+      }
+    } catch (e) {}
+  }
+  if (!state.usable) {
+    state.message = "~/" + SHELL_PLUGIN_DIR_REL + "/shell-plugins.json could not be read, so it is left alone. "
+      + "Move it aside to start again."
+  }
+  return state
+}
+
+// Connect appends the marker and the source line to ~/.bashrc or ~/.zshrc;
+// disconnect removes only that exact pair, found exactly once. Neither
+// writes through a symlink.
+function shellRcCommand(file, connect) {
+  if (file !== ".bashrc" && file !== ".zshrc") return []
+  var script = "test -n \"${HOME:-}\" || exit " + SHELL_PLUGIN_EXIT_NO_HOME + "; __f=\"$HOME/$1\"; "
+    + "[ ! -L \"$__f\" ] || exit " + SHELL_PLUGIN_EXIT_SYMLINK + "; "
+    + "[ -f \"$__f\" ] && [ -r \"$__f\" ] && [ -w \"$__f\" ] || exit " + SHELL_PLUGIN_EXIT_DIR + "; "
+  if (connect) {
+    script += "if grep -v '^[[:space:]]*#' -- \"$__f\" | grep -Fq 'qs-bitwarden/shell-plugins.sh'; then "
+      + "echo connected; exit 0; fi; "
+      + "__sep=''; if [ -s \"$__f\" ]; then __sep='\\n'; [ -z \"$(tail -c 1 -- \"$__f\")\" ] || __sep='\\n\\n'; fi; "
+      + "printf '%b%s\\n%s\\n' \"$__sep\" \"$2\" \"$3\" >> \"$__f\" || exit " + SHELL_PLUGIN_EXIT_WRITE + "; "
+      + "echo connected"
+  } else {
+    script += "__tmp=$(mktemp -- \"$HOME/.qsbw-rc.XXXXXXXX\") || exit " + SHELL_PLUGIN_EXIT_WRITE + "; "
+      + "QSBW_NOTE=\"$2\" QSBW_LINE=\"$3\" QSBW_OLD_NOTE= awk " + shellQuote(REMOVE_PAIR_AWK) + " \"$__f\" > \"$__tmp\" "
+      + "|| { rm -f -- \"$__tmp\"; exit " + SHELL_PLUGIN_EXIT_FOREIGN + "; }; "
+      + "chmod --reference=\"$__f\" -- \"$__tmp\" && mv -fT -- \"$__tmp\" \"$__f\" "
+      + "|| { rm -f -- \"$__tmp\"; exit " + SHELL_PLUGIN_EXIT_WRITE + "; }; "
+      + "echo disconnected"
+  }
+  return ["bash", "-c", cappedScript(script, MAX_STDERR_BYTES), "qsbw-shell", file,
+    SHELL_PLUGIN_MARKER, SHELL_PLUGIN_SOURCE_LINE]
+}
+
+function parseShellRcResult(exitCode, stdout) {
+  var failures = {}
+  failures[SHELL_PLUGIN_EXIT_NO_HOME] = { code: "NO_HOME", message: "No HOME is set." }
+  failures[SHELL_PLUGIN_EXIT_SYMLINK] = { code: "SYMLINK",
+    message: "That file is a symlink, so it was left alone. Copy the source line and add it yourself." }
+  failures[SHELL_PLUGIN_EXIT_DIR] = { code: "FILE",
+    message: "That file is not a regular file this plugin can write, so it was left alone." }
+  failures[SHELL_PLUGIN_EXIT_FOREIGN] = { code: "NOT_OURS",
+    message: "The lines this plugin added are not there exactly as written, so nothing was removed." }
+  failures[SHELL_PLUGIN_EXIT_WRITE] = { code: "WRITE", message: "Could not write that file." }
+  return parseExitCodeResult(exitCode, stdout, function(out) {
+    if (out === "connected") return { ok: true, code: "CONNECTED", message: "Connected. New shells have the commands." }
+    if (out === "disconnected") return { ok: true, code: "DISCONNECTED", message: "Disconnected. New shells will not have the commands." }
+    return null
+  }, failures, "Could not update that file.")
+}
+
+// The helper's limits (vault/src/secret_socket.rs).
+var SECRET_INJECTION_WINDOW_MAX_SEC = 900
+var SECRET_INJECTION_MAX_PENDING = 4
+var SECRET_INJECTION_MAX_REFS = 32
+var SECRET_REQUEST_DEADLINE_MS = 120000
+var SECRET_MAX_NAME_CHARS = 256
+// The most items sharing a name the helper offers to pick from
+// (vault/src/secret_socket.rs MAX_CANDIDATES).
+var SECRET_MAX_CANDIDATES = 20
+var SECRET_MAX_PATH_CHARS = 4096
+var SECRET_PROVENANCE_NOTE = "Reported by the system, not verified"
+var SECRET_REPROMPT_NOTE = "An item here asks for your master password again in Bitwarden. "
+  + "This card does not ask for it: approving here is the only check, so it is offered once only, "
+  + "never for a while."
+
+function secretWindowSec(value) {
+  return Math.max(0, Math.min(SECRET_INJECTION_WINDOW_MAX_SEC, Math.floor(Number(value)) || 0))
+}
+
+// Opens or closes the helper's socket; `windowSec` bounds every grant.
+// `vault` is "locked" until the vault is unlocked and the first list of that
+// unlock is the helper's (so a request held for the unlock finds its items);
+// the helper holds requests until then. Unlocked is left out, as the helper
+// reads a line without it (one from before unlock on request).
+// `terminal`: { pin } while unlocking and approving from a terminal is on
+// (pin: PIN unlock is ready through the envelope); left out otherwise, and
+// the helper then refuses a terminal's unlock and approve.
+function secretSocketLine(enabled, windowSec, vault, terminal) {
+  var fields = { enabled: enabled === true, approvalWindowSec: secretWindowSec(windowSec) }
+  if (enabled === true && vault === "locked") fields.vault = "locked"
+  if (enabled === true && terminal && typeof terminal === "object") fields.terminal = { pin: terminal.pin === true }
+  return vaultHelperLine("secretSocket", fields)
+}
+
+// The desktop cannot answer request `id` (the screen is locked); the helper
+// keeps it for a terminal's approval.
+function secretUnavailableLine(id) {
+  return isRequestId(id) ? vaultHelperLine("secretUnavailable", { id: id }) : ""
+}
+
+var SECRET_TERMINAL_OUTCOMES = ["ok", "wrong", "failed"]
+
+// How the panel took the PIN or password a terminal sent as `auth`; a wrong
+// PIN carries the shared attempt count.
+function secretTerminalResultLine(auth, outcome, attempts, max) {
+  if (!isRequestId(auth) || SECRET_TERMINAL_OUTCOMES.indexOf(outcome) === -1) return ""
+  var fields = { auth: auth, outcome: outcome }
+  if (isRequestId(attempts) && isRequestId(max)) {
+    fields.attempts = attempts
+    fields.max = max
+  }
+  return vaultHelperLine("secretTerminalResult", fields)
+}
+
+// The notify-send argv saying a request was given without a card: the
+// program and the items, as the card would have named them, with `how`
+// after. The text comes from the requesting process, so it is escaped and
+// kept after "--". Critical, so it stays until seen.
+function secretNoticeCommand(message, how) {
+  var view = secretPromptView(message)
+  var program = view.processName || view.processPath || "A program"
+  var items = view.items.map(function(entry) { return entry.label }).join(", ") || "no items"
+  return ["notify-send", "--app-name=Bitwarden", "--icon=dialog-password", "--urgency=critical", "--",
+    "Secret injection", notifyEscape(how(program, items))]
+}
+
+// For a request approved without a card because the vault was unlocked
+// from a terminal under a locked screen.
+function secretAutoApprovedNoticeCommand(message) {
+  return secretNoticeCommand(message, function(program, items) {
+    return program + " got " + items + " (approved because the vault was unlocked from a terminal)"
+  })
+}
+
+// For a request approved from a terminal.
+function secretTerminalApprovedNoticeCommand(message) {
+  return secretNoticeCommand(message, function(program, items) {
+    return program + " was approved from a terminal: " + items
+  })
+}
+
+var SECRET_DECISIONS = ["deny", "allowOnce", "allowWindow"]
+
+// "" for anything but a request id and one of SECRET_DECISIONS. `picks`
+// ({ "<reference index>": "<item id>" }, from the card) goes with an
+// approval only; the helper checks each against what it offered.
+function secretDecisionLine(id, decision, picks) {
+  if (!isRequestId(id) || SECRET_DECISIONS.indexOf(decision) === -1) return ""
+  var fields = { id: id, decision: decision }
+  var chosen = {}
+  var any = false
+  if (decision !== "deny" && picks && typeof picks === "object") {
+    for (var key in picks) {
+      if (!picks.hasOwnProperty(key) || !/^[0-9]{1,2}$/.test(key) || Number(key) >= SECRET_INJECTION_MAX_REFS) continue
+      if (typeof picks[key] !== "string" || picks[key] === "") continue
+      chosen[String(Number(key))] = picks[key]
+      any = true
+    }
+  }
+  if (any) fields.picks = chosen
+  return vaultHelperLine("secretDecision", fields)
+}
+
+// One grant, or every grant when `grantId` is not one.
+function secretRevokeLine(grantId) {
+  return vaultHelperLine("secretRevoke", isRequestId(grantId) ? { grant: grantId } : {})
+}
+
+function secretMode(value) {
+  return value === "run" || value === "read" || value === "inject" ? value : ""
+}
+
+function secretModeLabel(mode) {
+  if (mode === "run") return "Run a command with these values in its environment"
+  if (mode === "read") return "Print a value in the terminal"
+  if (mode === "inject") return "Fill a template with these values"
+  return ""
+}
+
+// The items and fields a request names, bounded; never a value.
+function secretItemsView(items) {
+  var list = Array.isArray(items) ? items.slice(0, SECRET_INJECTION_MAX_REFS) : []
+  var out = []
+  for (var i = 0; i < list.length; i++) {
+    var entry = list[i] || {}
+    var item = boundedText(entry.item, SECRET_MAX_NAME_CHARS)
+    var field = boundedText(entry.field, SECRET_MAX_NAME_CHARS)
+    // Ids the helper sends for the panel to draw the items from its own
+    // list: the item's, or those a name several items share (pick one).
+    var candidates = []
+    var offered = Array.isArray(entry.candidates) ? entry.candidates.slice(0, SECRET_MAX_CANDIDATES) : []
+    for (var c = 0; c < offered.length; c++) {
+      if (typeof offered[c] === "string" && offered[c] !== "" && offered[c].length <= SECRET_MAX_NAME_CHARS
+          && candidates.indexOf(offered[c]) === -1) candidates.push(offered[c])
+    }
+    var found = entry.found === true
+    out.push({
+      item: item,
+      field: field,
+      found: found,
+      id: found && typeof entry.id === "string" && entry.id.length <= SECRET_MAX_NAME_CHARS ? entry.id : "",
+      candidates: found ? [] : candidates,
+      ambiguous: !found && candidates.length > 1,
+      reprompt: entry.reprompt === true,
+      problem: boundedText(entry.problem, 120),
+      label: item + " · " + field
+    })
+  }
+  return out
+}
+
+// The card's items drawn from the panel's own list (`items`): each found
+// item's row, and for a name several items share, a choice per candidate
+// with its name, subtitle and folder or organization. A candidate missing
+// from the list is still offered, by its id.
+function secretPromptRows(view, items, folders, organizations) {
+  if (!view || !Array.isArray(view.items)) return view
+  var drawn = view.items.map(function(entry) {
+    var choices = (entry.ambiguous ? entry.candidates : []).map(function(id) {
+      var row = findItemById(items, id)
+      var place = []
+      if (row && row.folderId) place.push("\u{F024B} " + folderName(folders, row.folderId))
+      if (row && row.organizationId) place.push("\u{F04F9} " + (nameById(organizations, row.organizationId) || "Organization"))
+      return {
+        id: id,
+        row: row,
+        name: row ? boundedText(row.name, SECRET_MAX_NAME_CHARS) : id,
+        subtitle: row ? boundedText(row.subtitle || itemTypeLabel(row.typeCode), SECRET_MAX_NAME_CHARS) : "Not in the list",
+        place: place.join(" · ")
+      }
+    })
+    return Object.assign({}, entry, { row: entry.id ? findItemById(items, entry.id) : null, choices: choices })
+  })
+  return Object.assign({}, view, { items: drawn })
+}
+
+// Whether every name several items share on the card has a pick, one of
+// those offered (`picks`: { "<reference index>": "<item id>" }).
+function secretPicksComplete(view, picks) {
+  if (!view || !Array.isArray(view.items)) return false
+  var chosen = picks || {}
+  for (var i = 0; i < view.items.length; i++) {
+    var entry = view.items[i]
+    if (entry.ambiguous && entry.candidates.indexOf(chosen[String(i)]) === -1) return false
+  }
+  return true
+}
+
+// A secretRequest event reduced to what the card draws.
+function secretPromptView(message) {
+  var request = message || {}
+  var window = secretWindowSec(request.windowSec)
+  var reprompt = request.reprompt === true
+  var items = secretItemsView(request.items)
+  // A grant only if the helper offered one; never for a re-prompt item.
+  var grantOffered = request.grantOffered === true && window > 0 && !reprompt
+  var mode = secretMode(request.mode)
+  var command = typeof request.command === "string" ? boundedPath(request.command, SECRET_MAX_PATH_CHARS) : ""
+  var deadline = Math.floor(Number(request.deadlineMs))
+  return {
+    id: isRequestId(request.id) ? request.id : -1,
+    pid: Math.floor(Number(request.pid)) || 0,
+    processPath: boundedPath(request.processPath, SECRET_MAX_PATH_CHARS),
+    processName: processNameFromPath(request.processPath),
+    command: command,
+    commandName: command ? processNameFromPath(request.command) : "",
+    mode: mode,
+    modeLabel: secretModeLabel(mode),
+    items: items,
+    missingCount: items.filter(function(entry) { return !entry.found }).length,
+    ambiguousCount: items.filter(function(entry) { return entry.ambiguous }).length,
+    reprompt: reprompt,
+    repromptNote: reprompt ? SECRET_REPROMPT_NOTE : "",
+    grantOffered: grantOffered,
+    grantSeconds: grantOffered ? window : 0,
+    grantLabel: grantOffered ? "Approve for this program · " + formatDuration(window) : "",
+    grantShortLabel: grantOffered ? "Approve " + formatDuration(window) : "",
+    deadlineMs: deadline > 0 && deadline <= SECRET_REQUEST_DEADLINE_MS ? deadline : SECRET_REQUEST_DEADLINE_MS,
+    provenanceNote: SECRET_PROVENANCE_NOTE
+  }
+}
+
+// A secretUnlockRequest event (a request held until the vault is unlocked)
+// reduced to what the unlock step draws: who asks and for what, as typed.
+function secretUnlockView(message) {
+  var request = message || {}
+  var view = secretPromptView({
+    id: request.id, processPath: request.processPath, command: request.command, mode: request.mode,
+    items: Array.isArray(request.refs) ? request.refs.map(function(ref) {
+      return { item: ref && ref.item, field: ref && ref.field, found: true }
+    }) : [],
+    deadlineMs: request.deadlineMs
+  })
+  return {
+    id: view.id,
+    processPath: view.processPath,
+    processName: view.processName,
+    command: view.command,
+    commandName: view.commandName,
+    mode: view.mode,
+    modeLabel: view.modeLabel,
+    items: view.items,
+    deadlineMs: view.deadlineMs
+  }
+}
+
+// How many requests wait on one unlock (the helper's `held`), at least one.
+function secretHeldCount(value) {
+  return Math.max(1, Math.min(SECRET_INJECTION_MAX_PENDING * 16, Math.floor(Number(value)) || 1))
+}
+
+// FIFO of secretRequest events, capped at the helper's MAX_PENDING.
+function secretEnqueue(queue, message) {
+  var list = Array.isArray(queue) ? queue.slice() : []
+  if (!message || !isRequestId(message.id)) return list
+  for (var i = 0; i < list.length; i++) {
+    if (list[i] && list[i].id === message.id) return list
+  }
+  if (list.length >= SECRET_INJECTION_MAX_PENDING) return list
+  list.push(message)
+  return list
+}
+
+function secretRemove(queue, id) {
+  if (!Array.isArray(queue)) return []
+  return queue.filter(function(entry) { return entry && entry.id !== id })
+}
+
+// A secretGrants event as the settings screen lists it, with an absolute
+// expiry so sshAgentGrantsAt() can tick it down.
+function secretGrantViews(grants, nowMs) {
+  if (!Array.isArray(grants)) return []
+  var now = Number(nowMs) || 0
+  var out = []
+  for (var i = 0; i < grants.length && out.length < 64; i++) {
+    var grant = grants[i] || {}
+    if (!isRequestId(grant.id)) continue
+    var remaining = Math.max(0, Math.floor(Number(grant.expiresInSec)) || 0)
+    if (remaining <= 0) continue
+    var items = secretItemsView(grant.items)
+    var command = typeof grant.command === "string" ? grant.command : ""
+    out.push({
+      grantId: grant.id,
+      processPath: boundedPath(grant.processPath, SECRET_MAX_PATH_CHARS),
+      processName: processNameFromPath(grant.processPath),
+      commandName: command ? processNameFromPath(command) : "",
+      modeLabel: secretModeLabel(secretMode(grant.mode)),
+      itemsLabel: items.map(function(entry) { return entry.label }).join(", "),
+      expiresAtMs: now + remaining * 1000,
+      remainingSec: remaining,
+      remainingLabel: formatDuration(remaining) + " left"
+    })
+  }
+  return out
+}
+
+function secretGrantsAt(views, nowMs) {
+  return sshAgentGrantsAt(views, nowMs)
+}
+
+// The settings screen's line about the socket: `socket` is the helper's last
+// secretSocket event ({ enabled, path, error }).
+function secretSocketStatus(enabled, socket, signedIn, helperActive) {
+  var state = socket || {}
+  if (!enabled) return { tone: "idle", text: "Off. No socket is open, and qs-bitwarden-run is refused." }
+  if (!helperActive) {
+    return { tone: "error", text: "Needs the vault helper, which is not running, so no socket is open." }
+  }
+  if (!signedIn) return { tone: "idle", text: "The socket opens while you are signed in." }
+  if (state.enabled === true && typeof state.path === "string" && state.path !== "") {
+    return { tone: "ok", text: "Socket open for approved requests" }
+  }
+  if (typeof state.error === "string" && state.error !== "") {
+    return { tone: "error", text: "The socket could not be opened: " + boundedText(state.error, 300) }
+  }
+  return { tone: "idle", text: "Opening the socket..." }
+}
+
+// -------------------------------------------------------------------------
 // Public-key file projection
 // -------------------------------------------------------------------------
 //
@@ -6339,10 +8258,6 @@ function unlockKeyPath(pluginDir, source, arch) {
 // are written 0600 into a 0700 dir under XDG_DATA_HOME (not ~/.ssh, which the
 // plugin must not manage). Private material never goes here.
 var SSH_EXPORT_SUBDIR = "qs-bitwarden-cli/ssh"
-
-function sshExportDisplayDir() {
-  return "~/.local/share/" + SSH_EXPORT_SUBDIR
-}
 
 // Vault item names are untrusted: sanitized like attachment names, then
 // ".pub" added. Duplicate names get the item id instead of overwriting.
@@ -6382,18 +8297,127 @@ function sshExportIdentities(identities) {
   return out
 }
 
-// Sent on stdin: argv has size limits and is world-readable.
-function sshExportPayload(identities) {
+// The files one export writes, in its order: a duplicate name's suffix
+// depends on it, so everything that names a projected file goes through here.
+function sshExportEntries(identities) {
   var taken = {}
   var entries = []
   var validated = sshExportIdentities(identities)
   for (var i = 0; i < validated.length; i++) {
     entries.push({
+      itemId: validated[i].itemId,
+      fingerprint: validated[i].fingerprint,
       fileName: sshExportFileName(validated[i].name, validated[i].itemId, taken),
       publicKey: validated[i].publicKey
     })
   }
-  return JSON.stringify(entries)
+  return entries
+}
+
+// Sent on stdin: argv has size limits and is world-readable.
+function sshExportPayload(identities) {
+  return JSON.stringify(sshExportEntries(identities).map(function(e) {
+    return { fileName: e.fileName, publicKey: e.publicKey }
+  }))
+}
+
+// What the key detail needs of an export, by item id.
+function sshProjectedKeys(identities) {
+  var out = {}
+  var entries = sshExportEntries(identities)
+  for (var i = 0; i < entries.length; i++) {
+    out[entries[i].itemId] = { fileName: entries[i].fileName, fingerprint: entries[i].fingerprint }
+  }
+  return out
+}
+
+// -------------------------------------------------------------------------
+// Developer setup snippets
+// -------------------------------------------------------------------------
+//
+// Pasted into a shell or ssh_config, and built from a file name that came
+// from a vault item's name. Anything that could end a line, drive a terminal
+// or reorder what is shown refuses the snippet ("") instead of being edited:
+// an edited path would name no file.
+var SNIPPET_UNSAFE_RE = /[\x00-\x1f\x7f-\x9f\u200b-\u200f\u2028-\u202e\u2066-\u2069\ufeff]/
+
+// The absolute path the export wrote (sshExportDirPrelude()), or "".
+function sshProjectedKeyPath(xdgDataHome, home, fileName) {
+  var name = String(fileName || "")
+  if (name === "" || name.charAt(0) === "." || name.indexOf("/") >= 0) return ""
+  var base = String(xdgDataHome || "")
+  if (base === "") base = home ? String(home) + "/.local/share" : ""
+  if (base.charAt(0) !== "/") return ""
+  var path = base + "/" + SSH_EXPORT_SUBDIR + "/" + name
+  return SNIPPET_UNSAFE_RE.test(path) ? "" : path
+}
+
+function gitSigningSnippet(pubPath) {
+  var path = String(pubPath || "")
+  if (path.charAt(0) !== "/" || SNIPPET_UNSAFE_RE.test(path)) return ""
+  return "git config --global gpg.format ssh\n"
+    + "git config --global user.signingkey " + shellQuote(path) + "\n"
+    + "git config --global commit.gpgsign true"
+}
+
+// ssh_config has no escape for `"` or `${` inside IdentityFile, and expands
+// % tokens, so the first two refuse and % is doubled.
+function sshConfigSnippet(pubPath, host) {
+  var path = String(pubPath || "")
+  if (path.charAt(0) !== "/" || SNIPPET_UNSAFE_RE.test(path)) return ""
+  if (path.indexOf("\"") >= 0 || path.indexOf("\\") >= 0 || path.indexOf("${") >= 0) return ""
+  var pattern = String(host || "").replace(/[^A-Za-z0-9._*?-]/g, "") || "<host>"
+  return "Host " + pattern + "\n"
+    + "  IdentityFile \"" + path.replace(/%/g, "%%") + "\"\n"
+    + "  IdentitiesOnly yes"
+}
+
+// The grants signing with one key, by either fingerprint known for it (the
+// vault item's and the companion's).
+function sshGrantsForKey(grants, fingerprints) {
+  var wanted = (fingerprints || []).filter(function(f) { return !!f })
+  return (grants || []).filter(function(g) { return wanted.indexOf(g.fingerprint) >= 0 })
+}
+
+// -------------------------------------------------------------------------
+// Live status indicators
+// -------------------------------------------------------------------------
+
+// Whole seconds until `deadlineMs`; 0 once passed or never set.
+function secondsUntil(deadlineMs, nowMs) {
+  var left = Math.ceil((Number(deadlineMs) - Number(nowMs)) / 1000)
+  return deadlineMs > 0 && left > 0 ? left : 0
+}
+
+// "1 approval · 4m left", or the shortest and longest of several.
+function sshGrantsSummary(grants) {
+  return grantsSummary(grants, "SSH approval")
+}
+
+function secretGrantsSummary(grants) {
+  return grantsSummary(grants, "secret injection approval")
+}
+
+function grantsSummary(grants, noun) {
+  var list = grants || []
+  if (list.length === 0) return ""
+  var left = list.map(function(g) { return g.remainingSec })
+  var low = Math.min.apply(null, left)
+  var high = Math.max.apply(null, left)
+  return list.length + " " + noun + (list.length === 1 ? " · " : "s · ")
+    + (low === high ? formatDuration(low) : formatDuration(low) + " to " + formatDuration(high)) + " left"
+}
+
+// The bar tooltip's line. No countdown: nothing ticks while the panel is shut.
+function liveStatusSummary(armed, clipboard, grantCount, secretGrantCount) {
+  var parts = []
+  if (armed) parts.push("auto-type armed")
+  if (clipboard) parts.push("secret on clipboard")
+  if (grantCount > 0) parts.push(grantCount + (grantCount === 1 ? " SSH approval" : " SSH approvals"))
+  if (secretGrantCount > 0) {
+    parts.push(secretGrantCount + (secretGrantCount === 1 ? " secret approval" : " secret approvals"))
+  }
+  return parts.join(", ")
 }
 
 var SSH_EXPORT_EXIT_NO_HOME = 3
@@ -6465,7 +8489,7 @@ function sshExportCommand() {
     + "  [ -d \"$__dir\" ] || exit " + SSH_EXPORT_EXIT_UNSAFE_DIR + "; "
     + "else (umask 077 && mkdir -- \"$__dir\") || exit " + SSH_EXPORT_EXIT_UNSAFE_DIR + "; fi; "
     + "chmod 700 -- \"$__dir\" || exit " + SSH_EXPORT_EXIT_UNSAFE_DIR + "; "
-    + "node -e " + shellQuote(SSH_EXPORT_WRITE_SCRIPT) + " \"$__dir\" || exit "
+    + NODE_UNCACHED + " -e " + shellQuote(SSH_EXPORT_WRITE_SCRIPT) + " \"$__dir\" || exit "
     + SSH_EXPORT_EXIT_WRITE + "; "
     + "echo exported"
   return ["bash", "-c", cappedScript(script, MAX_STDERR_BYTES)]
@@ -6480,26 +8504,30 @@ function sshExportClearCommand() {
     // in argv. Unlike the glob, find's * matches a leading dot, so hidden
     // *.pub files are excluded by name.
     + "find \"$__dir\" -mindepth 1 -maxdepth 1 \\( -name '[!.]*.pub' -o -name '.export.*' \\) "
-    + "! -type d -delete 2>/dev/null; "
+    // A file that could not be removed is a failure, not "cleared". A
+    // directory left because something else is in it is not.
+    + "! -type d -delete 2>/dev/null || exit " + SSH_EXPORT_EXIT_WRITE + "; "
     + "rmdir -- \"$__dir\" 2>/dev/null; "
     + "echo cleared"
   return ["bash", "-c", cappedScript(script, MAX_STDERR_BYTES)]
 }
 
+// The messages name no path: the scripts resolve the directory from their
+// own environment, which is not this one's to restate.
 function parseSshExportResult(exitCode, stdout) {
   var failures = {}
   failures[SSH_EXPORT_EXIT_NO_HOME] = { code: "NO_HOME",
     message: "No data directory is set, so public key files cannot be written." }
   failures[SSH_EXPORT_EXIT_UNSAFE_DIR] = { code: "UNSAFE_DIR",
-    message: sshExportDisplayDir() + " is not a directory this plugin will write to. "
-      + "Remove or rename whatever is at that path." }
+    message: "The public key directory, or a folder above it, is not a plain directory "
+      + "owned by you. Check that path." }
 
   return parseExitCodeResult(exitCode, stdout, function(out) {
     if (out === "exported" || out === "cleared" || out === "") {
       return { ok: true, code: "OK", message: "" }
     }
     return null
-  }, failures, "Could not write public key files to " + sshExportDisplayDir() + ".")
+  }, failures, "Could not write or remove files in the public key directory.")
 }
 
 // -------------------------------------------------------------------------
@@ -6519,32 +8547,114 @@ var SSH_AGENT_MAX_PATH_CHARS = 512
 
 function sshAgentRequestDeadlineMs() { return SSH_AGENT_REQUEST_DEADLINE_MS }
 
-// Characters that draw as nothing or change how their neighbours are drawn:
-// C0 and C1 controls, line and paragraph separators, zero-width and direction
-// marks, bidi embeddings and isolates, and the byte order mark. A process path
-// or a key's name containing one can pass for something else on a prompt.
-var SSH_AGENT_INVISIBLE_RE = /[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2066-\u2069\ufeff]/g
+// Characters that draw as nothing or change how their neighbours are drawn: C0
+// and C1 controls, line and paragraph separators, zero-width and direction
+// marks, bidi embeddings and isolates, the byte order mark, and the other
+// default-ignorable code points (soft hyphen, combining grapheme joiner,
+// Hangul and Khmer fillers, variation selectors, invisible operators, the
+// specials before U+FFF9, and beyond the first plane -- surrogate pairs here
+// -- the shorthand format controls, the musical symbol controls and plane 14's
+// tags and selectors). A process path or a key's name containing one can pass
+// for something else on a prompt. tests/ssh-agent-ux.test.js checks it against
+// the engine's own Default_Ignorable_Code_Point.
+var SSH_AGENT_INVISIBLE_SOURCE = "[\\u0000-\\u001f\\u007f-\\u009f\\u00ad\\u034f\\u061c\\u115f\\u1160\\u17b4\\u17b5\\u180b-\\u180f\\u200b-\\u200f\\u2028-\\u202e\\u2060-\\u206f\\u3164\\ufe00-\\ufe0f\\ufeff\\uffa0\\ufff0-\\ufff8]"
+  + "|\\ud82f[\\udca0-\\udca3]|\\ud834[\\udd73-\\udd7a]|[\\udb40-\\udb43][\\udc00-\\udfff]"
+// One step of the text: an invisible character (group 1), what may be an
+// escape already written out (the SSH agent writes control characters as
+// \uXXXX before the text gets here, and this file's own output can be bounded
+// again; isWrittenOutEscape() decides), or any other whole code point.
+var SSH_AGENT_TOKEN_RE = new RegExp("(" + SSH_AGENT_INVISIBLE_SOURCE + ")"
+  + "|\\\\u[0-9a-fA-F]{4}|\\\\u\\{[0-9a-fA-F]{1,6}\\}|[\\ud800-\\udbff][\\udc00-\\udfff]|[\\s\\S]", "g")
+// The longest step, in UTF-16 code units: \u{10ffff}.
+var SSH_AGENT_MAX_PIECE = 10
+var SSH_AGENT_INVISIBLE_ONE_RE = new RegExp("^(?:" + SSH_AGENT_INVISIBLE_SOURCE + ")$")
 
-// `value` as text, with each of those written out as \uXXXX so the prompt
-// shows them.
-function visibleText(value) {
-  var text = (value === undefined || value === null) ? "" : String(value)
-  return text.replace(SSH_AGENT_INVISIBLE_RE, function(c) {
-    return "\\u" + ("0000" + c.charCodeAt(0).toString(16)).slice(-4)
-  })
+// Whether `escape` (\uXXXX or \u{X...}) is spelled as the agent or this file
+// writes an invisible character out: lowercase hex, four digits in the first
+// plane and braces with no leading zero beyond it, naming a character that is
+// written out. Only those are kept whole at a cut. Anything else that merely
+// looks like an escape (a literal \u0041 in a file name) is ordinary text.
+function isWrittenOutEscape(escape) {
+  var braced = escape.charAt(2) === "{"
+  var hex = braced ? escape.slice(3, -1) : escape.slice(2)
+  if (hex !== hex.toLowerCase()) return false
+  var point = parseInt(hex, 16)
+  if (braced !== (point > 0xffff) || point > 0x10ffff || (braced && hex.charAt(0) === "0")) return false
+  var c = point > 0xffff
+    ? String.fromCharCode(0xd800 + ((point - 0x10000) >> 10), 0xdc00 + ((point - 0x10000) & 0x3ff))
+    : String.fromCharCode(point)
+  return SSH_AGENT_INVISIBLE_ONE_RE.test(c)
 }
 
-// Escaped first, so the limit bounds what is drawn.
+// The pieces a prompt draws of `text` from index `from` on, one call of
+// `each` per piece until it returns false: each invisible character written
+// out as \uXXXX (\u{XXXXX} beyond the first plane), every other code point
+// and every escape already written out as it is. A piece is never cut, so a
+// limit cannot leave half an escape or half a surrogate pair. Stopping early
+// stops the scan: the cost is what was asked for, not the length of `text`.
+function eachVisiblePiece(text, from, each) {
+  SSH_AGENT_TOKEN_RE.lastIndex = from
+  var m
+  while ((m = SSH_AGENT_TOKEN_RE.exec(text)) !== null) {
+    var c = m[0]
+    var piece = c
+    if (m[1] !== undefined && m[1] !== "") {
+      if (c.length === 2) {
+        var point = (c.charCodeAt(0) - 0xd800) * 0x400 + (c.charCodeAt(1) - 0xdc00) + 0x10000
+        piece = "\\u{" + point.toString(16) + "}"
+      } else {
+        piece = "\\u" + ("0000" + c.charCodeAt(0).toString(16)).slice(-4)
+      }
+    } else if (c.length > 2 && c.charCodeAt(0) === 92 && !isWrittenOutEscape(c)) {
+      // Not an escape either formatter writes: its backslash is one character.
+      piece = "\\"
+      SSH_AGENT_TOKEN_RE.lastIndex = m.index + 1
+    }
+    if (each(piece) === false) break
+  }
+  SSH_AGENT_TOKEN_RE.lastIndex = 0
+}
+
+function textOf(value) {
+  return (value === undefined || value === null) ? "" : String(value)
+}
+
+// `value` as text, with each invisible character written out so the prompt
+// shows it. Escaped and cut in one pass, so the limit bounds what is drawn (in UTF-16
+// code units of the escaped text) and the cut falls between pieces. The scan
+// stops at the first piece that does not fit.
 function boundedText(value, limit) {
-  var text = visibleText(value)
-  return text.length > limit ? text.slice(0, limit) : text
+  var out = ""
+  eachVisiblePiece(textOf(value), 0, function(piece) {
+    if (out.length + piece.length > limit) return false
+    out += piece
+  })
+  return out
 }
 
 // A path cut from the left, so the end of it -- the executable -- is what
-// remains.
+// remains. The limit is on the escaped text, one unit of it for the "…", and
+// the cut falls between pieces. Only the last `limit` units are read (every
+// unit of the text is at least one unit escaped), plus a longest piece before
+// them, since the window may open in the middle of a pair or an escape; the
+// pieces realign within that margin.
 function boundedPath(value, limit) {
-  var text = visibleText(value)
-  return text.length > limit ? "\u2026" + text.slice(text.length - (limit - 1)) : text
+  var text = textOf(value)
+  var span = limit + SSH_AGENT_MAX_PIECE + 1
+  var from = text.length > span ? text.length - span : 0
+  var pieces = []
+  var total = 0
+  eachVisiblePiece(text, from, function(piece) {
+    pieces.push(piece)
+    total += piece.length
+  })
+  if (from === 0 && total <= limit) return pieces.join("")
+  var kept = ""
+  for (var i = pieces.length - 1; i >= 0; i--) {
+    if (kept.length + pieces[i].length > limit - 1) break
+    kept = pieces[i] + kept
+  }
+  return "…" + kept
 }
 
 function isRequestId(value) {
@@ -6576,11 +8686,13 @@ function sshAgentRevokeGrantLine(grantId) {
 }
 
 // "/usr/bin/ssh" -> "ssh", for display beside the full path only.
+// The name is taken from the text as it came (escaping neither adds nor
+// removes a "/"), then escaped and cut in one step. The lastIndexOf and the
+// slice are the only work not bounded by the limit; the text itself is at most
+// one line of the agent's protocol.
 function processNameFromPath(processPath) {
-  var text = visibleText(processPath)
-  var cut = text.lastIndexOf("/")
-  var name = cut >= 0 ? text.slice(cut + 1) : text
-  return boundedText(name, SSH_AGENT_MAX_NAME_CHARS)
+  var text = textOf(processPath)
+  return boundedText(text.slice(text.lastIndexOf("/") + 1), SSH_AGENT_MAX_NAME_CHARS)
 }
 
 function formatDuration(seconds) {
@@ -6627,13 +8739,29 @@ function sshAgentHostKey(operation, hostKey) {
   return SSH_HOST_KEY_RE.test(hostKey) ? hostKey : ""
 }
 
+// Whether a login's host key is only what the remote host of a forwarded
+// connection said (the helper's `hostKeyClaimed`): after the forwarding bind
+// everything on the connection is the remote host's, a further bind naming
+// any server it likes included. A helper from before the field says nothing,
+// and then every forwarded login's host key is taken for a claim; `false` is
+// believed only as the boolean. Nothing to claim without a host key.
+function sshAgentHostKeyClaimed(request, hostKey) {
+  if (!hostKey || !request) return false
+  if (request.hostKeyClaimed === true) return true
+  return request.forwarded === true && request.hostKeyClaimed !== false
+}
+
 // Where a login goes. A login grant covers that one server, so the prompt
-// names it, or says the client did not (older OpenSSH, other clients).
-function sshAgentDestinationLabel(operation, hostKey) {
+// names it, or says the client did not (older OpenSSH, other clients). A
+// claimed one is shown as that: checking it against known_hosts proves
+// nothing. The text is fixed but for the fingerprint, which
+// sshAgentHostKey() has already held to its one shape.
+function sshAgentDestinationLabel(operation, hostKey, claimed) {
   if (operation !== "ssh-auth") return ""
-  return hostKey
-    ? "Server host key " + hostKey
-    : "Server not reported by the SSH client"
+  if (!hostKey) return "Server not reported by the SSH client"
+  return claimed === true
+    ? "Server claimed by the remote host, not verified: " + hostKey
+    : "Server host key " + hostKey
 }
 
 // An approval_required message reduced to what the prompt draws, with every
@@ -6648,6 +8776,7 @@ function sshAgentPromptView(message, approvalWindowSec) {
   var grantOffered = request.grantOffered === true && window > 0 && !forwarded
   var operation = sshAgentOperation(request.operation)
   var hostKey = sshAgentHostKey(operation, request.hostKey)
+  var hostKeyClaimed = sshAgentHostKeyClaimed(request, hostKey)
   return {
     requestId: isRequestId(request.requestId) ? request.requestId : -1,
     keyId: boundedText(request.keyId, SSH_AGENT_MAX_NAME_CHARS),
@@ -6659,7 +8788,8 @@ function sshAgentPromptView(message, approvalWindowSec) {
     operation: operation,
     operationLabel: sshAgentOperationLabel(operation, request.operationDetail),
     hostKey: hostKey,
-    destinationLabel: sshAgentDestinationLabel(operation, hostKey),
+    hostKeyClaimed: hostKeyClaimed,
+    destinationLabel: sshAgentDestinationLabel(operation, hostKey, hostKeyClaimed),
     grantOffered: grantOffered,
     grantSeconds: grantOffered ? window : 0,
     // A grant covers the program (path + key + kind of signature, and for a
@@ -6672,6 +8802,91 @@ function sshAgentPromptView(message, approvalWindowSec) {
   }
 }
 
+// -------------------------------------------------------------------------
+// Desktop-notification fallback and terminal replies for approvals
+// -------------------------------------------------------------------------
+
+// How long a prompt sits unanswered before a desktop notification repeats it.
+var SSH_AGENT_NOTIFY_DELAY_MS = 8000
+
+function sshAgentNotifyDelayMs() { return SSH_AGENT_NOTIFY_DELAY_MS }
+
+// Notification bodies are markup on most daemons; the text is already stripped
+// of invisible characters (boundedText), so only the markup characters remain.
+function notifyEscape(text) {
+  return String(text === undefined || text === null ? "" : text)
+    .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
+}
+
+// The notify-send argv for one signing prompt: what the card shows (key,
+// fingerprint, program name and path with the "not verified" note,
+// operation), nothing else. No secret exists at this point and none is added.
+// Everything after "--" is data, never an option. It offers Deny and no way
+// to approve: a notification daemon lets any program running as you press an
+// action, so approving stays on the card. "default" is the action a daemon
+// runs when the notification itself is activated (a click on its body, Dunst's
+// middle click); without one, a daemon may run the only action there is, which
+// would be Deny. It decides nothing (see sshAgentNotifyDecision()).
+function sshAgentNotifyCommand(view, remainingSec) {
+  if (!view || !isRequestId(view.requestId)) return []
+  var lines = []
+  var key = view.keyName || "Unnamed key"
+  lines.push(notifyEscape(key) + (view.fingerprint ? " (" + notifyEscape(view.fingerprint) + ")" : ""))
+  var program = view.processName || view.processPath || "unknown program"
+  lines.push("Program: " + notifyEscape(program))
+  if (view.processPath) lines.push(notifyEscape(view.processPath))
+  if (view.provenanceNote) lines.push(notifyEscape(view.provenanceNote))
+  if (view.operationLabel) lines.push(notifyEscape(view.operationLabel))
+  if (view.destinationLabel) lines.push(notifyEscape(view.destinationLabel))
+  if (view.forwardedWarning) lines.push(notifyEscape(view.forwardedWarning))
+  lines.push("To approve, answer on the Bitwarden card.")
+  var seconds = Math.floor(Number(remainingSec))
+  if (!isFinite(seconds) || seconds < 5) seconds = 5
+  return ["notify-send", "--app-name=Bitwarden", "--urgency=normal", "--icon=dialog-password",
+    "--expire-time=" + (seconds * 1000),
+    "--action=default=Answer on the card", "--action=deny=Deny", "--wait",
+    "--", "SSH signing request", lines.join("\n")]
+}
+
+// What a finished notify-send means: "deny" for the Deny action, and "none"
+// for everything else. A dismissal, an expiry, a suppressed notification
+// (empty output, exit 0), any other output and a failed notify-send (no
+// daemon, no libnotify) decide nothing; the request stays on the card until
+// its own deadline. Nothing a notification returns approves.
+function sshAgentNotifyDecision(exitCode, stdout) {
+  if (exitCode !== 0) return "none"
+  return String(stdout || "").trim() === "deny" ? "deny" : "none"
+}
+
+// The requests a terminal may list, from the raw companion messages. Signing
+// prompts can be allowed (once, never as a grant) or denied; unlock prompts
+// only denied.
+function sshAgentPendingRequests(prompt, queue, unlockRequest, unlockQueue) {
+  var out = []
+  function add(kind, request) {
+    if (!request || !isRequestId(request.requestId)) return
+    var view = sshAgentPromptView(request, 0)
+    out.push({
+      id: view.requestId,
+      kind: kind,
+      key: view.keyName,
+      fingerprint: view.fingerprint,
+      program: view.processPath,
+      pid: view.pid,
+      operation: view.operationLabel,
+      destination: view.destinationLabel,
+      forwarded: request.forwarded === true
+    })
+  }
+  add("sign", prompt)
+  var q = Array.isArray(queue) ? queue : []
+  for (var i = 0; i < q.length; i++) add("sign", q[i])
+  add("unlock", unlockRequest)
+  var u = Array.isArray(unlockQueue) ? unlockQueue : []
+  for (var j = 0; j < u.length; j++) add("unlock", u[j])
+  return out
+}
+
 // Whether an approval_required is the release of the request an unlock_required
 // held: the same program, key and kind of signature. Request ids differ (the
 // release issues a new one), so they are not compared.
@@ -6680,7 +8895,7 @@ function sshAgentSameRequest(unlockMessage, approvalMessage) {
   var b = approvalMessage
   if (!a || !b) return false
   var fields = ["fingerprint", "pid", "processPath", "operation", "operationDetail",
-    "hostKey", "forwarded", "grantOffered"]
+    "hostKey", "hostKeyClaimed", "forwarded", "grantOffered"]
   for (var i = 0; i < fields.length; i++) {
     if (a[fields[i]] !== b[fields[i]]) return false
   }
@@ -6764,8 +8979,7 @@ function sshAgentGrantsAt(views, nowMs) {
     }
     var remaining = Math.max(0, Math.ceil((view.expiresAtMs - now) / 1000))
     if (remaining <= 0) continue
-    var copy = {}
-    for (var k in view) copy[k] = view[k]
+    var copy = shallowCopy(view)
     copy.remainingSec = remaining
     copy.remainingLabel = formatDuration(remaining) + " left"
     out.push(copy)
@@ -6915,9 +9129,7 @@ function sshAgentLifecycleTransition(event, context) {
   if (SSH_AGENT_LOAD_EVENTS.indexOf(event) >= 0) {
     // A remembered session can start unlocked while the companion has no keys.
     action.startLoad = live && Boolean(ctx.unlocked)
-    return action
   }
-
   return action
 }
 
@@ -6928,8 +9140,17 @@ function sshAgentLifecycleTransition(event, context) {
 //   error     stopped or backing off; the vault is unaffected
 //
 // Routing (SSH_AUTH_SOCK) does not affect it; see sshAuthSockDiagnostic().
+// `exportError` (parseSshExportResult()'s message: the public key files
+// could not be written or removed) is added to whichever message it is; the
+// export runs unattended and this line is the only place it is drawn.
 function sshAgentSetupState(opts) {
-  var o = opts || {}
+  var setup = sshAgentSetupOf(opts || {})
+  var exportError = String((opts && opts.exportError) || "")
+  if (exportError) setup.message += " " + exportError
+  return setup
+}
+
+function sshAgentSetupOf(o) {
   if (!o.enabled) {
     return {
       state: "disabled", busy: false,
@@ -7051,85 +9272,79 @@ function sshAgentFailOnExit(state, next, action, nowMs) {
   action.restartInMs = sshAgentRestartDelayMs(next.failures)
 }
 
-// The whole supervisor, as one pure transition. The panel hands in an event
-// with the current clock and gets back the next state plus the side effects to
-// perform; it never has to work out what phase means what.
+// The whole supervisor, as one pure transition: an event and the current clock
+// in, the next state and the side effects to perform out.
 function sshAgentReduce(state, event) {
   var current = state || sshAgentInitialState()
-  var next = sshAgentCopyState(current)
-  var action = sshAgentNoAction()
+  var result = { state: sshAgentCopyState(current), action: sshAgentNoAction() }
   var ev = event || {}
-  var nowMs = Number(ev.nowMs) || 0
-
   if (ev.kind === "enabled") {
-    if (!ev.value) {
-      if (current.phase === "disabled") return { state: next, action: action }
-      next = sshAgentInitialState()
-      action.stop = true
-      action.cancelRestart = true
-      return { state: next, action: action }
-    }
-    // Re-enabling is the deliberate reset: it clears a crash-loop verdict and
-    // the failure history that produced it. Nothing else does, so a broken
-    // helper stays off until the user says otherwise.
-    if (current.phase !== "disabled" && current.phase !== "failed") {
-      return { state: next, action: action }
-    }
-    next = sshAgentInitialState()
-    next.phase = "starting"
-    action.start = true
-    return { state: next, action: action }
+    sshAgentSetEnabled(current, result, ev.value)
+  } else if (current.phase !== "disabled" && current.phase !== "failed") {
+    sshAgentStep(current, result.state, result.action, ev)
   }
+  return result
+}
 
-  if (current.phase === "disabled" || current.phase === "failed") {
-    return { state: next, action: action }
+function sshAgentSetEnabled(current, result, on) {
+  if (!on) {
+    if (current.phase === "disabled") return
+    result.state = sshAgentInitialState()
+    result.action.stop = true
+    result.action.cancelRestart = true
+    return
   }
+  // Re-enabling is the deliberate reset: it clears a crash-loop verdict and
+  // the failure history that produced it. Nothing else does, so a broken
+  // helper stays off until the user says otherwise.
+  if (current.phase !== "disabled" && current.phase !== "failed") return
+  result.state = sshAgentInitialState()
+  result.state.phase = "starting"
+  result.action.start = true
+}
 
+// One event of a supervisor that is on, written into `next` and `action`.
+function sshAgentStep(current, next, action, ev) {
   switch (ev.kind) {
     case "started":
-      if (current.phase !== "starting") return { state: next, action: action }
+      if (current.phase !== "starting") return
       next.phase = "handshaking"
       action.writeHello = true
-      return { state: next, action: action }
+      return
 
     case "handshakeTimeout":
-      if (current.phase !== "starting" && current.phase !== "handshaking") {
-        return { state: next, action: action }
-      }
+      if (current.phase !== "starting" && current.phase !== "handshaking") return
       sshAgentFailMidRun(next, action, "HANDSHAKE_TIMEOUT")
-      return { state: next, action: action }
+      return
 
     case "line": {
-      if (current.phase !== "handshaking" && current.phase !== "ready") {
-        return { state: next, action: action }
-      }
+      if (current.phase !== "handshaking" && current.phase !== "ready") return
       var parsed = parseAgentEvent(ev.line)
       if (!parsed.ok) {
-        if (!parsed.fatal) return { state: next, action: action }
-        sshAgentFailMidRun(next, action, parsed.code)
-        return { state: next, action: action }
+        if (parsed.fatal) sshAgentFailMidRun(next, action, parsed.code)
+        return
       }
       var isReady = parsed.message.type === "ready"
       // `ready` answers `hello` exactly once; anything out of order fails.
       if (isReady !== (current.phase === "handshaking")) {
         sshAgentFailMidRun(next, action, "PROTOCOL")
-        return { state: next, action: action }
+        return
       }
-      if (isReady) {
-        next.phase = "ready"
-        next.gateOpen = true
-        next.socketPath = parsed.message.socketPath
-        next.fifoPath = parsed.message.fifoPath
-        next.agentVersion = parsed.message.agentVersion
-        next.readyAtMs = nowMs
-        // `failures` is not reset here: only a run that lasts
-        // SSH_AGENT_HEALTHY_MS clears it, at exit.
-        next.errorCode = ""
-        next.errorMessage = ""
-        return { state: next, action: action }
+      if (!isReady) {
+        action.message = parsed.message
+        return
       }
-      action.message = parsed.message
-      return { state: next, action: action }
+      next.phase = "ready"
+      next.gateOpen = true
+      next.socketPath = parsed.message.socketPath
+      next.fifoPath = parsed.message.fifoPath
+      next.agentVersion = parsed.message.agentVersion
+      next.readyAtMs = Number(ev.nowMs) || 0
+      // `failures` is not reset here: only a run that lasts
+      // SSH_AGENT_HEALTHY_MS clears it, at exit.
+      next.errorCode = ""
+      next.errorMessage = ""
+      return
     }
 
     case "exited":
@@ -7144,19 +9359,16 @@ function sshAgentReduce(state, event) {
         next.errorCode = "ELSEWHERE"
         next.errorMessage = sshAgentErrorMessage("ELSEWHERE")
         action.restartInMs = SSH_AGENT_ELSEWHERE_RETRY_MS
-        return { state: next, action: action }
+        return
       }
-      sshAgentFailOnExit(current, next, action, nowMs)
-      return { state: next, action: action }
+      sshAgentFailOnExit(current, next, action, Number(ev.nowMs) || 0)
+      return
 
     case "restartTimer":
-      if (current.phase !== "backoff" && current.phase !== "elsewhere") return { state: next, action: action }
+      if (current.phase !== "backoff" && current.phase !== "elsewhere") return
       next.phase = "starting"
       action.start = true
-      return { state: next, action: action }
-
-    default:
-      return { state: next, action: action }
+      return
   }
 }
 
@@ -7260,6 +9472,15 @@ function fingerprintSetupCommand() {
     "omarchy setup security fingerprint"]
 }
 
+// The button a blocked setting row offers for its dependency: "Set up" while
+// its setup step is still to do, "" when there is nothing to offer (no such
+// row, no reader).
+function settingSetupLabel(deps, requires) {
+  var d = requires ? dependencyByKey(deps, requires) : null
+  if (!d || !d.applicable || d.ready) return ""
+  return "Set up"
+}
+
 // -------------------------------------------------------------------------
 // Settings
 // -------------------------------------------------------------------------
@@ -7267,36 +9488,51 @@ function fingerprintSetupCommand() {
 // Stored in the widget's entry in ~/.config/omarchy/shell.json and written
 // with `omarchy bar set`, which the shell hot-reloads.
 
-// In screen order; Security opens expanded.
+// The settings screen's categories, in screen order. The screen opens on this
+// list; each entry opens a page holding its settings, in schema order, and any
+// block the panel draws for it (status, keybindings, version).
 var SETTINGS_GROUPS = [
-  { id: "general", label: "General" },
-  { id: "security", label: "Security" },
-  { id: "sshAgent", label: "SSH Agent" }
+  { id: "unlock", label: "Unlock", icon: "\u{F033E}",
+    summary: "PIN, fingerprint, FIDO2 key, unlock prompt" },
+  { id: "locking", label: "Lock & clipboard", icon: "\u{F097F}",
+    summary: "Auto-lock, lock triggers, clipboard clearing" },
+  { id: "panel", label: "Panel", icon: "\u{F062E}",
+    summary: "Suggestions, copying, layout and icons" },
+  { id: "keys", label: "Quick Access & auto-type", icon: "\u{F030C}",
+    summary: "Keys that reach the vault from any window" },
+  { id: "sync", label: "Sync", icon: "\u{F04E6}",
+    summary: "Background sync, and how bw starts" },
+  { id: "sshAgent", label: "SSH Agent", icon: "\u{F030B}",
+    summary: "Serve vault SSH keys to ssh, Git and signing" },
+  { id: "secretInjection", label: "Secret Injection", icon: "\u{F018D}",
+    summary: "Vault values for commands, via qs-bitwarden-run" },
+  { id: "about", label: "About", icon: "\u{F02FD}",
+    summary: "Version, updates, dependencies, plugin data" }
 ]
 
 var SETTINGS_SCHEMA = [
-  { key: "autoLockMinutes", group: "security", type: "int", label: "Auto-lock after", unit: "minutes",
+  { key: "autoLockMinutes", group: "locking", type: "int", label: "Auto-lock after", unit: "minutes",
     min: 0, max: 1440, step: 5, zeroLabel: "Never", defaultValue: 15,
     description: "Lock the vault after this long without activity." },
-  { key: "clearClipboardSec", group: "security", type: "int", label: "Clear clipboard after", unit: "seconds",
+  { key: "clearClipboardSec", group: "locking", type: "int", label: "Clear clipboard after", unit: "seconds",
     min: 0, max: 300, step: 5, zeroLabel: "Never", defaultValue: 30,
     description: "Wipe a copied password or code from the clipboard." },
-  { key: "lockOnScreenLock", group: "security", type: "bool", label: "Lock when the screen locks", defaultValue: true,
+  { key: "lockOnScreenLock", group: "locking", type: "bool", label: "Lock when the screen locks", defaultValue: true,
     description: "Lock as soon as the screen locks, rather than waiting out the auto-lock." },
-  { key: "lockOnSuspend", group: "security", type: "bool", label: "Lock when the machine suspends", defaultValue: true,
+  { key: "lockOnSuspend", group: "locking", type: "bool", label: "Lock when the machine suspends", defaultValue: true,
     description: "Lock before sleep, so no session key is left in the suspended machine's memory." },
-  { key: "rememberSession", group: "security", type: "bool", label: "Remember session in keyring", defaultValue: true,
+  { key: "rememberSession", group: "locking", type: "bool", label: "Remember session in keyring", defaultValue: true,
     description: "Keep the unlocked session in the OS keyring so it survives a shell restart." },
-  { key: "fingerprintUnlock", group: "security", type: "bool", label: "Unlock with fingerprint", defaultValue: false,
+  { key: "fingerprintUnlock", group: "unlock", type: "bool", label: "Unlock with fingerprint", defaultValue: false,
     requires: "fprintd", action: "fingerprint",
     description: "A verified fingerprint opens your master password, stored once, encrypted and sealed to this machine. Turning this off deletes the stored password, so PIN and security-key unlock need setting up again." },
-  { key: "fidoUnlock", group: "security", type: "bool", label: "Unlock with FIDO2 key", defaultValue: false,
+  { key: "fidoUnlock", group: "unlock", type: "bool", label: "Unlock with FIDO2 key", defaultValue: false,
     action: "fido",
     description: "A FIDO2 key touch opens your master password, stored once, encrypted and sealed to this machine. Requires 'omarchy setup security fido2'; the same registration also serves the system's own authentication prompts." },
-  { key: "pinUnlock", group: "security", type: "bool", label: "Unlock with PIN", defaultValue: false,
+  { key: "pinUnlock", group: "unlock", type: "bool", label: "Unlock with PIN", defaultValue: false,
     action: "pin",
     description: "A PIN of 6 digits or more opens your master password, stored once, encrypted and sealed to this machine. A program running as you can copy it and try every 6-digit PIN in about 16 hours, so use 8 or more (about 2 months)." },
-  { key: "usePinentry", group: "security", type: "bool", label: "Type secrets in a separate prompt", defaultValue: true,
+  { key: "usePinentry", group: "unlock", type: "bool", label: "Type secrets in a separate prompt", defaultValue: true,
     description: "Type your master password and PIN into the plugin's own unlock prompt, a card over the focused monitor drawn like the shell's password prompt, instead of the panel, so they never enter the shell. It is a separate, short-lived process under the vault helper and needs quickshell, node and a Wayland display; while the helper is not running, the panel waits for it instead of offering its own field." },
 
   { key: "sshAgentEnabled", group: "sshAgent", type: "bool", label: "Act as your SSH agent", defaultValue: false,
@@ -7305,90 +9541,113 @@ var SETTINGS_SCHEMA = [
     description: "Let an SSH client open the unlock prompt when the vault is locked. Off by default because every ssh connection asks for identities, including ones with nothing to do with your vault." },
   { key: "sshAgentApprovalPopup", group: "sshAgent", type: "bool", label: "Use centered approval popup", defaultValue: true,
     description: "Show SSH unlock and signing requests in a transient card in the middle of the screen instead of opening the anchored panel. Disable to show them in the panel." },
+  { key: "sshAgentNotifyFallback", group: "sshAgent", type: "bool", label: "Notify when a prompt goes unanswered", defaultValue: true,
+    description: "If a signing request is still waiting a few seconds after the card appeared, repeat it as a desktop notification with a Deny button. Approving is done on the card; dismissing or ignoring the notification leaves the request waiting there. Needs notify-send." },
+  { key: "sshAgentTerminalApproval", group: "sshAgent", type: "bool", label: "Allow approving from a terminal", defaultValue: false,
+    description: "Let 'sshReply <id> allow' (omarchy-shell IPC) approve a signing request. Off by default: any program running as you could then approve its own request. Listing requests and denying them is always allowed." },
   { key: "sshAgentApprovalWindowSec", group: "sshAgent", type: "int", label: "Approve for this long", unit: "seconds",
     min: 0, max: SSH_AGENT_APPROVAL_WINDOW_MAX_SEC, step: 30, zeroLabel: "Always ask", defaultValue: 120,
     description: "How long one approval covers further signatures from the same process. Grants live only in the helper's memory and never survive a restart." },
 
-  { key: "autoSyncMinutes", group: "general", type: "int", label: "Automatically sync every", unit: "minutes",
+  { key: "secretInjectionEnabled", group: "secretInjection", type: "bool", label: "Answer qs-bitwarden-run in terminals", defaultValue: false,
+    description: "Let 'qs-bitwarden-run run', 'read' and 'inject' ask for bw://item/field values while you are signed in (on a locked vault, the request waits for you to unlock it). Each request shows a card naming the program, the command and every item and field; nothing is given until you approve it. The values then sit in that command's environment, output or file, where any program running as you can read them, as with any secret you hand a command." },
+  // `shownWith`: drawn only while that setting is on (Service settingsEntries).
+  { key: "secretInjectionHeadlessUnlock", group: "secretInjection", type: "bool", shownWith: "secretInjectionEnabled",
+    label: "Unlock and approve from a terminal (headless sessions)", defaultValue: false,
+    description: "Let 'qs-bitwarden-run unlock' and 'qs-bitwarden-run approve' unlock the vault and approve a waiting request when nobody is at the desktop, as over SSH into this signed-in session. Anyone who has seen your PIN can then unlock and approve from a terminal. A PIN may come from a pipe; the master password only when typed at a terminal. After a terminal unlock under a locked screen, any program running as you gets any value it asks for, without a card, until the vault locks (never an item that asks for the master password again). Every approval made without a card, there or from a terminal, is reported as a desktop notification (notify-send)." },
+  { key: "secretInjectionApprovalWindowSec", group: "secretInjection", type: "int", label: "Approve for this long", unit: "seconds",
+    min: 0, max: SECRET_INJECTION_WINDOW_MAX_SEC, step: 30, zeroLabel: "Always ask", defaultValue: 120,
+    description: "How long one approval covers the same request again from the same program and command. Grants live only in the vault helper's memory and end on lock, sync or exit." },
+
+  { key: "autoSyncMinutes", group: "sync", type: "int", label: "Automatically sync every", unit: "minutes",
     min: 0, max: 1440, step: 5, zeroLabel: "Off", defaultValue: 15,
     description: "Sync while the vault is unlocked and idle. If the server is offline, retry at this interval." },
-  { key: "closeOnCopy", group: "general", type: "bool", label: "Close panel on copy", defaultValue: true,
+  { key: "suggestOnOpen", group: "panel", type: "bool", label: "Suggest for active window", defaultValue: true,
+    description: "Match the focused window or browser tab against your vault." },
+  { key: "closeOnCopy", group: "panel", type: "bool", label: "Close panel on copy", defaultValue: true,
     description: "Return focus to your app as soon as Enter copies a credential." },
-  // Asks once more before it goes on (`confirm`, toggleBoolSetting()).
-  { key: "autoTypeEnabled", group: "general", type: "bool", label: "Auto-type logins", defaultValue: false,
-    confirm: "Auto-type types your password into whatever window has focus, and any program running as you can trigger it while an entry is armed. Press again to turn it on.",
-    description: "Off by default: whatever window has focus when it types gets your password, and while an entry is armed any program running as you can make it type. With it on, Ctrl+C in the panel copies the highlighted login's password and arms it for 30 seconds; the autoType command, bound to a key, then types its username, Tab and password into the focused window, once. Needs wtype." },
-  { key: "colorizeIcon", group: "general", type: "bool", label: "Colorize menu-bar icon", defaultValue: false,
-    description: "Use the active Omarchy theme accent for the primary menu-bar icon." },
-  { key: "autoCopyTotpSec", group: "general", type: "int", label: "Auto-copy TOTP after", unit: "seconds",
+  { key: "autoCopyTotpSec", group: "panel", type: "int", label: "Auto-copy TOTP after", unit: "seconds",
     min: 0, max: 30, step: 1, zeroLabel: "Off", defaultValue: 3,
     description: "Replace the clipboard with the 2FA code this long after the password." },
-
-  { key: "suggestOnOpen", group: "general", type: "bool", label: "Suggest for active window", defaultValue: true,
-    description: "Match the focused window or browser tab against your vault." }
+  // Asks once more before it goes on (`confirm`, toggleBoolSetting()).
+  { key: "autoTypeEnabled", group: "keys", type: "bool", label: "Auto-type logins", defaultValue: false,
+    confirm: "Auto-type types your password into whatever window has focus, and any program running as you can trigger it while an entry is armed. Press again to turn it on.",
+    description: "Off by default: whatever window has focus when it types gets your password, and while an entry is armed any program running as you can make it type. With it on, Ctrl+C in the panel copies the highlighted login's password and arms it for 30 seconds; the autoType command, bound to a key, then types its username, Tab and password into the focused window, once. Needs wtype." },
+  { key: "showWebsiteIcons", group: "panel", type: "bool", label: "Show website icons", defaultValue: false,
+    description: "Show a login's website icon, and card brand marks, as Bitwarden does. With this on, for each login whose first URI holds a website host name (none is sent for .onion, .i2p or non-ASCII names, nor for private or local addresses: IP addresses, single-label names and .local, .lan, .internal, .home.arpa, .localhost or .test), that host name is sent to the icon service when its icon is shown for a list row or the detail header, or the setting is turned on: Bitwarden's icon service for your region (icons.bitwarden.net or icons.bitwarden.eu), or your own server when self-hosted. The service so learns which sites you have saved, and a site whose icon is missing or unreadable is named in the system journal by Qt. By its published default, Bitwarden's icon service looks the icon up at Google, so the host name can reach Google as well; a self-hosted server has this off by default. Android and Apple app marks are built in and show either way." },
+  { key: "sideBySide", group: "panel", type: "bool", label: "Show details beside the list", defaultValue: true,
+    description: "Open items in a pane beside the vault list, as Bitwarden desktop does. Off keeps the compact panel, where an item replaces the list." },
+  { key: "colorizeIcon", group: "panel", type: "bool", label: "Colorize menu-bar icon", defaultValue: false,
+    description: "Use the active Omarchy theme accent for the primary menu-bar icon." },
+  { key: "checkForUpdates", group: "about", type: "bool", label: "Check for updates", defaultValue: true,
+    description: "Once a day, ask GitHub for the latest release and say in Settings when a newer one exists. GitHub sees your IP address and that you asked. Off makes no request at all." },
+  { key: "bwCompileCache", group: "sync", type: "bool", label: "Start bw faster with Node's compile cache", defaultValue: false,
+    description: "Off by default. Lets Node keep the compiled form of bw's code in ~/.cache/qs-bitwarden-cli/node-compile-cache (under XDG_CACHE_HOME if that is set), so most bw starts take about a sixth less time. It holds compiled code, nothing of your vault. A program running as you that can write there can run code inside bw, as it already can by editing the plugin's own files; the directory is used only after a check that it is yours alone, and never by a bw that is given your master password (unlock and login). Turning this off stops using the cache and leaves the directory: docs/uninstall.md says where it is." }
 ]
 
-// Schema entries in group order; the first of each carries `groupLabel`.
-function groupedSettings() {
-  var out = []
-  for (var g = 0; g < SETTINGS_GROUPS.length; g++) {
-    var group = SETTINGS_GROUPS[g]
-    var first = true
-    for (var i = 0; i < SETTINGS_SCHEMA.length; i++) {
-      if (SETTINGS_SCHEMA[i].group !== group.id) continue
-      var entry = {}
-      for (var k in SETTINGS_SCHEMA[i]) entry[k] = SETTINGS_SCHEMA[i][k]
-      entry.groupLabel = first ? group.label : ""
-      out.push(entry)
-      first = false
-    }
-  }
-  return out
+// Whether a category is offered: SSH agent only once the CLI is known to
+// decrypt SSH keys, the gate the SSH type filter uses.
+function settingsGroupShown(id, deps, checked) {
+  return id !== "sshAgent" || sshUiAvailable(deps, checked)
 }
 
-// The rows the settings screen draws: a heading row per group, then its
-// settings. SSH agent rows only when the CLI supports SSH keys. Headings are
-// rows of their own because the panel reads section positions off this list.
-function visibleSettings(deps, checked) {
-  var showSsh = sshUiAvailable(deps, checked)
-  var rows = groupedSettings().filter(function(entry) {
-    return showSsh || entry.group !== "sshAgent"
+// The settings screen's top level: the categories it offers, in order.
+function settingsCategories(deps, checked) {
+  return SETTINGS_GROUPS.filter(function(group) {
+    return settingsGroupShown(group.id, deps, checked)
   })
-
-  var out = []
-  var seen = {}
-  for (var i = 0; i < rows.length; i++) {
-    var entry = rows[i]
-    if (!seen[entry.group]) {
-      seen[entry.group] = true
-      out.push({
-        kind: "group",
-        group: entry.group,
-        label: groupLabelFor(entry.group)
-      })
-    }
-    entry.kind = "setting"
-    // The heading row replaces the old label field.
-    entry.groupLabel = ""
-    // Lets a group's extra block (SSH status and routing) attach to its end.
-    entry.lastInGroup = (i + 1 >= rows.length) || rows[i + 1].group !== entry.group
-    out.push(entry)
-  }
-  return out
 }
 
-function groupLabelFor(id) {
-  for (var i = 0; i < SETTINGS_GROUPS.length; i++) {
-    if (SETTINGS_GROUPS[i].id === id) return SETTINGS_GROUPS[i].label
+function settingsGroup(id) {
+  return findBy(SETTINGS_GROUPS, "id", id)
+}
+
+// The rows of one category page, in schema order: none for the top level ("")
+// or a category not offered.
+// `on`, when given, holds the current values of the settings rows name as
+// `shownWith`: a row whose setting is off there is left out. Without it,
+// every row of the page.
+function pageSettings(page, deps, checked, on) {
+  if (!settingsGroup(page) || !settingsGroupShown(page, deps, checked)) return []
+  return SETTINGS_SCHEMA.filter(function(entry) {
+    return entry.group === page && (!on || !entry.shownWith || on[entry.shownWith] === true)
+  })
+}
+
+// The short state shown beside a category on the top level, so the common
+// questions (what unlocks it, when it locks, is the agent on) need no page.
+// `value(key)` reads a setting as its toggle shows it.
+function settingsCategoryStatus(id, value, updateVersion) {
+  switch (id) {
+    case "unlock": {
+      var methods = [["pinUnlock", "PIN"], ["fingerprintUnlock", "fingerprint"],
+        ["fidoUnlock", "FIDO2"]]
+      var on = methods.filter(function(m) { return value(m[0]) }).map(function(m) { return m[1] })
+      if (on.length > 2) return on.length + " methods"
+      return on.length ? on.join(", ") : "Password only"
+    }
+    case "locking": {
+      var lock = Number(value("autoLockMinutes"))
+      return lock > 0 ? "After " + lock + " min" : "Never auto-locks"
+    }
+    case "keys":
+      return value("autoTypeEnabled") ? "Auto-type on" : ""
+    case "sync": {
+      var sync = Number(value("autoSyncMinutes"))
+      return sync > 0 ? "Every " + sync + " min" : "Off"
+    }
+    case "sshAgent":
+      return value("sshAgentEnabled") ? "On" : "Off"
+    case "secretInjection":
+      return value("secretInjectionEnabled") ? "On" : "Off"
+    case "about":
+      return updateVersion ? "Update available" : ""
   }
   return ""
 }
 
 function settingSchemaEntry(key) {
-  for (var i = 0; i < SETTINGS_SCHEMA.length; i++) {
-    if (SETTINGS_SCHEMA[i].key === key) return SETTINGS_SCHEMA[i]
-  }
-  return null
+  return findBy(SETTINGS_SCHEMA, "key", key)
 }
 
 // Integer settings read from shell.json, which nothing validates. Unreadable
@@ -7427,6 +9686,223 @@ function settingWriteCommand(key, value, type) {
   var script = "omarchy bar set io.github.elevate08.qs-bitwarden-cli "
     + shellQuote(String(key)) + " " + shellQuote(raw) + " --json | head -c " + MAX_MISC_BYTES
   return ["bash", "-c", cappedScript(script, MAX_STDERR_BYTES)]
+}
+
+// -------------------------------------------------------------------------
+// Version and update notice
+// -------------------------------------------------------------------------
+//
+// The plugin is a git clone (`omarchy plugin add`), so its own directory says
+// where the running copy came from. The release check is one curl a day, and
+// only while "Check for updates" is on.
+var PLUGIN_ID = "io.github.elevate08.qs-bitwarden-cli"
+var UPDATE_CHECK_URL = "https://api.github.com/repos/Elevate08/qs-bitwarden-cli/releases/latest"
+var UPDATE_CHECK_INTERVAL_MS = 24 * 60 * 60 * 1000
+var UPDATE_CHECK_TIMEOUT_SECS = 10
+var UPDATE_CHECK_MAX_BYTES = 256 * 1024
+var RELEASE_BRANCHES = ["master"]
+
+// Semantic version -> { major, minor, patch, pre: [identifier...] }, or null.
+// A leading "v" and +build metadata are accepted; numbers are capped at 9
+// digits so they compare exactly.
+function parseSemver(raw) {
+  if (typeof raw !== "string" || raw.length > 64) return null
+  var m = raw.trim().match(/^v?(\d{1,9})\.(\d{1,9})\.(\d{1,9})(?:-([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/)
+  if (!m) return null
+  // No leading zeros in the numbers (SemVer 2.0.0), as in the identifiers.
+  for (var n = 1; n <= 3; n++) if (m[n].length > 1 && m[n][0] === "0") return null
+  var pre = m[4] ? m[4].split(".") : []
+  for (var i = 0; i < pre.length; i++) {
+    if (/^\d+$/.test(pre[i]) && pre[i].length > 1 && pre[i][0] === "0") return null
+    if (/^\d+$/.test(pre[i]) && pre[i].length > 9) return null
+  }
+  return { major: Number(m[1]), minor: Number(m[2]), patch: Number(m[3]), pre: pre }
+}
+
+function semverString(v) {
+  if (!v) return ""
+  return v.major + "." + v.minor + "." + v.patch + (v.pre.length ? "-" + v.pre.join(".") : "")
+}
+
+// -1, 0 or 1; null when either side is malformed. A prerelease sorts before
+// its release, and identifiers compare as SemVer 2.0.0 says (numbers below
+// words, a longer list above its prefix).
+function compareSemver(a, b) {
+  var x = parseSemver(a)
+  var y = parseSemver(b)
+  if (!x || !y) return null
+  var nx = [x.major, x.minor, x.patch]
+  var ny = [y.major, y.minor, y.patch]
+  for (var i = 0; i < 3; i++) {
+    if (nx[i] !== ny[i]) return nx[i] < ny[i] ? -1 : 1
+  }
+  if (!x.pre.length && !y.pre.length) return 0
+  if (!x.pre.length) return 1
+  if (!y.pre.length) return -1
+  for (var j = 0; j < Math.min(x.pre.length, y.pre.length); j++) {
+    var p = x.pre[j]
+    var q = y.pre[j]
+    var pn = /^\d+$/.test(p)
+    var qn = /^\d+$/.test(q)
+    if (pn && qn) {
+      if (Number(p) !== Number(q)) return Number(p) < Number(q) ? -1 : 1
+    } else if (pn !== qn) {
+      return pn ? -1 : 1
+    } else if (p !== q) {
+      return p < q ? -1 : 1
+    }
+  }
+  if (x.pre.length === y.pre.length) return 0
+  return x.pre.length < y.pre.length ? -1 : 1
+}
+
+// Argv (the plugin directory is a positional parameter, never spliced into the
+// script) that prints key=value lines: version, branch, commit, dirty, terminal.
+function pluginVersionProbeCommand(dir) {
+  var script = "d=$1; [ -d \"$d\" ] || exit 0; export GIT_OPTIONAL_LOCKS=0; "
+    + "v=$(sed -n 's/^ *\"version\": *\"\\([^\"]*\\)\".*/\\1/p' \"$d/manifest.json\" 2>/dev/null | head -n 1 | head -c 64); "
+    + "echo \"version=$v\"; "
+    + "if command -v omarchy-launch-floating-terminal-with-presentation >/dev/null 2>&1; then echo terminal=1; fi; "
+    // Only when the plugin directory is itself the repository, not a clone
+    // that happens to enclose it (a dotfiles repo over ~/.config).
+    + "top=$(git -C \"$d\" rev-parse --show-toplevel 2>/dev/null) || exit 0; "
+    + "[ \"$top\" = \"$(cd \"$d\" && pwd -P)\" ] || exit 0; "
+    + "echo \"branch=$(git -C \"$d\" symbolic-ref --short -q HEAD || echo HEAD)\"; "
+    + "echo \"commit=$(git -C \"$d\" rev-parse --short=7 HEAD 2>/dev/null)\"; "
+    + "if [ -n \"$(git -C \"$d\" status --porcelain --untracked-files=no 2>/dev/null | head -c 1)\" ]; then echo dirty=1; else echo dirty=0; fi"
+  return ["bash", "-c", cappedScript("{ " + script + "; } | head -c 4096", MAX_STDERR_BYTES), "bash", String(dir)]
+}
+
+// Untrusted text in, a small record out. `git` is false when the directory is
+// not a clone, `version` is "" when the manifest could not be read.
+function parsePluginVersionProbe(raw) {
+  var out = { version: "", git: false, branch: "", commit: "", dirty: false, terminal: false }
+  var lines = String(raw || "").split("\n")
+  for (var i = 0; i < lines.length; i++) {
+    var line = lines[i].trim()
+    var cut = line.indexOf("=")
+    if (cut < 0) continue
+    var key = line.slice(0, cut)
+    var value = line.slice(cut + 1)
+    if (key === "version") {
+      var v = parseSemver(value)
+      out.version = v ? semverString(v) : ""
+    } else if (key === "branch" && /^[A-Za-z0-9._\/-]{1,100}$/.test(value)) {
+      out.branch = value
+      out.git = true
+    } else if (key === "commit" && /^[0-9a-f]{7,40}$/.test(value)) {
+      out.commit = value
+    } else if (key === "dirty") {
+      out.dirty = value === "1"
+    } else if (key === "terminal") {
+      out.terminal = value === "1"
+    }
+  }
+  if (!out.commit) out.git = false
+  return out
+}
+
+// A release is a clean checkout of the release branch.
+function isReleaseBuild(info) {
+  return Boolean(info && info.git && !info.dirty && RELEASE_BRANCHES.indexOf(info.branch) >= 0)
+}
+
+// "1.13.0 (master @ abc1234)", "dev build (branch feat/x @ abc1234, uncommitted
+// changes)", or just the version when git cannot say.
+function versionLabel(info) {
+  if (!info) return ""
+  var version = info.version || "unknown version"
+  if (!info.git) return version
+  if (isReleaseBuild(info)) return version + " (" + info.branch + " @ " + info.commit + ")"
+  var where = info.branch === "HEAD" ? "detached HEAD" : "branch " + info.branch
+  return "dev build (" + where + " @ " + info.commit + (info.dirty ? ", uncommitted changes" : "") + ")"
+}
+
+function updateCheckCommand() {
+  // -q first: ignore ~/.curlrc. HTTPS only, also across redirects.
+  return ["curl", "-q", "-sS", "--proto", "=https", "--proto-redir", "=https", "--location", "--max-redirs", "3",
+    "--max-time", String(UPDATE_CHECK_TIMEOUT_SECS), "--connect-timeout", String(UPDATE_CHECK_TIMEOUT_SECS),
+    "--max-filesize", String(UPDATE_CHECK_MAX_BYTES),
+    "-H", "Accept: application/vnd.github+json", "-A", "qs-bitwarden-cli-update-check",
+    UPDATE_CHECK_URL]
+}
+
+// The release's version ("1.14.0"), from the API's JSON; "" for anything else,
+// a draft or a prerelease included.
+function parseLatestRelease(raw) {
+  var text = String(raw || "")
+  if (text.length === 0 || text.length > UPDATE_CHECK_MAX_BYTES) return ""
+  var data
+  try { data = JSON.parse(text) } catch (e) { return "" }
+  if (!data || typeof data !== "object" || data.draft === true || data.prerelease === true) return ""
+  var tag = data.tag_name
+  if (typeof tag !== "string" || tag.charAt(0) !== "v") return ""
+  var v = parseSemver(tag)
+  return v && !v.pre.length ? semverString(v) : ""
+}
+
+// Due when on and never checked, a day on, or the stored time is in the
+// future (a clock that was wrong).
+function updateCheckDue(enabled, state, nowMs) {
+  if (enabled !== true) return false
+  var at = state && typeof state === "object" ? Number(state.checkedAt) : 0
+  if (!isFinite(at) || at <= 0) return true
+  var now = Number(nowMs)
+  if (!isFinite(now)) return false
+  return at > now || now - at >= UPDATE_CHECK_INTERVAL_MS
+}
+
+// What a finished check stores: the time always (so a failure waits a day too),
+// the release only when one was read (else the previous one stays).
+function updateCheckRecord(previous, latest, nowMs) {
+  var prev = previous && typeof previous === "object" ? parseSemver(String(previous.latest || "")) : null
+  return { checkedAt: Number(nowMs) || 0, latest: latest || (prev ? semverString(prev) : "") }
+}
+
+// The newer release's version, or "". Never for a dev build, and never when
+// the installed version is the same, newer or unreadable.
+function updateAvailable(info, state, enabled) {
+  if (enabled !== true || !isReleaseBuild(info) || !state || typeof state !== "object") return ""
+  var latest = parseSemver(String(state.latest || ""))
+  if (!latest || latest.pre.length) return ""
+  return compareSemver(info.version, semverString(latest)) === -1 ? semverString(latest) : ""
+}
+
+// The last check lives in a small file beside the other plugin state, not in
+// shell.json: writing a setting reloads the shell, which would redraw the
+// panel under the user once a day.
+var UPDATE_CHECK_FILE = "update-check.json"
+var MAX_UPDATE_STATE_BYTES = 1024
+
+function updateCheckReadCommand() {
+  return privateFileReadCommand(ASSOC_DIR, UPDATE_CHECK_FILE, MAX_UPDATE_STATE_BYTES, "")
+}
+
+// The record arrives on stdin (see updateCheckRecord()), never in the script.
+function updateCheckWriteCommand() {
+  return privateFileWriteCommand(ASSOC_DIR, UPDATE_CHECK_FILE, "update-check", MAX_UPDATE_STATE_BYTES)
+}
+
+// Stored text in, { checkedAt, latest } out; null for anything unusable.
+function parseUpdateCheckState(raw) {
+  var text = String(raw || "")
+  if (text === "" || text.length > MAX_UPDATE_STATE_BYTES) return null
+  var data
+  try { data = JSON.parse(text) } catch (e) { return null }
+  if (!data || typeof data !== "object" || Array.isArray(data)) return null
+  var at = Number(data.checkedAt)
+  if (!isFinite(at) || at <= 0) return null
+  var v = parseSemver(typeof data.latest === "string" ? data.latest : "")
+  return { checkedAt: at, latest: v && !v.pre.length ? semverString(v) : "" }
+}
+
+function pluginUpdateCommandText() {
+  return "omarchy plugin update " + PLUGIN_ID
+}
+
+// The command, in Omarchy's floating terminal.
+function pluginUpdateLaunchCommand() {
+  return ["omarchy-launch-floating-terminal-with-presentation", pluginUpdateCommandText()]
 }
 
 // -------------------------------------------------------------------------
@@ -7485,9 +9961,7 @@ var GENERATOR_LIMITS = {
 }
 
 function generatorDefaults() {
-  var out = {}
-  for (var k in GENERATOR_DEFAULTS) out[k] = GENERATOR_DEFAULTS[k]
-  return out
+  return shallowCopy(GENERATOR_DEFAULTS)
 }
 
 function clampInt(value, limit) {
@@ -7566,15 +10040,14 @@ function restoreGeneratorOptions(raw) {
 // and answers in ~2 ms. It runs with no session, so it holds a locked vault.
 //
 // It listens on a Unix socket in the private runtime directory (0700), not on
-// a loopback port: a port is open to every local user, who could POST
-// /unlock to guess the master password (no second factor, no lockout) and
-// read /status (the account email and user id). A logged-out `bw serve` on
-// an empty data directory would avoid holding the account at all, but bw
-// 2026.2.0 refuses to start one ("You are not logged in."), so it runs in the
-// account's own data directory and the socket's directory is what keeps
-// other users out. `unix://` hostnames are handled by bw's serve command
-// (2026.2.0); a bw that cannot bind one exits, and the panel falls back to
-// `bw generate` (generatorServeExitAction()).
+// a loopback port: a port is open to every local user, who could POST /unlock
+// to guess the master password (no second factor, no lockout) and read /status
+// (the account email and user id). bw 2026.2.0 refuses to serve logged out on
+// an empty data directory ("You are not logged in."), so it runs in the
+// account's own data directory and the socket's directory is what keeps other
+// users out. `unix://` hostnames are handled by bw's serve command (2026.2.0);
+// a bw that cannot bind one exits, and the panel falls back to `bw generate`
+// (generatorServeExitAction()).
 var GENERATE_SOCKET_NAME = "generator.sock"
 // The request line's host; the socket is what is connected to.
 var GENERATE_HOST = "localhost"
@@ -7678,12 +10151,7 @@ function generateServeUrl(opts) {
 
 // { success: true, data: { data: "<password>" } } on the way out.
 function parseServeGenerated(raw) {
-  var parsed = null
-  try {
-    parsed = JSON.parse(raw)
-  } catch (e) {
-    return ""
-  }
+  var parsed = parseJsonObject(raw)
   if (!parsed || parsed.success !== true || !parsed.data) return ""
   return String(parsed.data.data || "")
 }
@@ -7764,7 +10232,7 @@ function buildSendPayload(name, text, hidden, deleteInDays, maxAccessCount, pass
   var deletion = new Date(Date.now() + days * 24 * 60 * 60 * 1000).toISOString()
 
   var max = Number(maxAccessCount)
-  var payload = {
+  return {
     object: "send",
     name: String(name || "").trim() || "Untitled Send",
     notes: notes && String(notes).trim() ? String(notes).trim() : null,
@@ -7779,7 +10247,102 @@ function buildSendPayload(name, text, hidden, deleteInDays, maxAccessCount, pass
     disabled: false,
     hideEmail: false
   }
-  return payload
+}
+
+// "Share via Send": a text Send made from a vault item.
+//
+// One table drives the confirmation's wording, the secrets read and the draft,
+// so the question cannot under-describe what is pulled. `keys` are the secret
+// field names (detailSecretValue()) the draft needs; everything else in it is
+// public. TOTP keys, custom fields, a login's notes, an identity's government
+// numbers and an SSH private key are never offered.
+function shareSendOptions(item) {
+  if (!item || typeof item !== "object" || isPendingItemId(item.id)) return []
+  var type = Number(item.typeCode || 1)
+  var hasNotes = Boolean(item.hasNotes) || Boolean(item.notes)
+  var out = []
+  var option = function(id, label, includes, keys) {
+    out.push({ id: id, label: label, includes: includes, keys: keys })
+  }
+  if (type === 1) {
+    var hasPassword = item.hasPassword !== undefined ? Boolean(item.hasPassword) : Boolean(item.password)
+    var parts = []
+    if (item.username) parts.push("username")
+    if (hasPassword) parts.push("password")
+    if (toList(item.uris).length > 0) parts.push("website")
+    if (hasPassword) option("password", "Password only", "the password", ["password"])
+    if (parts.length > (hasPassword ? 1 : 0)) {
+      option("login", "Login details", parts.join(", "), hasPassword ? ["password"] : [])
+    }
+  } else if (type === 2) {
+    if (hasNotes) option("note", "Confirm Share", "the note text", ["notes"])
+  } else if (type === 3 && item.card) {
+    var cardKeys = []
+    if (item.card.number) cardKeys.push("cardNumber")
+    if (item.card.code) cardKeys.push("cardCode")
+    option("card", "Confirm Share", "cardholder, brand, number, expiry and security code", cardKeys)
+  } else if (type === 4 && item.identity) {
+    option("identity", "Confirm Share",
+      "name, username, company, email, phone and address (no SSN, passport or licence number)", [])
+  } else if (type === 5) {
+    if (item.publicKey || item.fingerprint) {
+      option("sshPublic", "Confirm Share", "the public key and fingerprint only", [])
+    }
+  }
+  return out
+}
+
+// { name, text } for the Send form, or null if there is nothing to send or a
+// secret the scope needs is missing. Secret values come only from `secrets`
+// (by field name): `item` may hold stand-ins for them.
+function buildItemSendDraft(item, secrets, scope) {
+  var chosen = findBy(shareSendOptions(item), "id", scope)
+  if (!chosen) return null
+  var held = secrets || {}
+  for (var k = 0; k < chosen.keys.length; k++) {
+    if (!held[chosen.keys[k]]) return null
+  }
+  var secret = function(key) { return chosen.keys.indexOf(key) >= 0 ? String(held[key]) : "" }
+  var lines = []
+  var line = function(label, value) { if (value) lines.push(label + ": " + value) }
+  var text = ""
+  if (scope === "password") {
+    text = secret("password")
+  } else if (scope === "note") {
+    text = secret("notes")
+  } else if (scope === "login") {
+    line("Username", item.username)
+    line("Password", secret("password"))
+    var uris = toList(item.uris)
+    for (var u = 0; u < uris.length; u++) line("Website", uris[u])
+  } else if (scope === "card") {
+    var card = item.card
+    line("Cardholder", card.cardholderName)
+    line("Brand", card.brand)
+    line("Number", secret("cardNumber"))
+    line("Expiry", nonEmptyParts([card.expMonth, card.expYear]).join("/"))
+    line("Security code", secret("cardCode"))
+  } else if (scope === "identity") {
+    var id = item.identity
+    line("Name", identityFullName(id))
+    line("Username", id.username)
+    line("Company", id.company)
+    line("Email", id.email)
+    line("Phone", id.phone)
+    line("Address", nonEmptyParts([id.address1, id.address2, id.address3, id.city,
+      id.state, id.postalCode, id.country]).join(", "))
+  } else if (scope === "sshPublic") {
+    line("Public key", item.publicKey)
+    line("Fingerprint", item.fingerprint)
+  }
+  if (!text) text = lines.join("\n")
+  if (!text) return null
+  return { name: String(item.name || "").trim() || "Shared item", text: text }
+}
+
+// A shared secret expires quickly unless the user raises these in the form.
+function shareSendDefaults() {
+  return { hidden: true, days: 1, maxAccess: 1 }
 }
 
 function parseSends(raw) {
@@ -7843,10 +10406,8 @@ function sendAccessLabel(send) {
 
 // The text a kit control (Ui.Button, its tooltip) is handed for vault data.
 // Omarchy 4.0.4's kit draws those labels with Text.PlainText, so the value is
-// passed unchanged: the HTML-escaped <span> this used to return for text
-// with "<" or "&" was drawn literally ("<span ...>Bills &amp; Banking</span>").
-// The plugin's own Text elements pin PlainText too; rich-text.test.js checks
-// both.
+// passed unchanged: an HTML-escaped <span> would be drawn literally. The
+// plugin's own Text elements pin PlainText too; rich-text.test.js checks both.
 function plainLabel(value) {
   return (value === undefined || value === null) ? "" : String(value)
 }
@@ -7927,4 +10488,667 @@ function presenterIndex(views, focusedScreen) {
     }
   }
   return 0
+}
+
+// Filter cycling
+//
+// The option after (delta 1) or before (delta -1) the active one in a filter
+// drawer's list (Service.filterOptions(): { id, active }), wrapping at the
+// ends. Same walk as cycleCategory() for Tab: an unmatched active option
+// counts as the first. Returns the option's id, or "" for an empty list.
+function nextFilterOptionId(options, delta) {
+  var list = options || []
+  if (list.length === 0) return ""
+  var current = 0
+  for (var i = 0; i < list.length; i++) {
+    if (list[i] && list[i].active) { current = i; break }
+  }
+  var step = delta < 0 ? -1 : 1
+  var next = (current + step + list.length) % list.length
+  return list[next].id
+}
+
+// -------------------------------------------------------------------------
+// Watchtower: vault health audit and breach check
+// -------------------------------------------------------------------------
+//
+// With the vault helper up the audit runs there (vault/src/audit.rs) and the
+// panel gets ids and findings only. A vault held in the shell (no helper,
+// allowVaultWithoutHelper) is audited here by auditItems(), which mirrors the
+// helper line for line: ASCII-only lowercasing, code-point lengths, integer
+// thresholds and UTC dates, so both give the same report
+// (tests/watchtower.test.js runs them side by side).
+
+// vault/src/audit.rs COMMON_PASSWORDS, the same list in the same order.
+var COMMON_PASSWORDS = [
+  "123456", "123456789", "12345678", "1234567890", "12345", "1234567", "1234", "111111",
+  "000000", "123123", "654321", "666666", "121212", "112233", "123321", "7777777", "555555",
+  "987654321", "159753", "1q2w3e4r", "1qaz2wsx", "qazwsx", "123qwe", "abc123", "password",
+  "qwerty", "qwertyuiop", "asdfgh", "zxcvbnm", "letmein", "welcome", "admin", "login",
+  "master", "dragon", "monkey", "shadow", "sunshine", "princess", "football", "baseball",
+  "soccer", "hockey", "iloveyou", "superman", "batman", "trustno1", "starwars", "freedom",
+  "whatever", "secret", "hunter", "hunter2", "killer", "jordan", "michael", "charlie",
+  "jessica", "ashley", "thomas", "daniel", "andrew", "robert", "george", "pepper", "ginger",
+  "cheese", "cookie", "flower", "banana", "orange", "purple", "summer", "winter", "spring",
+  "autumn", "computer", "internet", "matrix", "access", "changeme", "default", "guest",
+  "mustang", "harley", "tigger", "buster", "maggie", "biteme", "yankees", "thunder",
+  "taylor", "austin", "dallas", "chelsea", "nicole", "amanda", "joshua", "matthew",
+  "jennifer", "michelle", "ranger", "passw0rd", "bitwarden", "love", "pass", "test"
+]
+var AUDIT_KEYBOARD_ROWS = ["qwertyuiop", "asdfghjkl", "zxcvbnm", "1234567890"]
+var AUDIT_EXPIRY_WARNING_DAYS = 60
+var AUDIT_POOL_MILLIBITS = { 10: 3322, 26: 4700, 33: 5044, 36: 5170, 43: 5426, 52: 5700, 59: 5883,
+  62: 5954, 69: 6109, 85: 6409, 95: 6570 }
+
+function auditLower(c) { return c >= "A" && c <= "Z" ? c.toLowerCase() : c }
+
+function auditUnleet(c) {
+  switch (c) {
+    case "0": return "o"
+    case "1": case "!": return "i"
+    case "3": return "e"
+    case "4": case "@": return "a"
+    case "5": case "$": return "s"
+    case "7": return "t"
+  }
+  return c
+}
+
+function auditIsAlnum(c) { return /^[A-Za-z0-9]$/.test(c) }
+
+function auditMarkWord(hay, needle, covered) {
+  if (needle.length === 0 || needle.length > hay.length) return false
+  var found = false
+  for (var start = 0; start + needle.length <= hay.length; start++) {
+    var same = true
+    for (var k = 0; k < needle.length && same; k++) same = hay[start + k] === needle[k]
+    if (!same) continue
+    for (k = 0; k < needle.length; k++) covered[start + k] = true
+    found = true
+  }
+  return found
+}
+
+// audit.rs mark_runs(): each run of at least `min` whose every step is the same.
+function auditMarkRuns(hay, min, covered, step) {
+  var found = false
+  var start = 0
+  while (start < hay.length) {
+    var end = start + 1
+    var direction = null
+    while (end < hay.length) {
+      var d = step(hay[end - 1], hay[end])
+      if (d === null || (direction !== null && d !== direction)) break
+      direction = d
+      end++
+    }
+    if (end - start >= min) {
+      for (var k = start; k < end; k++) covered[k] = true
+      found = true
+      start = end
+    } else {
+      start++
+    }
+  }
+  return found
+}
+
+function auditAlphabetStep(a, b) {
+  if (!auditIsAlnum(a) || !auditIsAlnum(b)) return null
+  var d = b.charCodeAt(0) - a.charCodeAt(0)
+  return d === 1 || d === -1 ? d : null
+}
+
+function auditKeyboardStep(a, b) {
+  for (var r = 0; r < AUDIT_KEYBOARD_ROWS.length; r++) {
+    var i = AUDIT_KEYBOARD_ROWS[r].indexOf(a)
+    var j = AUDIT_KEYBOARD_ROWS[r].indexOf(b)
+    if (i === -1 || j === -1) continue
+    if (j - i === 1 || j - i === -1) return j - i
+  }
+  return null
+}
+
+function auditRepeatStep(a, b) { return a === b ? 0 : null }
+
+function auditMarkYears(hay, covered) {
+  var found = false
+  for (var start = 0; start + 3 < hay.length; start++) {
+    var w = hay.slice(start, start + 4)
+    if (w.every(function(c) { return c >= "0" && c <= "9" })
+        && ((w[0] === "1" && w[1] === "9") || (w[0] === "2" && w[1] === "0"))) {
+      for (var k = 0; k < 4; k++) covered[start + k] = true
+      found = true
+    }
+  }
+  return found
+}
+
+// audit.rs uri_host(): no scheme, user, port or path; ASCII-lowercased.
+function auditUriHost(uri) {
+  var rest = String(uri || "").trim()
+  var at = rest.indexOf("://")
+  if (at !== -1) rest = rest.slice(at + 3)
+  var end = rest.search(/[\/?#]/)
+  var authority = end === -1 ? rest : rest.slice(0, end)
+  var user = authority.lastIndexOf("@")
+  if (user !== -1) authority = authority.slice(user + 1)
+  var host
+  if (authority.charAt(0) === "[") {
+    var close = authority.indexOf("]")
+    host = close === -1 ? authority : authority.slice(0, close + 1)
+  } else {
+    host = authority.split(":")[0]
+  }
+  return host.replace(/[A-Z]/g, function(c) { return c.toLowerCase() })
+}
+
+function auditSiteLabel(host) {
+  var labels = String(host).split(".").filter(function(l) { return l !== "" })
+  if (labels.length === 0) return ""
+  return labels.length === 1 ? labels[0] : labels[labels.length - 2]
+}
+
+// A website over plain HTTP, other than this machine.
+function isInsecureUri(uri) {
+  var trimmed = String(uri || "").trim()
+  if (trimmed.length < 7 || trimmed.slice(0, 7).toLowerCase() !== "http://") return false
+  var host = auditUriHost(trimmed)
+  return !(host === "" || host === "localhost" || /\.localhost$/.test(host)
+    || host.indexOf("127.") === 0 || host === "[::1]")
+}
+
+function auditTier(score) {
+  return score <= 1 ? "weak" : score === 2 ? "fair" : score === 3 ? "good" : "strong"
+}
+
+// audit.rs strength(): { score 0-4, reasons }.
+function passwordStrength(password, username, hosts) {
+  var original = Array.from(String(password || ""))
+  var low = original.map(auditLower)
+  var plain = low.map(auditUnleet)
+  var len = original.length
+  var lowers = false, uppers = false, digits = false, others = false
+  original.forEach(function(c) {
+    if (c >= "a" && c <= "z") lowers = true
+    else if (c >= "A" && c <= "Z") uppers = true
+    else if (c >= "0" && c <= "9") digits = true
+    else others = true
+  })
+  var pool = (lowers ? 26 : 0) + (uppers ? 26 : 0) + (digits ? 10 : 0) + (others ? 33 : 0)
+  var classes = [lowers, uppers, digits, others].filter(Boolean).length
+
+  var trimmedLen = 0
+  for (var i = low.length - 1; i >= 0; i--) {
+    if (/^[a-z]$/.test(low[i])) { trimmedLen = i + 1; break }
+  }
+  var lowText = low.join(""), plainText = plain.join(""), trimmedText = plain.slice(0, trimmedLen).join("")
+  var common = COMMON_PASSWORDS.some(function(w) {
+    return w === lowText || w === plainText || (trimmedLen > 0 && w === trimmedText)
+  })
+
+  var covered = original.map(function() { return false })
+  var words = false
+  COMMON_PASSWORDS.forEach(function(w) {
+    if (w.length >= 4 && /^[a-z]+$/i.test(w) && auditMarkWord(plain, Array.from(w), covered)) words = true
+  })
+
+  var name = Array.from(String(username || "")).map(auditLower)
+  var localLen = name.indexOf("@") === -1 ? name.length : name.indexOf("@")
+  var named = false
+  ;[name, name.slice(0, localLen)].forEach(function(token) {
+    if (token.length < 3) return
+    if (auditMarkWord(low, token, covered)) named = true
+    if (auditMarkWord(plain, token, covered)) named = true
+  })
+
+  var sited = false
+  ;(hosts || []).forEach(function(host) {
+    var label = Array.from(auditSiteLabel(host))
+    if (label.length < 3) return
+    if (auditMarkWord(low, label, covered)) sited = true
+    if (auditMarkWord(plain, label, covered)) sited = true
+  })
+
+  var patterned = auditMarkRuns(low, 4, covered, auditAlphabetStep)
+  patterned = auditMarkRuns(low, 4, covered, auditKeyboardStep) || patterned
+  patterned = auditMarkRuns(low, 3, covered, auditRepeatStep) || patterned
+  patterned = auditMarkYears(low, covered) || patterned
+
+  var effective = 0
+  for (i = 0; i < len; i++) {
+    if (!covered[i] || i === 0 || !covered[i - 1]) effective++
+  }
+  var bits = effective * (AUDIT_POOL_MILLIBITS[pool] || 0)
+  var score = bits < 28000 ? 0 : bits < 36000 ? 1 : bits < 50000 ? 2 : bits < 64000 ? 3 : 4
+
+  var reasons = []
+  if (len < 8) { reasons.push("Too short"); score = Math.min(score, 1) }
+  if (common) { reasons.push("Common password"); score = 0 }
+  else if (words) reasons.push("Common word")
+  if (named) { reasons.push("Contains username"); score = Math.min(score, 2) }
+  if (sited) { reasons.push("Contains site name"); score = Math.min(score, 2) }
+  if (patterned) reasons.push("Common pattern")
+  if (classes === 1) {
+    reasons.push("Single character class")
+    if (len < 16) score = Math.min(score, 2)
+  }
+  return { score: score, tier: auditTier(score), reasons: reasons }
+}
+
+function auditDaysFromCivil(year, month, day) {
+  var y = month <= 2 ? year - 1 : year
+  var era = Math.floor(y / 400)
+  var yoe = y - era * 400
+  var doy = Math.floor((153 * (month > 2 ? month - 3 : month + 9) + 2) / 5) + day - 1
+  var doe = yoe * 365 + Math.floor(yoe / 4) - Math.floor(yoe / 100) + doy
+  return era * 146097 + doe - 719468
+}
+
+function auditDaysInMonth(year, month) {
+  if (month === 2) return (year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0)) ? 29 : 28
+  return [4, 6, 9, 11].indexOf(month) !== -1 ? 30 : 31
+}
+
+// Today in UTC, as the helper reads it: { year, month, day }.
+function auditToday(nowMs) {
+  var d = new Date(nowMs)
+  return { year: d.getUTCFullYear(), month: d.getUTCMonth() + 1, day: d.getUTCDate() }
+}
+
+function auditNumber(value) {
+  if (typeof value === "number") return Number.isInteger(value) ? value : null
+  if (typeof value !== "string") return null
+  var s = value.trim()
+  return s !== "" && s.length <= 4 && /^[0-9]+$/.test(s) ? Number(s) : null
+}
+
+function auditCardExpiry(card, today) {
+  if (!card || typeof card !== "object") return null
+  var month = auditNumber(card.expMonth)
+  var year = auditNumber(card.expYear)
+  if (month === null || year === null || month < 1 || month > 12) return null
+  if (year < 100) year += 2000
+  var left = auditDaysFromCivil(year, month, auditDaysInMonth(year, month))
+    - auditDaysFromCivil(today.year, today.month, today.day)
+  var state = left < 0 ? "expired" : left <= AUDIT_EXPIRY_WARNING_DAYS ? "expiring" : ""
+  if (!state) return null
+  return { state: state, expiry: (month < 10 ? "0" : "") + month + "/" + year }
+}
+
+function auditText(item, path) {
+  var node = item
+  for (var i = 0; i < path.length; i++) {
+    if (!node || typeof node !== "object") return ""
+    node = node[path[i]]
+  }
+  return typeof node === "string" ? node : ""
+}
+
+function auditKind(item) {
+  return typeof item.type === "number" && Number.isInteger(item.type) && item.type >= 0 ? item.type : 0
+}
+
+function auditUris(item) {
+  var list = item.login && Array.isArray(item.login.uris) ? item.login.uris : []
+  return list.filter(function(e) { return e && typeof e.uri === "string" }).map(function(e) { return e.uri })
+}
+
+function auditLogins(items) {
+  var out = []
+  items.forEach(function(item, at) {
+    if (!item || typeof item !== "object" || auditKind(item) !== 1) return
+    var password = auditText(item, ["login", "password"])
+    if (password !== "") out.push({ at: at, password: password })
+  })
+  return out
+}
+
+// audit.rs audit(): the same report from whole items (rawObject) held here.
+function auditItems(items, today) {
+  var list = Array.isArray(items) ? items : []
+  var logins = auditLogins(list)
+  var byPassword = {}
+  var groups = []
+  logins.forEach(function(login) {
+    var key = "\u0000" + login.password
+    if (!byPassword[key]) { byPassword[key] = []; groups.push(byPassword[key]) }
+    byPassword[key].push(login.at)
+  })
+  byPassword = null
+  var reuse = {}
+  groups.filter(function(g) { return g.length > 1 })
+    .sort(function(a, b) { return a[0] - b[0] })
+    .forEach(function(members, n) {
+      members.forEach(function(at) { reuse[at] = { group: n + 1, count: members.length } })
+    })
+
+  var counts = { expired: 0, expiring: 0, insecure: 0, no2fa: 0, reused: 0, weak: 0 }
+  var found = []
+  list.forEach(function(item, at) {
+    if (!item || typeof item !== "object" || typeof item.id !== "string") return
+    var issues = []
+    var entry = {}
+    var kind = auditKind(item)
+    if (kind === 1) {
+      var password = auditText(item, ["login", "password"])
+      var links = auditUris(item)
+      if (password !== "") {
+        var rated = passwordStrength(password, auditText(item, ["login", "username"]), links.map(auditUriHost))
+        if (reuse[at]) {
+          issues.push("reused")
+          entry.reuseGroup = reuse[at].group
+          entry.reuseCount = reuse[at].count
+        }
+        if (rated.score <= 1) issues.push("weak")
+        entry.strength = rated
+        if (auditText(item, ["login", "totp"]) === "") issues.push("no2fa")
+      }
+      var insecure = links.filter(isInsecureUri).length
+      if (insecure > 0) {
+        issues.push("insecure")
+        entry.insecureUris = insecure
+      }
+    } else if (kind === 3) {
+      var expiry = auditCardExpiry(item.card, today)
+      if (expiry) {
+        issues.push(expiry.state)
+        entry.expiry = expiry.expiry
+      }
+    }
+    if (issues.length === 0) return
+    issues.forEach(function(issue) { counts[issue] += 1 })
+    entry.id = item.id
+    entry.issues = issues
+    found.push(entry)
+  })
+  return { scanned: list.length, counts: counts, items: found }
+}
+
+// A report as either side gave it, or null if it is not one: the panel keeps
+// only what it draws.
+function parseAuditReport(value) {
+  if (!value || typeof value !== "object" || !Array.isArray(value.items)) return null
+  var items = []
+  value.items.forEach(function(entry) {
+    if (!entry || typeof entry.id !== "string" || !Array.isArray(entry.issues)) return
+    var strength = entry.strength && typeof entry.strength === "object" ? entry.strength : null
+    items.push({
+      id: entry.id,
+      issues: entry.issues.filter(function(i) { return typeof i === "string" }),
+      reuseGroup: Number(entry.reuseGroup) || 0,
+      reuseCount: Number(entry.reuseCount) || 0,
+      tier: strength ? String(strength.tier || "") : "",
+      reasons: strength && Array.isArray(strength.reasons) ? strength.reasons.map(String) : [],
+      insecureUris: Number(entry.insecureUris) || 0,
+      expiry: typeof entry.expiry === "string" ? entry.expiry : ""
+    })
+  })
+  return { scanned: Number(value.scanned) || 0, items: items }
+}
+
+// --- the breach check -------------------------------------------------------
+//
+// Have I Been Pwned's range API, by k-anonymity: only the first five hex
+// digits of a password's SHA-1 are sent, with padding asked for so the
+// answer's size says nothing either, and the full hash is compared locally
+// (in the helper when it is up). Run only when the user asks.
+
+var BREACH_RANGE_URL = "https://api.pwnedpasswords.com/range/"
+var BREACH_PREFIXES_ENV = "QSBW_HIBP_PREFIXES"
+// Prefixes per fetch: each padded answer is ~40 KiB, capped at
+// BREACH_RANGE_MAX_BYTES, so a batch's breachMatch line stays well inside the
+// helper's 4 MiB.
+var BREACH_BATCH = 16
+var BREACH_RANGE_MAX_BYTES = 131072
+var BREACH_TIMEOUT_SECS = 15
+
+function breachBatchSize() { return BREACH_BATCH }
+function breachPrefixesEnvVar() { return BREACH_PREFIXES_ENV }
+
+function isBreachPrefix(text) { return typeof text === "string" && /^[0-9A-F]{5}$/.test(text) }
+
+// One batch's fetch. The prefixes come in the environment and reach curl on
+// its stdin as a config line, so neither the shell's nor curl's argv holds
+// one. Each answer is headed `#PREFIX`; a failed one is `!PREFIX` instead.
+function breachRangeCommand() {
+  var script = "set -o pipefail; for p in $" + BREACH_PREFIXES_ENV + "; do "
+    + "case \"$p\" in [0-9A-F][0-9A-F][0-9A-F][0-9A-F][0-9A-F]) ;; *) continue;; esac; "
+    + "if out=\"$(printf 'url = \"" + BREACH_RANGE_URL + "%s\"\\n' \"$p\" | curl -q -sS --fail -K - "
+    + "--proto =https --proto-redir =https --max-redirs 0 --noproxy '' "
+    + "--max-time " + BREACH_TIMEOUT_SECS + " --connect-timeout " + BREACH_TIMEOUT_SECS + " "
+    + "--max-filesize " + BREACH_RANGE_MAX_BYTES + " -H 'Add-Padding: true' -A qs-bitwarden-cli-breach-check "
+    + "| head -c " + (BREACH_RANGE_MAX_BYTES + 1) + ")\" && [ \"${#out}\" -le " + BREACH_RANGE_MAX_BYTES + " ]; "
+    + "then printf '#%s\\n%s\\n' \"$p\" \"$out\"; else printf '!%s\\n' \"$p\"; fi; done"
+  return ["bash", "-c", script]
+}
+
+// { ranges: { PREFIX: body }, failed: [PREFIX] } for the prefixes asked.
+function parseBreachRanges(text, asked) {
+  var wanted = {}
+  ;(asked || []).forEach(function(p) { if (isBreachPrefix(p)) wanted[p] = true })
+  var ranges = {}
+  var failed = []
+  var current = ""
+  String(text || "").split("\n").forEach(function(line) {
+    var head = line.replace(/\r$/, "")
+    if (/^[#!][0-9A-F]{5}$/.test(head)) {
+      current = head.charAt(0) === "#" && wanted[head.slice(1)] ? head.slice(1) : ""
+      if (current) ranges[current] = ""
+      else if (wanted[head.slice(1)]) failed.push(head.slice(1))
+      return
+    }
+    if (current) ranges[current] += line + "\n"
+  })
+  Object.keys(wanted).forEach(function(p) {
+    if (ranges[p] === undefined && failed.indexOf(p) === -1) failed.push(p)
+  })
+  return { ranges: ranges, failed: failed }
+}
+
+// SHA-1 (FIPS 180-4) of a string's UTF-8, as 40 uppercase hex digits: for a
+// vault held in the shell, where there is no helper to hash in.
+function sha1Hex(text) {
+  var bytes = []
+  var s = String(text)
+  for (var i = 0; i < s.length; i++) {
+    var c = s.codePointAt(i)
+    if (c > 0xffff) i++
+    if (c < 0x80) bytes.push(c)
+    else if (c < 0x800) bytes.push(0xc0 | c >> 6, 0x80 | c & 63)
+    else if (c < 0x10000) bytes.push(0xe0 | c >> 12, 0x80 | c >> 6 & 63, 0x80 | c & 63)
+    else bytes.push(0xf0 | c >> 18, 0x80 | c >> 12 & 63, 0x80 | c >> 6 & 63, 0x80 | c & 63)
+  }
+  var bitLen = bytes.length * 8
+  bytes.push(0x80)
+  while (bytes.length % 64 !== 56) bytes.push(0)
+  for (i = 7; i >= 0; i--) bytes.push(i >= 4 ? 0 : (bitLen >>> (i * 8)) & 0xff)
+  var h = [0x67452301, 0xefcdab89, 0x98badcfe, 0x10325476, 0xc3d2e1f0]
+  var w = new Array(80)
+  for (var block = 0; block < bytes.length; block += 64) {
+    for (var t = 0; t < 16; t++) {
+      w[t] = (bytes[block + 4 * t] << 24) | (bytes[block + 4 * t + 1] << 16)
+        | (bytes[block + 4 * t + 2] << 8) | bytes[block + 4 * t + 3]
+    }
+    for (t = 16; t < 80; t++) {
+      var x = w[t - 3] ^ w[t - 8] ^ w[t - 14] ^ w[t - 16]
+      w[t] = (x << 1) | (x >>> 31)
+    }
+    var a = h[0], b = h[1], c2 = h[2], d = h[3], e = h[4]
+    for (t = 0; t < 80; t++) {
+      var f = t < 20 ? (b & c2) | (~b & d) : t < 40 ? b ^ c2 ^ d : t < 60 ? (b & c2) | (b & d) | (c2 & d) : b ^ c2 ^ d
+      var k = t < 20 ? 0x5a827999 : t < 40 ? 0x6ed9eba1 : t < 60 ? 0x8f1bbcdc : 0xca62c1d6
+      var tmp = (((a << 5) | (a >>> 27)) + f + e + k + w[t]) | 0
+      e = d; d = c2; c2 = (b << 30) | (b >>> 2); b = a; a = tmp
+    }
+    h[0] = (h[0] + a) | 0; h[1] = (h[1] + b) | 0; h[2] = (h[2] + c2) | 0
+    h[3] = (h[3] + d) | 0; h[4] = (h[4] + e) | 0
+  }
+  bytes.fill(0)
+  return h.map(function(v) { return ("00000000" + (v >>> 0).toString(16)).slice(-8) }).join("").toUpperCase()
+}
+
+// audit.rs breach_prefixes(), for a vault held in the shell.
+function breachPrefixesOf(items) {
+  var seen = {}
+  auditLogins(Array.isArray(items) ? items : []).forEach(function(login) {
+    seen[sha1Hex(login.password).slice(0, 5)] = true
+  })
+  return Object.keys(seen).sort()
+}
+
+// audit.rs parse_range(): `SUFFIX:COUNT` lines, or null.
+function parseBreachRange(body) {
+  var entries = []
+  var lines = String(body || "").split("\n")
+  for (var i = 0; i < lines.length; i++) {
+    var line = lines[i].replace(/\r$/, "")
+    if (line === "") continue
+    var m = /^([0-9A-Fa-f]{35}):([0-9]{1,19})$/.exec(line)
+    if (!m) return null
+    entries.push({ suffix: m[1].toUpperCase(), count: Number(m[2]) })
+  }
+  return entries.length > 0 ? entries : null
+}
+
+// audit.rs breach_match(), for a vault held in the shell.
+function breachMatchItems(items, ranges) {
+  var list = Array.isArray(items) ? items : []
+  var parsed = {}
+  Object.keys(ranges || {}).sort().forEach(function(prefix) {
+    var entries = isBreachPrefix(prefix) ? parseBreachRange(ranges[prefix]) : null
+    if (entries) parsed[prefix] = entries
+  })
+  var breached = []
+  auditLogins(list).forEach(function(login) {
+    var hash = sha1Hex(login.password)
+    var entries = parsed[hash.slice(0, 5)]
+    if (!entries) return
+    var count = 0
+    entries.forEach(function(e) { if (e.count > 0 && e.suffix === hash.slice(5)) count = Math.max(count, e.count) })
+    if (count > 0) breached.push({ id: list[login.at].id, count: count })
+  })
+  return { checked: Object.keys(parsed), breached: breached }
+}
+
+// --- the screen -------------------------------------------------------------
+
+// The tabs, in order. "all" is every critical finding; a missing second
+// factor is advice, so it has a tab of its own and is not counted there.
+var WATCHTOWER_FILTERS = [
+  { id: "all", label: "All issues" },
+  { id: "breached", label: "Breached" },
+  { id: "reused", label: "Reused" },
+  { id: "weak", label: "Weak" },
+  { id: "cards", label: "Expiring cards" },
+  { id: "insecure", label: "Unsecured HTTP" },
+  { id: "no2fa", label: "Missing 2FA" }
+]
+var WATCHTOWER_ORDER = ["breached", "reused", "weak", "expired", "insecure", "expiring", "no2fa"]
+
+function watchtowerFilters() { return WATCHTOWER_FILTERS }
+
+function watchtowerMatches(issues, filter) {
+  if (filter === "all") return issues.some(function(i) { return i !== "no2fa" })
+  if (filter === "cards") return issues.indexOf("expired") !== -1 || issues.indexOf("expiring") !== -1
+  return issues.indexOf(filter) !== -1
+}
+
+function formatThousands(n) {
+  var digits = String(Math.floor(Number(n) || 0))
+  var out = ""
+  for (var i = 0; i < digits.length; i++) {
+    if (i > 0 && (digits.length - i) % 3 === 0) out += ","
+    out += digits.charAt(i)
+  }
+  return out
+}
+
+function watchtowerBadge(issue, entry, breachCount) {
+  switch (issue) {
+    case "breached": return "Breached" + (breachCount > 0 ? " (" + formatThousands(breachCount) + " times)" : "")
+    case "reused": return "Reused on " + entry.reuseCount + " items"
+    case "weak": return "Weak" + (entry.reasons.length ? ": " + entry.reasons.join(", ") : "")
+    case "expired": return "Card expired " + entry.expiry
+    case "expiring": return "Card expires " + entry.expiry
+    case "insecure": return entry.insecureUris > 1 ? entry.insecureUris + " HTTP websites" : "HTTP website"
+    case "no2fa": return "No 2FA code"
+  }
+  return issue
+}
+
+// The rows a tab lists: each flagged item still in `items`, most severe
+// first, then by name. `breached` is { id: count } from the breach check.
+function watchtowerRows(report, items, breached, filter) {
+  var byId = {}
+  ;(items || []).forEach(function(item) { byId[String(item.id)] = item })
+  var hits = breached || {}
+  var entries = {}
+  ;((report && report.items) || []).forEach(function(entry) { entries[entry.id] = entry })
+  Object.keys(hits).forEach(function(id) {
+    if (!entries[id]) entries[id] = { id: id, issues: [], reuseGroup: 0, reuseCount: 0, tier: "", reasons: [], insecureUris: 0, expiry: "" }
+  })
+  var rows = []
+  Object.keys(entries).forEach(function(id) {
+    var item = byId[id]
+    if (!item) return
+    var entry = entries[id]
+    var issues = (hits[id] ? ["breached"] : []).concat(entry.issues)
+    if (!watchtowerMatches(issues, filter || "all")) return
+    issues.sort(function(a, b) { return WATCHTOWER_ORDER.indexOf(a) - WATCHTOWER_ORDER.indexOf(b) })
+    rows.push({
+      id: id,
+      item: item,
+      name: String(item.name || "Untitled"),
+      issues: issues,
+      badges: issues.map(function(issue) { return watchtowerBadge(issue, entry, Number(hits[id]) || 0) }),
+      tier: entry.tier,
+      rank: WATCHTOWER_ORDER.indexOf(issues[0]),
+      // A new password fixes these; the generator is offered for them.
+      rotatable: Number(item.typeCode) === 1
+        && issues.some(function(i) { return i === "breached" || i === "reused" || i === "weak" })
+    })
+  })
+  rows.sort(function(a, b) { return a.rank - b.rank || a.name.localeCompare(b.name) })
+  return rows
+}
+
+// { filterId: count } over the same rows the tabs list.
+function watchtowerCounts(report, items, breached) {
+  var counts = {}
+  WATCHTOWER_FILTERS.forEach(function(f) {
+    counts[f.id] = watchtowerRows(report, items, breached, f.id).length
+  })
+  return counts
+}
+
+// --- guided rotation ----------------------------------------------------------
+
+var ROTATION_PASSWORD_ENV = "QSBW_ROTATED_PASSWORD"
+
+function rotationPasswordEnvVar() { return ROTATION_PASSWORD_ENV }
+
+// `bw edit item` for a rotation: the item as the vault has it now (`bw get
+// item`), its password set from ROTATION_PASSWORD_ENV, which the helper fills
+// from the held secret, then the save every edit takes. Neither the item nor
+// the new password passes through the panel. `bw edit` moves the old
+// password into the history, as for any edit. Anything but a login, or no
+// password, fails before the save.
+function rotationSaveCommand(itemId) {
+  var prelude = ITEM_ENV + "=$(bw get item -- " + shellQuote(itemId) + " | head -c " + (MAX_DETAIL_BYTES + 1)
+    + " | jq -c " + shellQuote("if .type == 1 and (env." + ROTATION_PASSWORD_ENV + " | length) > 0"
+      + " then .login.password = env." + ROTATION_PASSWORD_ENV + " else error(\"not a login, or no new password\") end")
+    + ") || exit 1\n"
+    + "if [ \"${#" + ITEM_ENV + "}\" -gt " + MAX_DETAIL_BYTES + " ]; then exit 1; fi\n"
+  return savePipelineScript("bw edit item -- " + shellQuote(itemId), prelude)
+}
+
+// What "Copy, Save & Open Site" opens: the first website that can be opened, or "".
+function rotationSiteUrl(item) {
+  var uris = item && Array.isArray(item.uris) ? item.uris : []
+  for (var i = 0; i < uris.length; i++) {
+    var resolved = normalizeOpenableUrl(uris[i])
+    if (resolved.ok) return resolved.url
+  }
+  return ""
 }

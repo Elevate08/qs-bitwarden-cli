@@ -3,7 +3,7 @@
 # source and release workflow produced. Two independent checks:
 #
 #   --attestations  bin/SHA256SUMS, then GitHub's build-provenance attestation
-#                   for each of the six binaries (needs `gh`, signed in).
+#                   for each of the eight binaries (needs `gh`, signed in).
 #                   Covers released bytes: a commit whose helpers were rebuilt
 #                   after the last tag fails here until it is released.
 #   --rebuild       Rebuild from this checkout's HEAD in the digest-pinned image
@@ -17,7 +17,7 @@ set -euo pipefail
 REPO="Elevate08/qs-bitwarden-cli"
 SIGNER="$REPO/.github/workflows/release.yml"
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-HELPERS=(qs-bitwarden-ssh-agent qs-bitwarden-unlock-key qs-bitwarden-vault)
+HELPERS=(qs-bitwarden-ssh-agent qs-bitwarden-unlock-key qs-bitwarden-vault qs-bitwarden-run)
 ARCHES=(x86_64 aarch64)
 
 usage() {
@@ -26,7 +26,7 @@ Usage: scripts/verify-helpers.sh [--attestations] [--rebuild] [--arch x86_64|aar
 
   (no flags)      Both checks below.
   --attestations  sha256sum -c bin/SHA256SUMS, then `gh attestation verify` each
-                  bin/<arch>-linux/<helper> (all six) against this repository and
+                  bin/<arch>-linux/<helper> (all eight) against this repository and
                   its release.yml workflow, printing the tag and commit each
                   attestation names.
   --rebuild       scripts/build-agent.sh --arch ARCH --compare-tracked: rebuild in

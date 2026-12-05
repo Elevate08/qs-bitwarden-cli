@@ -18,9 +18,13 @@ ShellRoot {
     property bool opened: false
     property string screenName: "TEST-1"
     property var settings: ({ pinUnlock: true, fingerprintUnlock: false, fidoUnlock: false, rememberSession: Quickshell.env("QSBW_E2E_REMEMBER_SESSION") !== "0",
-                              autoLockMinutes: 0, lockOnScreenLock: false, lockOnSuspend: false,
+                              autoLockMinutes: 0, lockOnScreenLock: Quickshell.env("QSBW_E2E_LOCK_ON_SCREEN_LOCK") === "1",
+                              lockOnSuspend: false,
                               sshAgentEnabled: Quickshell.env("QSBW_E2E_SSH_AGENT") === "1",
-                              allowVaultWithoutHelper: Quickshell.env("QSBW_E2E_ALLOW_NO_HELPER") === "1" })
+                              allowVaultWithoutHelper: Quickshell.env("QSBW_E2E_ALLOW_NO_HELPER") === "1",
+                              bwCompileCache: Quickshell.env("QSBW_E2E_COMPILE_CACHE") === "1",
+                              secretInjectionEnabled: Quickshell.env("QSBW_E2E_SECRET_INJECTION") === "1",
+                              secretInjectionHeadlessUnlock: Quickshell.env("QSBW_E2E_HEADLESS_UNLOCK") === "1" })
     // Set by openAsking(): the next show asks pinentry inside it, before
     // `opened` reads true, as the unlock form does when a real popout shows.
     property bool askOnShow: false
@@ -41,7 +45,6 @@ ShellRoot {
     function syncLoginFields() {}
     function syncSensitiveFields() {}
     function revealListIndex(index) {}
-    function updateSettingsSticky() {}
   }
 
   Plugin.Service {
@@ -80,6 +83,10 @@ ShellRoot {
         pinUnlockError: vault.pinUnlockError, logoutPending: vault.logoutPending, opened: vault.opened,
         logoutCliDone: vault.logoutCliDone, logoutCredentialsDone: vault.logoutCredentialsDone,
         clearPending: vault.allCredentialsClearPending,
+        // Node's compile cache for bw: the directory bw is given ("" for
+        // none) and what the last check came to.
+        compileCache: vault.bwCompileCacheDir, compileCacheState: vault.bwCompileCacheState,
+        compileCacheChecks: vault.bwCompileCacheProbeSeq,
         // What the shell itself holds: the vault helper keeps the rest.
         helper: vault.vaultHelperState, helperWarning: vault.vaultHelperWarning, sessionHeld: vault.session === vault.heldSessionMarker,
         // Typed into pinentry, the shell never holds them: these stay empty.
@@ -103,10 +110,23 @@ ShellRoot {
         passwords: vault.items.map(function(i) { return i.password }),
         hasPasswords: vault.items.map(function(i) { return i.hasPassword }),
         ssh: { phase: vault.sshAgentPhase, keys: vault.sshAgentKeyCount, prompt: vault.sshPrompt !== null, unlock: vault.sshUnlockRequest !== null,
-               screenChecked: vault.screenLockCheckedAt > 0 }
+               screenChecked: vault.screenLockCheckedAt > 0 },
+        // qs-bitwarden-run's requests: the one held for an unlock (its
+        // helper id), how many wait on it, and the one on the card.
+        secret: { socket: vault.secretSocket.enabled === true, sent: vault.secretSocketSent,
+                  unlock: vault.secretUnlockRequest ? vault.secretUnlockRequest.id : null, held: vault.secretUnlockHeld,
+                  prompt: vault.secretPrompt ? vault.secretPrompt.id : null,
+                  // The ids the card offers to pick from, per item.
+                  candidates: vault.secretPrompt ? vault.secretPrompt.items.map(function(i) { return i.candidates }) : [],
+                  screenLocked: vault.screenIsLocked, screenCheckedAt: vault.screenLockCheckedAt }
       })
     }
     function open(): void { vault.open() }
+    // The compile-cache setting changed, as the bar pushes a changed entry.
+    function setCompileCache(on: bool): void {
+      view.settings = Object.assign({}, view.settings, { bwCompileCache: on })
+      vault.updateSettings(view.settings)
+    }
     function close(): void { vault.close() }
     // The panel opened on a locked vault, whose unlock form asks pinentry as
     // the popout shows (#132).
@@ -186,6 +206,13 @@ ShellRoot {
     function reveal(key: string): void { vault.toggleFieldReveal(key) }
     function copyField(key: string): void { vault.copyDetailField(key, key) }
     function approveSsh(seconds: int): void { vault.approveSshRequest(seconds) }
+    // The secret card's Approve once, and the unlock step's Not now.
+    function approveSecret(): void { vault.approveSecretRequest(false) }
+    function dismissSecretUnlock(): void { vault.denySecretUnlock() }
+    // A pick on the card among the items a name shares.
+    function pickSecret(index: int, id: string): void { vault.pickSecretCandidate(index, id) }
+    // A background refresh of the item list, as a sync ends with.
+    function reload(): void { vault.loadItems(false) }
     // A `bw status` check, as waking from sleep runs with the panel open.
     function refresh(): void { vault.refreshStatus() }
   }

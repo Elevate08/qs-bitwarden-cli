@@ -35,15 +35,29 @@ check("colorized icon leaves status badges independent",
     && shield.includes("color: bar ? bar.barForeground : Color.foreground"),
   "expected urgent and locked badge colors to remain independently bound")
 
-check("panel-open indicator keeps Omarchy's standard width",
-  !panelSrc.includes("openPanelIndicatorWidth"),
-  "expected no plugin-specific width override for the panel-open indicator")
-
 check("custom shield corrects its painted side bearings",
   shield.includes("id: shieldGlyphMetrics")
     && shield.includes("shieldGlyphMetrics.tightBoundingRect")
-    && shield.includes("anchors.horizontalCenterOffset"),
-  "expected corrected painted side bearings on the shield")
+    && shield.includes("x: -shieldIcon.ink.x")
+    && shield.includes("y: -(shieldGlyph.baselineOffset + shieldIcon.ink.y)"),
+  "expected the shield's ink placed at the icon's origin")
+
+// The shell's BarIconContent loads the icon into a zero-sized Loader and
+// scales it so every child's painted bounds fill the icon size. A root that
+// fills its parent collapses to 0x0, which put the padlock top left and let
+// it shrink the shield.
+check("shield icon sizes itself rather than filling a zero-sized parent",
+  /id: shieldIcon\n/.test(shield)
+    && !/id: shieldIconComp\s*\n\s*Item \{\s*\n\s*anchors\.fill: parent/.test(shield)
+    && shield.includes("width: ink.width + overhang")
+    && shield.includes("height: ink.height + overhang"),
+  "expected the icon sized to the shield's ink plus the badge overhang")
+
+check("status badges sit inside the icon's bottom-right corner",
+  (shield.match(/width: shieldIcon\.badgeSize/g) || []).length === 2
+    && !shield.includes("rightMargin: -")
+    && !shield.includes("bottomMargin: -"),
+  "expected both badges sized from the shield and not pushed outside the icon")
 
 // NativeRendering, like the rest of Omarchy (QtRendering fringed the glyph
 // with colour).
@@ -52,133 +66,81 @@ check("shield renders the way the rest of the bar does",
     && !shield.includes("renderType: Text.QtRendering"),
   "expected the shield to use Text.NativeRendering, as Omarchy's own glyphs do")
 
-check("the settings screen has a wrapper outside the scroll area", screenAt >= 0,
-  "expected a settingsScreen Column")
-
 // --- what must not scroll away -----------------------------------------------
 
 check("the way out is pinned, not scrolled",
   screenAt < flickAt && screen.indexOf('text: "Back (Esc)"') < screen.indexOf("id: settingsFlick"),
   "the Back button must sit above the Flickable, not inside settingsCol")
 
-check("the pinned section indicator is also above the scroll area",
-  screen.indexOf("id: stickySection") >= 0
-    && screen.indexOf("id: stickySection") < screen.indexOf("id: settingsFlick"),
-  "stickySection must be outside the Flickable")
-
 check("the scrolling column no longer draws its own Back button",
   panelSrc.slice(colAt).indexOf('text: "Back (Esc)"') < 0
     || panelSrc.slice(colAt).indexOf('text: "Back (Esc)"') > panelSrc.slice(colAt).indexOf("SCREEN 1"),
   "settingsCol still contains a Back button")
 
-// The section name goes left, the way out goes right.
-check("the section indicator anchors left and the exit anchors right",
-  /id: stickySection[\s\S]{0,200}anchors\.left: parent\.left/.test(screen)
+// Where you are goes left, the way back goes right.
+check("the title anchors left above the scroll area, and the exit anchors right",
+  /id: settingsTitle[\s\S]{0,200}anchors\.left: parent\.left/.test(screen)
+    && screen.indexOf("id: settingsTitle") < screen.indexOf("id: settingsFlick")
     && screen.indexOf("anchors.right: parent.right") < screen.indexOf('text: "Back (Esc)"')
-    && screen.indexOf("anchors.right: parent.right") > screen.indexOf("id: stickySection"),
-  "expected section on the left, Back on the right")
+    && screen.indexOf("anchors.right: parent.right") > screen.indexOf("id: settingsTitle"),
+  "expected the title on the left, Back on the right")
 
-// --- the pinned indicator tracks the scroll ----------------------------------
-
-check("the indicator is recomputed as the view scrolls",
-  /onContentYChanged: root\.updateSettingsSticky\(\)/.test(panelSrc),
-  "scrolling must update which section the bar names")
-
-check("and when folding changes what is in the list",
-  /onContentHeightChanged: Qt\.callLater\(root\.updateSettingsSticky\)/.test(panelSrc),
-  "a fold changes contentHeight and must re-run the check after layout")
-
-check("the indicator is held rather than bound",
-  /property var settingsStickyEntry: null/.test(panelSrc),
-  "it depends on delegate geometry, which a binding cannot read without fighting layout")
-
-// The bar names a section even at rest; the named section's in-list heading
-// is hidden instead.
-check("the bar names a section from the top of the list, before any scrolling",
-  /if \(row\.y > top \+ 1\) break/.test(panelSrc),
-  "a heading at the top edge is the section the view is in")
-
-check("the in-list heading yields to the bar rather than drawing alongside it",
-  /readonly property bool yieldsToBar: isGroup[\s\S]{0,140}root\.settingsStickyEntry\.group === modelData\.group/.test(panelSrc),
-  "the pinned section's own heading must not be drawn twice")
-
-// Going transparent hid the ink and kept the space, which left a
-// heading-sized hole directly under the bar. It gives up the row instead.
-check("it yields its space, not just its ink",
-  /visible: isGroup && !yieldsToBar/.test(panelSrc)
-    && !/opacity: \(root\.settingsStickyEntry/.test(panelSrc),
-  "a transparent row leaves a gap where the heading was")
-
-check("the gap above it goes too",
-  /visible: isGroup && index > 0 && !yieldsToBar/.test(panelSrc),
-  "the spacer above a hidden heading would leave a smaller hole in its place")
-
-// Exactly one heading is ever yielding, so the content height is constant:
-// the one taking over collapses as the previous one is restored.
-check("only the pinned section's heading yields, so the height stays constant",
-  /content height is stable/.test(panelSrc),
-  "expected the reasoning recorded where the next reader will be standing")
-
-check("and only while part of that section is still on screen",
-  /if \(top < settingsSectionEnd\(i\)\)/.test(panelSrc),
-  "past the end of a section the bar must let go of it")
-
-check("a section's extent is the next heading, or the last row for the final one",
-  /function settingsSectionEnd\(index\)/.test(panelSrc)
-    && /if \(next\) return next\.y/.test(panelSrc)
-    && /if \(last\) return last\.y \+ last\.height/.test(panelSrc),
-  "expected both the between-headings and the final-section cases")
-
-// The trailing maintenance and danger-zone blocks are not foldable sections.
-// Leaving the last group pinned through them would offer to fold something the
-// user had scrolled past and could no longer see.
-check("the bar empties rather than naming a section that is no longer in view",
-  /var found = null/.test(panelSrc)
-    && !/if \(!found\) \{/.test(panelSrc),
-  "there must be no fallback that forces a section into an empty bar")
-
-// --- the sections are not foldable ------------------------------------------
+// --- categories, then pages ---------------------------------------------------
 //
-//
-// Three small groups do not need folding; keep it from creeping back halfway.
+// Settings opens on a list of categories; Enter (or Right) opens one, and
+// Escape or Backspace steps back a level at a time.
+{
+  const { functionBody } = require("./harness")
+  const service = readPluginSource("Service.qml")
+  const Model = require("./harness").loadModule()
+  const deps = { items: [], sshCliStatus: "supported" }
+  const calls = []
+  const v = {
+    Model, settingsPage: "", settingsCategoryId: "unlock", settingsIndex: 0, settingConfirmKey: "",
+    get settingsCategories() { return Model.settingsCategories(deps, true) },
+    get settingsCategoryIndex() {
+      return Math.max(0, this.settingsCategories.findIndex(c => c.id === this.settingsCategoryId))
+    },
+    get settingsEntries() { return Model.pageSettings(this.settingsPage, deps, true) },
+    closeSettings() { calls.push("close") },
+    restoreScreenFocus() {},
+    activateSettingRow() { calls.push("activate:" + v.settingsEntries[v.settingsIndex].key) },
+    adjustSetting(d) { calls.push("adjust:" + d) }
+  }
+  for (const name of ["moveSettingsCursor", "moveSettingsCategory", "openSettingsPage", "settingsBack",
+    "settingsMove", "settingsActivate"]) {
+    v[name] = new Function("scope", "with(scope){" + functionBody(service, name) + "\nreturn " + name + "}")(v)
+  }
+  v.settingsMove(0, 1)
+  v.settingsActivate()
+  const opened = v.settingsPage
+  v.settingsMove(0, 1)
+  v.settingsMove(1, 0)
+  v.settingsActivate()
+  v.settingsBack()
+  const backTo = v.settingsPage
+  v.settingsMove(1, 0)
+  const reopened = v.settingsPage
+  // Left on a toggle goes back rather than switching it off.
+  v.settingsMove(0, 2)
+  v.settingsMove(-1, 0)
+  const leftTo = v.settingsPage
+  v.settingsBack()
+  check("the keyboard walks categories, opens one, works its rows and steps back out",
+    opened === "locking" && backTo === "" && reopened === "locking" && leftTo === ""
+      && JSON.stringify(calls) === JSON.stringify(["adjust:1", "activate:clearClipboardSec", "close"]),
+    JSON.stringify({ opened, backTo, reopened, leftTo, calls }))
+}
 
-check("no collapse state is kept",
-  !/collapsedGroups/.test(panelSrc), "settings sections are not foldable")
+check("Escape and Backspace both step back a level",
+  /\} else if \(currentScreen === "settings"\) \{\s*\n\s*settingsBack\(\)/.test(panelSrc)
+    && /event\.key === Qt\.Key_Backspace[\s\S]{0,160}root\.settingsBack\(\)/.test(panelSrc),
+  "expected handleEscape and the Backspace key to call settingsBack()")
 
-check("headings are not controls",
-  !/toggleSettingsGroup|toggleStickySettingsGroup/.test(panelSrc),
-  "a heading that folds nothing must not accept a click")
-
-check("the pinned indicator carries no chevron or count",
-  !/settingsStickyEntry\.collapsed|settingsStickyEntry\.count/.test(panelSrc),
-  "the bar names the section and nothing more")
-
-// A heading is in the list so the indicator has geometry to read, but it is
-// not something the cursor can act on -- stopping there and doing nothing on
-// Enter is worse than stepping over it.
-check("the keyboard cursor steps over headings",
-  /while \(i >= 0 && i < n && settingsEntries\[i\] && settingsEntries\[i\]\.kind === "group"\) i \+= step/.test(panelSrc),
-  "expected the cursor to skip group rows")
-
-check("the screen opens on a setting, not on a heading",
-  /settingsIndex = firstSettingIndex\(\)/.test(panelSrc),
-  "the first row in the list is a heading")
-
-check("activation and adjustment have no group case left",
-  !/e\.kind === "group"/.test(panelSrc),
-  "the cursor can no longer land on a heading, so neither needs to handle one")
-
-// --- geometry access is funnelled ---------------------------------------------
-
-check("view geometry is reached through named helpers, not ids scattered about",
-  /function settingsViewportTop\(\)/.test(panelSrc)
-    && /function settingsRepeaterItem\(i\)/.test(panelSrc),
-  "expected settingsViewportTop and settingsRepeaterItem")
-
-check("both helpers survive being called before the view exists",
-  /return settingsFlick \? settingsFlick\.contentY : 0/.test(panelSrc)
-    && /return settingsRepeater \? settingsRepeater\.itemAt\(i\) : null/.test(panelSrc),
-  "openSettings runs before the screen is built")
+check("a page's block loads only while that page is open",
+  ["keys", "sshAgent", "secretInjection"].every(page =>
+    new RegExp(`active: root\\.settingsPage === "${page}"`).test(screen)),
+  "expected the Quick Access, SSH and secret injection blocks gated on their page")
 
 // --- every scrollbar gets a lane of its own ----------------------------------
 //
@@ -198,13 +160,11 @@ check("the gutter has a floor for a null bar and for the frames before layout",
 const scrollViews = [
   "sendFlick", "fpFlick", "genFlick", "pinFlick", "setupFlick", "settingsFlick",
   "filterOptionsList", "detailFlickable", "editFlickable",
-  "folderPickList", "orgPickList", "collectionList",
+  "folderPickList", "orgPickList", "collectionList", "paletteList",
 ]
-for (const view of scrollViews) {
-  check(`${view} keeps its content clear of the scrollbar`,
-    new RegExp(`width: ${view}\\.width - root\\.scrollGutter`).test(panelSrc),
-    `${view} content runs under its own scrollbar`)
-}
+const underBar = scrollViews.filter(view => !new RegExp(`width: ${view}\\.width - root\\.scrollGutter`).test(panelSrc))
+check("every scrolling view keeps its content clear of the scrollbar", underBar.length === 0,
+  `content runs under its own scrollbar: ${underBar.join(", ")}`)
 
 // The vault list is a ListView, so its delegate takes the width directly
 // rather than through a content column.
@@ -212,9 +172,11 @@ check("the vault list's rows keep clear of the scrollbar too",
   /width: ListView\.view\.width - root\.scrollGutter/.test(panelSrc),
   "the item rows run under the bar")
 
+// A PanelFlick brings its own scrollbar (tests/scrolling.test.js).
+const scrollBars = (panelSrc.match(/ScrollBar\.vertical:|PanelFlick \{/g) || []).length
 check("every scrolling view is accounted for",
-  (panelSrc.match(/ScrollBar\.vertical:/g) || []).length === scrollViews.length + 1,
-  `${(panelSrc.match(/ScrollBar\.vertical:/g) || []).length} scrollbars for ${scrollViews.length} views plus the list`)
+  scrollBars === scrollViews.length + 1,
+  `${scrollBars} scrollbars for ${scrollViews.length} views plus the list`)
 
 check("the pinned settings row is inset to match its rows",
   /anchors\.rightMargin: root\.scrollGutter/.test(panelSrc),
@@ -231,7 +193,7 @@ check("bindings that also run for heading rows tolerate the missing fields",
 
 const keybindRow = readPluginSource("AutoTypeKeybind.qml")
 check("the keybinding row loads under the auto-type setting, and only while it is on",
-  /Loader \{[\s\S]{0,120}active: !settingDelegate\.isGroup && settingDelegate\.modelData\.key === "autoTypeEnabled"\s*&& root\.autoTypeEnabled[\s\S]{0,80}sourceComponent: AutoTypeKeybind \{ panel: root; vault: root\.vault \}/.test(screen)
+  /Loader \{[\s\S]{0,120}active: settingDelegate\.modelData\.key === "autoTypeEnabled"\s*&& root\.autoTypeEnabled[\s\S]{0,80}sourceComponent: AutoTypeKeybind \{ panel: root; vault: root\.vault \}/.test(screen)
     && (panelSrc.match(/AutoTypeKeybind \{/g) || []).length === 1,
   "expected one AutoTypeKeybind, loaded off the autoTypeEnabled row")
 check("it sits above that row's separator, inside the same delegate",

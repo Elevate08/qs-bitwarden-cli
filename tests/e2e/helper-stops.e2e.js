@@ -18,7 +18,7 @@
 //   node tests/e2e/helper-stops.e2e.js [--settle]
 
 const { createSuite, repoRoot } = require("../harness")
-const { createShell, sleep, helperPid, withStandInPinentry } = require("./shell")
+const { createShell, sleep, helperPid, withStandInPinentry, pluginWithoutHelper } = require("./shell")
 const fs = require("fs")
 const os = require("os")
 const path = require("path")
@@ -52,18 +52,6 @@ function pluginWithBuiltHelper(into) {
       if (useBuilt && rel === "bin/x86_64-linux/qs-bitwarden-vault") return false
       if (/(^|\/)target(\/|$)/.test(rel)) return useBuilt && ["vault/target", "vault/target/debug", built].includes(rel)
       return true
-    }
-  })
-  return withStandInPinentry(into)
-}
-
-function withoutHelper(into) {
-  fs.cpSync(repoRoot, into, {
-    recursive: true,
-    filter: src => {
-      const rel = path.relative(repoRoot, src)
-      return !/^\.git(\/|$)/.test(rel) && !/(^|\/)target(\/|$)/.test(rel)
-        && rel !== "bin/x86_64-linux/qs-bitwarden-vault"
     }
   })
   return withStandInPinentry(into)
@@ -127,7 +115,7 @@ function kills(label, plugin, gapMs) {
 }
 
 function missing(label, allow) {
-  const plugin = withoutHelper(path.join(scratch, allow ? "plugin-allowed" : "plugin-refused"))
+  const plugin = pluginWithoutHelper(path.join(scratch, allow ? "plugin-allowed" : "plugin-refused"))
   const shell = createShell("e2e-helper-stops", check, { plugin, env: { QSBW_E2E_ALLOW_NO_HELPER: allow ? "1" : "0" } })
   guarded(label, shell, () => {
     shell.q("open")

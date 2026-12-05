@@ -25,7 +25,7 @@ if (!kit || !out) {
 
 // `property Process name: Process { ... }` (and FileView), braces balanced.
 function stubMember(src, type) {
-  const opener = new RegExp(`^([ \\t]*)property ${type} (\\w+): ${type} \\{`, "m")
+  const opener = new RegExp(`^([ \\t]*(?:readonly )?)property ${type} (\\w+): ${type} \\{`, "m")
   let m
   while ((m = opener.exec(src))) {
     let depth = 0
@@ -48,6 +48,7 @@ function strip(src) {
   s = s.replace(/Quickshell\.execDetached\(/g, "(function() {})(")
   s = stubMember(s, "Process")
   s = stubMember(s, "FileView")
+  s = stubMember(s, "WatchedFile")
   return s
 }
 

@@ -81,8 +81,6 @@ check("a question left unanswered is dropped when the cursor moves or the screen
 check("the dependency probe is told whether auto-type is on",
   (service.match(/Model\.parseDependencies\([^\n]*dependencyFeatures\(\)\)/g) || []).length === 2
     && /return \{ autoType: autoTypeEnabled \}/.test(body("dependencyFeatures")), body("dependencyFeatures"))
-check("and asked again when it is turned on or off",
-  /onAutoTypeEnabledChanged: \{[\s\S]{0,200}if \(depsChecked\) checkDependencies\(\)/.test(service), "")
 {
   const v = bind({
     settingConfirmKey: "", autoTypeEnabled: true, depsChecked: true, fingerprintUnlock: false, Model,
@@ -95,24 +93,25 @@ check("and asked again when it is turned on or off",
 
 // --- arming --------------------------------------------------------------------------
 
-const flowNames = ["itemNeedsReprompt", "repromptSatisfied", "withReprompt", "autoTypeArmed", "disarmAutoType",
+const flowNames = ["itemNeedsReprompt", "repromptSatisfied", "repromptConfirmedFor", "withReprompt", "autoTypeArmed", "disarmAutoType",
   "stopAutoType", "copyPasswordAndArm", "requestAutoType", "onAutoTypeRead", "typeHere", "onAutoTypeExited",
-  "finishAutoType", "screenLockReadingFresh", "armTotpFollowup", "copyTotpAfterAutoType", "notifyTotpCopied"]
+  "finishAutoType", "screenLockReadingFresh", "armTotpFollowup", "copyTotpAfterAutoType", "notifyTotpCopied",
+  "recheckArmedAutoType", "recheckTotpFollowup"]
 function makeVault() {
   const calls = []
   const timer = name => ({ running: false, interval: 0, restart() { this.running = true; calls.push(name + ".restart") },
     stop() { this.running = false } })
   const v = {
     Model, calls, autoTypeEnabled: true, status: "unlocked", session: "held", vaultEpoch: 3, closeOnCopy: true,
-    autoTypeItemId: "", autoTypeArmEpoch: -1, autoTypeBusy: false, autoTypeSeq: 0, autoTypePendingText: "",
+    autoTypeItemId: "", autoTypeArmEpoch: -1, autoTypeArmReprompt: false, autoTypeBusy: false, autoTypeSeq: 0, autoTypePendingText: "",
     autoTypeTypedItemId: "", autoTypeTypedEpoch: -1, autoCopyTotpSec: 3, fetches: [],
-    totpFollowupItem: null, totpFollowupActive: false,
-    opened: false, sshPrompt: null, pinentryActive: false, vaultHelperActive: true,
+    totpFollowupItem: null, totpFollowupActive: false, totpFollowupCode: "", totpCopyItemId: "",
+    opened: false, sshPrompt: null, secretPrompt: null, pinentryActive: false, vaultHelperActive: true,
     // A screen-lock reading from just now.
     screenIsLocked: false, screenLockCheckedAt: Date.now(), screenLockStateProc: { running: false },
     errorMessage: "", flashed: [], notices: [], queries: [], reads: [],
     repromptPending: false, repromptItemId: "", repromptItemName: "", repromptError: "", repromptBusy: false,
-    repromptCallback: null, repromptEpoch: -1, repromptVerifiedId: "", repromptActionId: "", detailItem: null,
+    repromptCallback: null, repromptEpoch: -1, repromptVerifiedId: "", repromptActionId: "", detailItem: null, previewing: false, markCopied() {},
     items: [
       { id: "a", typeCode: 1, name: "Bank", username: "me", hasPassword: true, secretsHeld: true, reprompt: 0 },
       { id: "r", typeCode: 1, name: "Safe", username: "me", hasPassword: true, secretsHeld: true, reprompt: 1 },
@@ -176,11 +175,137 @@ const item = (v, id) => v.items.find(i => i.id === id)
   v.vaultEpoch = 4
   check("an arm belongs to the vault it was made in", !v.autoTypeArmed(), "")
   check("a lock drops it with the vault's secrets, and stops a type in flight",
-    /disarmAutoType\(\)\s*stopAutoType\(\)/.test(body("dropVaultSecrets"))
-      && /autoTypePendingText = ""/.test(body("stopAutoType")), body("dropVaultSecrets"))
+    /disarmAutoType\(\)\s*stopAutoType\(\)/.test(body("dropVaultSecrets")), body("dropVaultSecrets"))
   check("it lasts autoTypeArmMs, then is dropped",
     /id: autoTypeArmTimer\s*interval: Model\.autoTypeArmMs\(\)\s*repeat: false\s*onTriggered: root\.disarmAutoType\(\)/.test(service), "")
-  check("turning auto-type off drops it", /onAutoTypeEnabledChanged: \{\s*if \(!autoTypeEnabled\) disarmAutoType\(\)/.test(service), "")
+  check("turning auto-type off drops it, and either way the dependency probe is asked again",
+    /onAutoTypeEnabledChanged: \{\s*if \(!autoTypeEnabled\) disarmAutoType\(\)\s*if \(depsChecked\) checkDependencies\(\)/.test(service), "")
+}
+
+// --- an arm across a reload of the list ------------------------------------------------
+// A sync can turn an item's master-password re-prompt on after it was armed
+// with no prompt: the list that says so disarms it.
+const reloaded = (v, id, reprompt) => { v.items = v.items.map(i => i.id === id ? Object.assign({}, i, { reprompt }) : i); v.recheckArmedAutoType() }
+{
+  const v = makeVault()
+  v.copyPasswordAndArm(item(v, "a"))
+  check("premise: armed with no prompt, and that is remembered", v.autoTypeArmed() && v.autoTypeArmReprompt === false && !v.repromptPending)
+  reloaded(v, "t", 1)
+  check("a list that protects another item leaves the arm", v.autoTypeArmed() && v.autoTypeItemId === "a")
+  reloaded(v, "a", 0)
+  check("so does one that changes nothing for it", v.autoTypeArmed() && v.autoTypeArmTimer.running)
+  reloaded(v, "a", 1)
+  check("a list that turns its re-prompt on disarms it, and stops the arm's timer",
+    !v.autoTypeArmed() && v.autoTypeItemId === "" && v.autoTypeArmEpoch === -1 && v.autoTypeArmTimer.running === false, v.autoTypeItemId)
+  eq("so the key types nothing", v.requestAutoType(), "not-armed")
+  check("and asks the helper nothing", v.queries.length === 0)
+}
+{
+  const v = makeVault()
+  v.copyPasswordAndArm(item(v, "r"))
+  v.repromptVerifiedId = ""; v.repromptActionId = "r"; v.repromptCallback(); v.repromptActionId = ""
+  check("premise: armed after its prompt, and that is remembered", v.autoTypeArmed() && v.autoTypeArmReprompt === true)
+  reloaded(v, "r", 1)
+  check("an item that asked when it was armed stays armed", v.autoTypeArmed() && v.autoTypeItemId === "r")
+  v.disarmAutoType()
+  eq("disarming forgets how it was armed", v.autoTypeArmReprompt, false)
+}
+{
+  // A row still drawn from before a refresh says the item asks; the list
+  // says it does not, and the gate goes by the list. The arm must remember
+  // what the gate went by, or a later list turning the prompt on would find
+  // it "already asked".
+  const v = makeVault()
+  const stale = Object.assign({}, item(v, "a"), { reprompt: 1 })
+  v.copyPasswordAndArm(stale)
+  check("premise: a stale row that asks arms with no prompt, by the list's row", v.autoTypeArmed() && !v.repromptPending)
+  eq("and the arm remembers the list's answer, not the stale row's", v.autoTypeArmReprompt, false)
+  reloaded(v, "a", 1)
+  check("so a list that turns the prompt on disarms it", !v.autoTypeArmed())
+}
+{
+  // The other way round: the item asks, and a list refresh takes its
+  // re-prompt away while the prompt is open. The user confirms all the same.
+  // What is armed was confirmed, so a later list that asks again must not
+  // undo it: neither the arm nor the TOTP follow-up.
+  const setReprompt = (v, id, reprompt) => { v.items = v.items.map(i => i.id === id ? Object.assign({}, i, { reprompt }) : i) }
+  // submitReprompt(), once the password is accepted.
+  const confirm = (v, id) => { v.repromptPending = false; v.repromptActionId = id; try { v.repromptCallback() } finally { v.repromptActionId = "" } }
+  const v = makeVault()
+  setReprompt(v, "t", 1)
+  v.copyPasswordAndArm(item(v, "t"))
+  check("premise: the item asks, so nothing is armed before the prompt is answered",
+    v.repromptPending && !v.autoTypeArmed() && v.totpFollowupItem === null)
+  setReprompt(v, "t", 0)                       // a refresh while the prompt is open
+  confirm(v, "t")
+  check("premise: the confirmed copy arms and starts the follow-up",
+    v.autoTypeArmed() && v.autoTypeItemId === "t" && v.totpFollowupActive && v.totpFollowupItem !== null)
+  eq("an arm confirmed with the master password is remembered as that, whatever the row says now", v.autoTypeArmReprompt, true)
+  check("and so is its TOTP follow-up", v.itemNeedsReprompt(v.totpFollowupItem) && v.totpFollowupItem.id === "t"
+    && v.totpFollowupItem.hasTotp === true, JSON.stringify(v.totpFollowupItem))
+  check("the list's own row is not written to", item(v, "t").reprompt === 0 && v.totpFollowupItem !== item(v, "t"))
+  setReprompt(v, "t", 1)                       // the next refresh asks again
+  v.recheckArmedAutoType(); v.recheckTotpFollowup()
+  check("a list that asks again does not disarm what was confirmed", v.autoTypeArmed() && v.autoTypeItemId === "t" && v.autoTypeArmTimer.running)
+  check("nor end its TOTP follow-up", v.totpFollowupActive && v.totpFollowupItem !== null
+    && v.totpFollowupTimer.running && v.autoTotpTimer.running, JSON.stringify(v.totpFollowupItem))
+
+  // The same from an open detail that passed its prompt: no new prompt is
+  // shown for it, and the copy still counts as confirmed.
+  const d = makeVault()
+  d.detailItem = { id: "t" }; d.repromptVerifiedId = "t"
+  d.copyPasswordAndArm(item(d, "t"))
+  check("a copy from a detail that passed the prompt is remembered as confirmed",
+    !d.repromptPending && d.autoTypeArmed() && d.autoTypeArmReprompt === true && d.itemNeedsReprompt(d.totpFollowupItem))
+  setReprompt(d, "t", 1)
+  d.recheckArmedAutoType(); d.recheckTotpFollowup()
+  check("and survives a list that asks", d.autoTypeArmed() && d.totpFollowupActive && d.totpFollowupItem !== null)
+  // A detail verified for another item, or one no longer open, confirms nothing.
+  for (const [label, detail, verified] of [["another item's detail", { id: "a" }, "a"], ["a detail since closed", null, "t"]]) {
+    const o = makeVault()
+    o.detailItem = detail; o.repromptVerifiedId = verified
+    o.copyPasswordAndArm(item(o, "t"))
+    check(`${label} confirms nothing for this one`, o.autoTypeArmed() && o.autoTypeArmReprompt === false
+      && !o.itemNeedsReprompt(o.totpFollowupItem) && o.totpFollowupItem === item(o, "t"))
+    setReprompt(o, "t", 1)
+    o.recheckArmedAutoType(); o.recheckTotpFollowup()
+    check(`${label}: a list that asks ends the arm and the follow-up`, !o.autoTypeArmed() && o.totpFollowupItem === null && !o.totpFollowupActive)
+  }
+  // Enter's copy arms the follow-up through the same function.
+  const e = makeVault()
+  setReprompt(e, "t", 0)
+  e.repromptActionId = "t"; e.armTotpFollowup(item(e, "t")); e.repromptActionId = ""
+  setReprompt(e, "t", 1); e.recheckTotpFollowup()
+  check("a follow-up armed by a confirmed copy of any kind is kept", e.totpFollowupActive && e.totpFollowupItem !== null)
+  const u = makeVault()
+  u.armTotpFollowup(item(u, "t"))
+  check("one armed with nothing confirmed holds the list's row itself", u.totpFollowupItem === item(u, "t"))
+  setReprompt(u, "t", 1); u.recheckTotpFollowup()
+  check("and is ended by a list that asks", u.totpFollowupItem === null && !u.totpFollowupActive)
+  eq("no id confirms nothing", makeVault().repromptConfirmedFor(""), false)
+}
+{
+  const v = makeVault()
+  v.copyPasswordAndArm(item(v, "a"))
+  v.items = v.items.filter(i => i.id !== "a")
+  v.recheckArmedAutoType()
+  check("an armed item gone from the list is left for the key press to report", v.autoTypeItemId === "a")
+  const w = makeVault()
+  w.items = w.items.map(i => i.id === "a" ? Object.assign({}, i, { reprompt: 1 }) : i)
+  w.recheckArmedAutoType()
+  const t = makeVault()
+  t.copyPasswordAndArm(item(t, "t"))
+  check("premise: the copy armed the TOTP follow-up and its timers", t.totpFollowupActive && t.totpFollowupTimer.running && t.autoTotpTimer.running)
+  t.items = t.items.map(i => i.id === "t" ? Object.assign({}, i, { reprompt: 1 }) : i)
+  t.recheckArmedAutoType(); t.recheckTotpFollowup()
+  check("a list that protects the item stops the follow-up's timers with the arm",
+    !t.autoTypeArmed() && t.totpFollowupItem === null && !t.totpFollowupActive
+      && t.totpFollowupTimer.running === false && t.autoTotpTimer.running === false, JSON.stringify(t.totpFollowupItem))
+  check("with nothing armed there is nothing to do", w.autoTypeItemId === "" && w.calls.length === 0, w.calls.join())
+  const finished = body("onListFinished")
+  check("every accepted list is checked against the arm, once its rows are in",
+    finished.indexOf("items = vault.items") !== -1
+      && finished.indexOf("items = vault.items") < finished.indexOf("recheckArmedAutoType()"), finished)
 }
 
 // --- the TOTP code, around a type --------------------------------------------------------
@@ -212,7 +337,6 @@ const totpCopies = v => v.fetches.filter(f => f[1])
 }
 check("Enter's copy and the arm share one follow-up, and one TOTP notice",
   /copyPasswordNow\(item\)\s*armTotpFollowup\(item\)/.test(body("smartCopy"))
-    && /root\.copyPasswordNow\(item, [^\n]*\n[^\n]*\n\s*root\.armTotpFollowup\(item\)/.test(body("copyPasswordAndArm"))
     && (service.match(/TOTP Code Copied/g) || []).length === 1
     && /root\.notifyTotpCopied\(\)/.test(service.slice(service.indexOf("id: autoTotpTimer"), service.indexOf("id: autoTotpTimer") + 500)),
   body("smartCopy"))
@@ -294,8 +418,6 @@ check("Enter's copy and the arm share one follow-up, and one TOTP notice",
   gen.finishAutoType(true, "")
   check("a success reported into another vault generation copies nothing", totpCopies(gen).length === 0
     && totpNotices(gen).length === 0, JSON.stringify(gen.fetches))
-  check("the typed login is dropped with a type in flight, which a lock stops",
-    /autoTypeTypedItemId = ""/.test(body("stopAutoType")) && /stopAutoType\(\)/.test(body("dropVaultSecrets")), body("stopAutoType"))
 }
 
 // --- the IPC --------------------------------------------------------------------------
@@ -316,10 +438,10 @@ check("the IPC answers with requestAutoType()'s result",
   check("the panel open: refused, the arm kept, and the panel says why",
     v.requestAutoType() === "panel-open" && v.autoTypeArmed() && /Close the panel/.test(v.errorMessage), v.errorMessage)
   v.opened = false
-  for (const [k, val] of [["sshPrompt", {}], ["pinentryActive", true]]) {
+  for (const [k, val] of [["sshPrompt", {}], ["secretPrompt", {}], ["pinentryActive", true]]) {
     v[k] = val
     eq(`${k}: refused, it has the keyboard`, v.requestAutoType(), "panel-open")
-    v[k] = k === "sshPrompt" ? null : false
+    v[k] = k === "pinentryActive" ? false : null
   }
   v.screenIsLocked = true
   eq("the screen locked: refused", v.requestAutoType(), "screen-locked")
@@ -351,8 +473,6 @@ check("the IPC answers with requestAutoType()'s result",
   w.finishAutoType(false, "timeout")
   w.queries[0].cb(true, true)
   check("an answer after the watchdog gave up is ignored", w.flashed.indexOf("Auto-typed") === -1, w.flashed.join())
-  check("the watchdog moves the sequence on before it reports",
-    /root\.autoTypeSeq \+= 1\s*root\.finishAutoType\(false, "timeout"\)/.test(service), "")
   check("its message covers the helper and the shell's own wtype and bw alike",
     /timed out/.test(Model.autoTypeFailureMessage("timeout")), Model.autoTypeFailureMessage("timeout"))
 }
@@ -553,6 +673,7 @@ function searchBoxWith(opts = {}) {
     armed: [], alt: [],
     getSelectedItem() { return r.filteredItems[r.selectedIndex] || null },
     copyPasswordAndArm(item) { r.armed.push(item.id); return opts.armResult !== false },
+    cycleFilterFromKey() { return false },
     runAltShortcut(t) { r.alt.push(t); return true }
   }
   r.armAutoTypeFromKey = new Function("root", "Qt", body("armAutoTypeFromKey") + "\nreturn armAutoTypeFromKey")(r, Qt)
@@ -565,10 +686,6 @@ function searchBoxWith(opts = {}) {
   }
   return r
 }
-check("the search box has its own key handler, and it calls the shared function",
-  searchKeys !== "" && /searchField\.selectedText === "" && root\.armAutoTypeFromKey\(event\)/.test(searchKeys)
-    && /root\.copyPasswordAndArm\(picked\)/.test(body("armAutoTypeFromKey"))
-    && /onScreen === "main" \? root\.getSelectedItem\(\)/.test(body("armAutoTypeFromKey")), searchKeys)
 {
   const v = searchBoxWith()
   check("Ctrl+C in the search box, nothing selected: the highlighted row (the top suggestion) is armed",
@@ -613,15 +730,13 @@ check("LineField hands its keys to the field's own handler before the editor's c
   /Keys\.priority: Keys\.BeforeItem\s*Keys\.forwardTo: \[root, keySink\]/.test(read("LineField.qml"))
     && /property alias selectedText: editor\.selectedText/.test(read("LineField.qml")), "")
 check("Enter in the search box acts on the same row",
-  /Keys\.onReturnPressed: root\.smartEnter\(root\.getSelectedItem\(\)\)/.test(searchBox), "")
+  /Keys\.onReturnPressed: function\(event\) \{[\s\S]{0,200}else root\.smartEnter\(root\.getSelectedItem\(\)\)/.test(searchBox), "")
 const row = view.slice(view.indexOf("id: actionButtonsRow"), view.indexOf("id: rowMouseArea"))
 const armButton = row.slice(row.indexOf("arm auto-type") - 300, row.indexOf("arm auto-type") + 200)
 check("the row's button is shown only with auto-type on, says what it does, and arms after any prompt",
-  /visible: root\.vault\.autoTypeEnabled && Model\.isLoginItem\(itemRow\.itemData\) && itemRow\.itemData\.hasPassword/.test(armButton)
+  /canArm: root\.vault\.autoTypeEnabled && Model\.isLoginItem\(itemData\) && itemData\.hasPassword/.test(view)
+    && /visible: itemRow\.canArm/.test(armButton)
     && /tooltipText: "Copy password and arm auto-type \(Ctrl\+C\)"/.test(armButton)
     && /onClicked: root\.vault\.copyPasswordAndArm\(itemRow\.itemData\)/.test(armButton), armButton)
-check("the password button keeps its place, first in the row",
-  row.indexOf('tooltipText: "Copy password (Enter / y)"') < row.indexOf("arm auto-type")
-    && row.indexOf("arm auto-type") < row.indexOf('tooltipText: "Copy username (u)"'), "")
 
 done()

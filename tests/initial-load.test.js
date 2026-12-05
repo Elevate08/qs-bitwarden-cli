@@ -14,9 +14,8 @@ const { check, done } = createSuite("initial-load")
 const bodyOf = name => functionBody(panelSrc, name)
 
 const initial = bodyOf("beginInitialVaultLoad")
-check("initial loading starts the item list, then the metadata",
-  /loadItems\(/.test(initial) && /loadPendingMetadata\(\)/.test(initial)
-    && initial.indexOf("loadItems(") < initial.indexOf("loadPendingMetadata()"),
+check("initial loading starts the item list alone; the metadata waits for it",
+  /loadItems\(/.test(initial) && !/loadPendingMetadata\(\)|loadOrganizations\(|loadFolders\(/.test(initial),
   initial)
 const pendingMeta = bodyOf("loadPendingMetadata")
 check("metadata starts only for a confirmed session",
@@ -34,20 +33,15 @@ check("an early read never feeds the SSH agent",
   /listReadEarly\s*=\s*status\s*!==\s*"unlocked"/.test(startRead)
     && /useAgent\s*=\s*!retrying\s*&&\s*!listReadEarly/.test(startRead),
   startRead)
-const loadItemsBody = bodyOf("loadItems")
-check("a confirmed load waits on the early read instead of starting another",
-  /listProc\.running\s*&&\s*listReadEarly\s*&&\s*!vaultReadIsStale\("items"\)\)\s*return/.test(loadItemsBody),
-  loadItemsBody)
 const statusDone = bodyOf("onStatusFinished")
-check("a confirmed unlock starts the metadata the early read held back",
-  /ensureItemsFresh\(\)\s*\n\s*\/\/[^\n]*\n\s*loadPendingMetadata\(\)/.test(statusDone),
+check("a confirmed unlock starts the held-back metadata only beside rows already shown",
+  /ensureItemsFresh\(\)\s*\n(?:\s*\/\/[^\n]*\n)+\s*if\s*\(items\.length\s*>\s*0\)\s*loadPendingMetadata\(\)/.test(statusDone),
   statusDone)
 
 for (const source of ["onUnlockSuccess", "onSessionHandoff"]) {
   const body = bodyOf(source)
-  check(`${source} uses the items-first entry point`, /beginInitialVaultLoad\(/.test(body), body)
-  check(`${source} does not launch organization metadata directly`, !/loadOrganizations\(/.test(body), body)
-  check(`${source} does not launch folder metadata directly`, !/loadFolders\(/.test(body), body)
+  check(`${source} starts the vault through the items-first entry point only`,
+    /beginInitialVaultLoad\(/.test(body) && !/loadOrganizations\(/.test(body) && !/loadFolders\(/.test(body), body)
 }
 
 const listFinished = bodyOf("onListFinished")
@@ -66,7 +60,8 @@ check("the vault list is parsed once per load",
     && !/inspectSanitizedVault|parseSanitizedItems/.test(listFinished),
   listFinished)
 
-const listExited = bodyOf("onListProcessExited")
+// The failure a read ends with is settled in listReadFailed().
+const listExited = bodyOf("onListProcessExited") + "\n" + bodyOf("listReadFailed")
 check("item output is accepted only after the process exit status is known",
   /exitCode\s*===\s*0/.test(listExited) && /onListFinished\(/.test(listExited), listExited)
 check("a failed item refresh clears all loading and deferred-work state",
@@ -93,7 +88,7 @@ check("post-load status refresh is metadata-only",
   /runStatusCheck\(false\)/.test(timer)
     && /function runStatusCheck\(authoritative\)/.test(panelSrc)
     && /statusCheckAuthoritative\s*=\s*authoritative\s*!==\s*false/.test(panelSrc)
-    && /if\s*\(!authoritative\)\s*\{[\s\S]{0,220}return/.test(bodyOf("onStatusFinished")),
+    && /if\s*\(!authoritative\)\s*\{[\s\S]{0,600}return/.test(bodyOf("onStatusFinished")),
   bodyOf("runStatusCheck") + "\n" + bodyOf("onStatusFinished") + "\n" + timer)
 
 const sync = bodyOf("onSyncFinished")
@@ -118,21 +113,19 @@ const listProcessStart = panelSrc.indexOf("id: listProc")
 const listProcess = listProcessStart === -1 ? "" : panelSrc.slice(listProcessStart, listProcessStart + 900)
 check("the item process waits for onExited instead of racing its stdout and stderr handlers",
   /onExited:[\s\S]*onListProcessExited/.test(listProcess)
-    && !/onStreamFinished:[\s\S]*onListFinished/.test(listProcess),
+    && !/(?:onStreamFinished|onCollected):[\s\S]*onListFinished/.test(listProcess),
   listProcess)
 
 const processBlock = id => {
   const idAt = panelSrc.indexOf(`id: ${id}`)
   if (idAt === -1) return ""
-  const next = panelSrc.indexOf("\n  Process {", idAt)
-  return panelSrc.slice(idAt, next === -1 ? panelSrc.length : next)
+  const next = panelSrc.slice(idAt).search(/\n  (?:Text)?Process \{/)
+  return panelSrc.slice(idAt, next === -1 ? panelSrc.length : idAt + next)
 }
-for (const id of ["statusProc", "sessionHandoffProc", "listOrgsProc", "listFoldersProc",
+const racing = ["statusProc", "sessionHandoffProc", "listOrgsProc", "listFoldersProc",
                   "orgCollectionsProc", "listSendsProc", "keyringLookupMasterProc",
-                  "getItemProc", "getTotpProc"]) {
-  const block = processBlock(id)
-  check(`${id} accepts output only after its exit status is known`,
-    /onExited:/.test(block) && !/onStreamFinished:/.test(block), block)
-}
+                  "getItemProc", "getTotpProc"]
+  .filter(id => !/onExited:/.test(processBlock(id)) || /onStreamFinished:|onCollected:/.test(processBlock(id)))
+check("every reader accepts output only after its exit status is known", racing.length === 0, racing.join(", "))
 
 done()

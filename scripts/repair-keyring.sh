@@ -82,7 +82,15 @@ scan() {
   ' "$2" "$2"
 }
 
-read -r items lines foreign < <(scan stats "$file")
+# Everything below reads one private snapshot of the file, never the live
+# file twice: gnome-keyring writes it without taking any lock.
+orig="$(mktemp "$(dirname "$file")/.repair-keyring.XXXXXX")"
+tmp=""
+trap 'rm -f -- "$orig" ${tmp:+"$tmp"}' EXIT
+cp -p -- "$file" "$orig"
+scanned="$(sha256sum < "$orig")"
+
+read -r items lines foreign < <(scan stats "$orig")
 
 if [ "$foreign" -gt 0 ]; then
   say "$foreign line break(s) sit inside secrets that are not qs-bitwarden-cli's. They are left" >&2
@@ -97,20 +105,42 @@ say "$items qs-bitwarden-cli secret(s) in $file are split across $((lines + item
 [ "$check" -eq 0 ] || exit 3
 
 tmp="$(mktemp "$(dirname "$file")/.repair-keyring.XXXXXX")"
-trap 'rm -f "$tmp"' EXIT
-scan file "$file" > "$tmp"
+scan file "$orig" > "$tmp"
 
 # The copy must be clean, and be the original less exactly the joined lines.
 read -r left _ _ < <(scan stats "$tmp")
 [ "$left" -eq 0 ] || die "the repaired copy still has a split secret; $file is unchanged"
-[ "$(wc -l < "$tmp")" -eq "$(( $(wc -l < "$file") - lines ))" ] \
+[ "$(wc -l < "$tmp")" -eq "$(( $(wc -l < "$orig") - lines ))" ] \
   || die "the repaired copy is not the original less the joined lines; $file is unchanged"
+chmod --reference="$orig" -- "$tmp"
+repaired="$(sha256sum < "$tmp")"
 
+# Replace the file only if it still holds the bytes scanned. Where mv can
+# swap two files atomically (coreutils 9.5), the file that was swapped out is
+# exactly what was there at that instant: a write that landed after the check
+# is found in it and put back, so none is lost. Elsewhere the check and the
+# rename are two steps, and a write in the moment between them is lost.
+same() { [ "$(sha256sum < "$1")" = "$2" ]; }
+changed="$file changed while it was being repaired; it is unchanged by this run"
+same "$file" "$scanned" || die "$changed"
+if mv --exchange -- "$tmp" "$file" 2>/dev/null; then
+  if ! same "$tmp" "$scanned"; then
+    # The newer file is in $tmp from here until it is back: not cleaned up.
+    newer="$tmp"; tmp=""
+    mv --exchange -- "$newer" "$file" || die "$file changed during the repair, and the newer file could not be put back; it is at $newer"
+    tmp="$newer"
+    same "$tmp" "$repaired" || {
+      kept="$file.concurrent-$(date +%Y%m%d-%H%M%S)"
+      mv -- "$tmp" "$kept"
+      die "$file was written twice during the repair; the later write is at $kept, and $file holds the earlier one"
+    }
+    die "$changed"
+  fi
+else
+  mv -f -- "$tmp" "$file"
+fi
 backup="$file.before-repair-$(date +%Y%m%d-%H%M%S)"
-cp -p -- "$file" "$backup"
-chmod --reference="$file" -- "$tmp"
-mv -f -- "$tmp" "$file"
-trap - EXIT
+mv -- "$orig" "$backup"
 say "joined them; the original is at $backup"
 
 # Each repaired envelope should open again. What it opens to goes to /dev/null.

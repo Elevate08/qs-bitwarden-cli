@@ -154,17 +154,9 @@ function withStandInPinentry(into) {
   return into
 }
 
-// A copy of the checkout whose vault helper is the one built at
-// vault/target/debug (cargo build --manifest-path vault/Cargo.toml --locked)
-// rather than the shipped binary, which may predate the checkout's protocol
-// features, and whose pinentry is the stand-in (withStandInPinentry()).
-// Everything else, the other helpers included, is the checkout's.
-function pluginWithBuiltHelper(into) {
-  const built = path.join(repoRoot, "vault", "target", "debug", "qs-bitwarden-vault")
-  if (!fs.existsSync(built)) {
-    console.error("the built vault helper is missing: cargo build --manifest-path vault/Cargo.toml --locked")
-    process.exit(1)
-  }
+// Copies the checkout into `into`, leaving out .git, every target/ and the
+// shipped vault helper.
+function copyWithoutHelper(into) {
   fs.cpSync(repoRoot, into, {
     recursive: true,
     filter: src => {
@@ -173,6 +165,32 @@ function pluginWithBuiltHelper(into) {
         && rel !== "bin/x86_64-linux/qs-bitwarden-vault"
     }
   })
+}
+
+// The plugin with no vault helper at all, for the fallback runs.
+function pluginWithoutHelper(into) {
+  copyWithoutHelper(into)
+  return withStandInPinentry(into)
+}
+
+// A copy of the checkout whose vault helper is the one built at
+// vault/target/debug (cargo build --manifest-path vault/Cargo.toml --locked)
+// rather than the shipped binary, which may predate the checkout's protocol
+// features (the shipped one when nothing is built), and whose pinentry is the stand-in (withStandInPinentry()).
+// Everything else, the other helpers included, is the checkout's.
+function pluginWithBuiltHelper(into) {
+  const built = path.join(repoRoot, "vault", "target", "debug", "qs-bitwarden-vault")
+  if (!fs.existsSync(built)) {
+    // Nothing built (CI's e2e job has no cargo): the committed helper, which
+    // CI rebuilds from the same source.
+    fs.cpSync(repoRoot, into, {
+      recursive: true,
+      filter: src => !/^\.git(\/|$)/.test(path.relative(repoRoot, src))
+        && !/(^|\/)target(\/|$)/.test(path.relative(repoRoot, src))
+    })
+    return withStandInPinentry(into)
+  }
+  copyWithoutHelper(into)
   const dev = path.join(into, "vault", "target", "debug")
   fs.mkdirSync(dev, { recursive: true })
   fs.copyFileSync(built, path.join(dev, "qs-bitwarden-vault"))
@@ -193,4 +211,15 @@ function helperPid(parent) {
   return 0
 }
 
-module.exports = { createShell, sleep, pluginWithBuiltHelper, withStandInPinentry, helperPid }
+// Polls until `poll` returns something other than null, for up to `ms`; null
+// if it never does.
+function waitFor(poll, ms) {
+  for (let t = 0; t < ms; t += 100) {
+    const v = poll()
+    if (v !== null) return v
+    sleep(100)
+  }
+  return null
+}
+
+module.exports = { createShell, sleep, waitFor, pluginWithBuiltHelper, pluginWithoutHelper, withStandInPinentry, helperPid }
