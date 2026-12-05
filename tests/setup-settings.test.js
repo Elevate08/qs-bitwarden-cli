@@ -37,7 +37,7 @@ check("the setup screen reads the binding while auto-type is on",
     "home=1\nbinds=\nrequires=1\nfile=present\n---\n" + Model.AUTO_TYPE_BIND_COMMENT + "\n"
       + Model.autoTypeBindLine("SUPER + ALT + A") + "\n"))
   check("setup says to register a key, or which key it is",
-    /^No keybinding yet: register one under Settings > General > Auto-type logins\.$/.test(unbound.setupNote)
+    /^No keybinding yet: register one under Settings > Quick Access & auto-type\.$/.test(unbound.setupNote)
       && boundState.setupNote === "Keybinding: SUPER + ALT + A.",
     JSON.stringify([unbound.setupNote, boundState.setupNote]))
 }
@@ -225,8 +225,8 @@ const writeScript = (k, v, t) => Model.settingWriteCommand(k, v, t)[2]
 
 // --- colorized menu-bar icon setting ----------------------------------------
 const colorizeIcon = Model.SETTINGS_SCHEMA.find(e => e.key === "colorizeIcon")
-check("colorized icon setting is declared in General", !!colorizeIcon
-  && colorizeIcon.group === "general"
+check("colorized icon setting is declared on the Panel page", !!colorizeIcon
+  && colorizeIcon.group === "panel"
   && colorizeIcon.type === "bool",
   JSON.stringify(colorizeIcon))
 check("colorized icon defaults off", !!colorizeIcon && colorizeIcon.defaultValue === false,
@@ -395,21 +395,23 @@ check("dependency probe is one shell invocation",
   JSON.stringify(Model.dependencyCheckCommand().slice(0, 2)))
 
 
-// --- settings grouping ------------------------------------------------------
-const grouped = Model.groupedSettings()
-check("grouping keeps every setting",
-  grouped.length === Model.SETTINGS_SCHEMA.length,
-  `${grouped.length} vs ${Model.SETTINGS_SCHEMA.length}`)
-check("exactly one header per group",
-  grouped.filter(e => e.groupLabel !== "").length === Model.SETTINGS_GROUPS.length,
-  `got ${grouped.filter(e => e.groupLabel !== "").length} headers`)
-check("entries are contiguous within a group",
-  JSON.stringify(grouped.map(e => e.group)) ===
-    JSON.stringify(grouped.map(e => e.group).slice().sort(
-      (a, b) => Model.SETTINGS_GROUPS.findIndex(g => g.id === a) - Model.SETTINGS_GROUPS.findIndex(g => g.id === b))),
-  grouped.map(e => e.group).join(","))
-check("grouping does not mutate the schema",
-  Model.SETTINGS_SCHEMA.every(e => e.groupLabel === undefined), "schema was mutated")
+// --- settings categories ----------------------------------------------------
+// The settings screen opens on its categories, each a page of its own. Every
+// setting must be on exactly one page, or it is unreachable or drawn twice.
+{
+  const deps = { items: [], sshCliStatus: "supported" }
+  const pages = Model.settingsCategories(deps, true)
+  const placed = pages.flatMap(page => Model.pageSettings(page.id, deps, true).map(e => e.key))
+  const unplaced = Model.SETTINGS_SCHEMA.map(e => e.key).filter(k => !placed.includes(k))
+  const twice = placed.filter((k, i) => placed.indexOf(k) !== i)
+  check("every setting is on exactly one settings page",
+    pages.length === Model.SETTINGS_GROUPS.length && unplaced.length === 0 && twice.length === 0
+      && placed.length === Model.SETTINGS_SCHEMA.length,
+    JSON.stringify({ unplaced, twice }))
+  check("every page has a label, icon and summary, and holds a setting",
+    pages.every(p => p.label && p.icon && p.summary && Model.pageSettings(p.id, deps, true).length > 0),
+    JSON.stringify(pages.map(p => p.id)))
+}
 
 // --- PIN validation ---------------------------------------------------------
 // The stored item is sealed to this machine, but a program running as the

@@ -82,19 +82,11 @@ eq("a negative window falls back to the default", Model.intSetting("sshAgentAppr
 eq("a non-numeric window falls back to the default", Model.intSetting("sshAgentApprovalWindowSec", "soon"), 120)
 
 // -------------------------------------------------------------------------
-// The SSH Agent settings group
+// The SSH Agent settings page
 // -------------------------------------------------------------------------
 
 const sshGroup = Model.SETTINGS_GROUPS.find(g => g.id === "sshAgent")
-check("there is an SSH Agent settings group", !!sshGroup, JSON.stringify(Model.SETTINGS_GROUPS))
-const grouped = Model.groupedSettings()
-eq("grouping still covers every schema entry", grouped.length, Model.SETTINGS_SCHEMA.length)
-const sshRows = grouped.filter(e => e.group === "sshAgent")
-eq("the SSH Agent group holds exactly the six settings", sshRows.length, 6)
-eq("the group header is drawn once", sshRows.filter(e => e.groupLabel).length, 1)
-eq("the enabled toggle leads the group", sshRows[0].key, "sshAgentEnabled")
-check("grouping did not mutate the schema",
-  Model.SETTINGS_SCHEMA.every(e => e.groupLabel === undefined), "schema was mutated")
+check("there is an SSH Agent settings page", !!sshGroup, JSON.stringify(Model.SETTINGS_GROUPS))
 
 // The SSH settings are only offered once the dependency probe has confirmed a
 // CLI that can decrypt SSH key items -- the same gate the SSH type filter
@@ -103,89 +95,29 @@ const supportedDeps = { items: [], sshCliStatus: "supported" }
 const oldDeps = { items: [], sshCliStatus: "unsupported" }
 const unknownDeps = { items: [], sshCliStatus: "unknown" }
 
-const shown = Model.visibleSettings(supportedDeps, true)
-eq("a supported CLI shows every setting",
-  shown.filter(e => e.kind === "setting").length, Model.SETTINGS_SCHEMA.length)
-check("a supported CLI shows the SSH group header",
-  shown.filter(e => e.kind === "group" && e.group === "sshAgent").length === 1, "no header")
+const sshRows = Model.pageSettings("sshAgent", supportedDeps, true)
+eq("the SSH Agent page holds exactly the six settings", sshRows.length, 6)
+eq("the enabled toggle leads the page", sshRows[0].key, "sshAgentEnabled")
+check("a supported CLI offers the SSH Agent page",
+  Model.settingsCategories(supportedDeps, true).some(c => c.id === "sshAgent"), "no page")
 
 for (const [label, deps, checked] of [
   ["an unsupported CLI", oldDeps, true],
   ["an unreadable CLI version", unknownDeps, true],
   ["an unfinished probe", supportedDeps, false]
 ]) {
-  // Every setting is a row, plus one heading row per group; a hidden group
-  // takes its heading with it.
-  const rows = Model.visibleSettings(deps, checked)
-  const settings = rows.filter(e => e.kind === "setting")
-  const headers = rows.filter(e => e.kind === "group")
-  eq(`${label} hides the SSH settings`, rows.filter(e => e.group === "sshAgent").length, 0)
-  eq(`${label} keeps every other setting`, settings.length, Model.SETTINGS_SCHEMA.length - 6)
-  check(`${label} still draws every remaining group header`,
-    headers.length === new Set(settings.map(e => e.group)).size,
-    JSON.stringify(headers.map(e => e.label)))
-  check(`${label} draws no heading for a group it hid`,
-    headers.every(h => h.group !== "sshAgent"),
-    JSON.stringify(headers.map(e => e.group)))
+  const categories = Model.settingsCategories(deps, checked)
+  check(`${label} hides the SSH Agent page`, categories.every(c => c.id !== "sshAgent"),
+    JSON.stringify(categories.map(c => c.id)))
+  eq(`${label} gives the page no rows`, Model.pageSettings("sshAgent", deps, checked).length, 0)
+  eq(`${label} keeps every other page`, categories.length, Model.SETTINGS_GROUPS.length - 1)
 }
 
-check("hiding the group does not mutate the schema",
-  Model.SETTINGS_SCHEMA.every(e => e.groupLabel === undefined && e.kind === undefined),
-  "schema was mutated")
-
-// --- every section is drawn, always -----------------------------------------
-//
-//
-// Sections do not fold.
-
-const allRows = Model.visibleSettings(supportedDeps, true)
-check("every setting in the schema is drawn",
-  allRows.filter(e => e.kind === "setting").length === Model.SETTINGS_SCHEMA.length,
-  `${allRows.filter(e => e.kind === "setting").length} of ${Model.SETTINGS_SCHEMA.length}`)
-check("each group is headed exactly once",
-  allRows.filter(e => e.kind === "group").length
-    === new Set(allRows.filter(e => e.kind === "setting").map(e => e.group)).size,
-  JSON.stringify(allRows.filter(e => e.kind === "group").map(e => e.label)))
-check("a heading comes before the settings it heads",
-  (() => {
-    let seen = null
-    return allRows.every(e => {
-      if (e.kind === "group") { seen = e.group; return true }
-      return e.group === seen
-    })
-  })(), JSON.stringify(allRows.map(e => e.kind === "group" ? `[${e.group}]` : e.group)))
-check("groups appear in the order the group list declares",
-  JSON.stringify(allRows.filter(e => e.kind === "group").map(e => e.group))
-    === JSON.stringify(Model.SETTINGS_GROUPS.map(g => g.id)),
-  JSON.stringify(allRows.filter(e => e.kind === "group").map(e => e.group)))
-
-// --- the status block belongs to its own section ----------------------------
-//
-//
-// The SSH status and routing block is drawn at the end of its own group.
-
-check("each group's last setting is marked, so a section can extend itself",
-  (() => {
-    const rows = Model.visibleSettings(supportedDeps, true)
-    const settings = rows.filter(e => e.kind === "setting")
-    const groups = [...new Set(settings.map(e => e.group))]
-    return groups.every(g => settings.filter(e => e.group === g && e.lastInGroup).length === 1)
-  })(),
-  JSON.stringify(Model.visibleSettings(supportedDeps, true)
-    .filter(e => e.lastInGroup).map(e => `${e.group}:${e.key}`)))
-
-check("the mark lands on the final setting of the group, not an earlier one",
-  (() => {
-    const settings = Model.visibleSettings(supportedDeps, true).filter(e => e.kind === "setting")
-    const last = settings.filter(e => e.group === "sshAgent").pop()
-    return last.lastInGroup === true
-  })(), "the SSH group's last row is not marked")
-
 const panelSrc = readPluginSource("Panel.qml")
-check("the SSH block is drawn inside the group rather than after every group",
-  /active: !isGroup && modelData\.group === "sshAgent"\s*\n\s*&& modelData\.lastInGroup === true/.test(panelSrc)
+check("the SSH block is drawn on its own page, once",
+  /active: root\.settingsPage === "sshAgent"\s*\n\s*visible: active\s*\n\s*sourceComponent: SshAgentSettings/.test(panelSrc)
     && (panelSrc.match(/SshAgentSettings \{ panel: root; vault: root\.vault \}/g) || []).length === 1,
-  "expected exactly one SshAgentSettings, loaded off the group's last row")
+  "expected exactly one SshAgentSettings, loaded while the SSH Agent page is open")
 
 // -------------------------------------------------------------------------
 // Disabled / enabled / error setup state

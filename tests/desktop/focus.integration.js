@@ -43,6 +43,14 @@ function pinentryHasFocus() {
   // The helper reports asking before pinentry has mapped its native window.
   const deadline = Date.now() + 5000
   do {
+    // The plugin's own prompt (pinentry/PinentryPrompt.qml) is an overlay
+    // layer surface with exclusive keyboard focus, never a toplevel window:
+    // once it is mapped it holds the keyboard.
+    const layers = spawnSync('hyprctl', ['-j', 'layers'], { encoding: 'utf8', timeout: 3000 })
+    try {
+      if (layers.status === 0 && Object.values(JSON.parse(layers.stdout)).some(m =>
+        ((m.levels || {})['3'] || []).some(l => l.namespace === 'qsbw-pinentry'))) return true
+    } catch (_) {}
     const active = spawnSync('hyprctl', ['-j', 'activewindow'], { encoding: 'utf8', timeout: 3000 })
     try {
       // Arch's pinentry wrapper can delegate to GNOME's GCR System Prompter.

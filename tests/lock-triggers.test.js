@@ -265,9 +265,9 @@ const discarding = Model.sessionHandoffReadCommand(false)[2]
 // -------------------------------------------------------------------------
 
 for (const k of ["lockOnScreenLock", "lockOnSuspend"]) {
-  const entry = Model.groupedSettings().find(e => e.key === k)
-  check(`${k} is a toggle in the Security group of the settings screen`,
-    !!entry && entry.type === "bool" && entry.group === "security", JSON.stringify(entry))
+  const entry = Model.SETTINGS_SCHEMA.find(e => e.key === k)
+  check(`${k} is a toggle on the Lock & clipboard page of the settings screen`,
+    !!entry && entry.type === "bool" && entry.group === "locking", JSON.stringify(entry))
 }
 
 // The manifest is what the shell reads defaults from, so the two have to agree.

@@ -1,4 +1,6 @@
 #!/bin/bash
 # Stand-in for Omarchy and desktop tools the vault calls; records the call.
 printf "%s\n" "$(basename "$0") $*" >> "$FAKE_BW_LOG.other"
+# A test locks the screen by creating this file.
+if [ "$*" = "lock isLocked" ] && [ -e "$FAKE_BW_LOG.screen-locked" ]; then echo true; fi
 exit 0

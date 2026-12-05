@@ -20,7 +20,7 @@ const guarded = row("bbb", "Bravo", { reprompt: 1 })
 // The detail stand-in plus the functions under test, with the panel open on
 // the list and a pane to preview into.
 const names = ["refreshPreview", "clearPreview", "engagePreview", "markCopied", "isCopied", "copyPasswordNow",
-  "copyPassword", "repromptConfirmedFor", "openAndArm", "openUrl", "smartCopy", "armTotpFollowup",
+  "copyPassword", "copyUsername", "copyTotpCode", "repromptConfirmedFor", "openAndArm", "openUrl", "smartCopy", "armTotpFollowup",
   "toggleFavorite", "toggleFavoriteNow", "keepSelection", "syncDetailFavorite"]
 function vault(items, fallback) {
   const v = makeVault(items, fallback)
@@ -147,6 +147,36 @@ check("* and the palette toggle it",
   check("and nothing once cancelled", g.opens.length === 0 && g.queries.length === 0)
   const none = row("ddd", "D", { login: { username: "me", uris: [{ uri: "ssh://host" }] } })
   check("no openable website is not for Shift+Enter", vault([none]).openAndArm(none) === false)
+}
+{
+  // The palette's copy (closeAfter) closes as Enter's does, after the prompt;
+  // the letter's leaves the panel open.
+  const g = vault([guarded])
+  g.closeOnCopy = true
+  g.copyPassword(guarded, true)
+  check("palette copy: no close while the re-prompt asks", g.repromptPending && g.closed === 0)
+  confirm(g)
+  check("palette copy: closes once confirmed", g.queries.some(q => q.kind === "copyPassword") && g.closed === 1)
+  check("palette copy: arms the TOTP follow-up as Enter's does, once confirmed",
+    g.totpFollowupActive === true && g.totpFollowupItem && g.totpFollowupItem.id === "bbb")
+  const p = vault([plain])
+  p.closeOnCopy = true
+  p.copyPassword(plain)
+  check("letter copy: stays open", p.queries.some(q => q.kind === "copyPassword") && p.closed === 0)
+  p.copyUsername(plain)
+  check("letter username: stays open", p.closed === 0)
+  p.copyUsername(plain, true)
+  check("palette username: closes", p.closed === 1)
+  const t = vault([guarded])
+  t.closeOnCopy = true
+  t.copyTotpCode(guarded, true)
+  check("palette TOTP: no close while the re-prompt asks", t.repromptPending && t.closed === 0)
+  confirm(t)
+  check("palette TOTP: closes once confirmed", t.closed === 1)
+  const f = vault([guarded])
+  Object.assign(f, { closeOnCopy: true, totpFollowupActive: true, totpFollowupItem: guarded })
+  f.copyTotpCode(guarded, true)
+  check("palette TOTP during the follow-up: no prompt, closes", !f.repromptPending && f.closed === 1)
 }
 const interceptor = readView().slice(readView().indexOf("id: shortcutInterceptor"), readView().indexOf("id: keyCatcher"))
 check("Shift+Enter is taken ahead of Enter, only where the catcher has the keys",

@@ -157,13 +157,19 @@ function withStandInPinentry(into) {
 // A copy of the checkout whose vault helper is the one built at
 // vault/target/debug (cargo build --manifest-path vault/Cargo.toml --locked)
 // rather than the shipped binary, which may predate the checkout's protocol
-// features, and whose pinentry is the stand-in (withStandInPinentry()).
+// features (the shipped one when nothing is built), and whose pinentry is the stand-in (withStandInPinentry()).
 // Everything else, the other helpers included, is the checkout's.
 function pluginWithBuiltHelper(into) {
   const built = path.join(repoRoot, "vault", "target", "debug", "qs-bitwarden-vault")
   if (!fs.existsSync(built)) {
-    console.error("the built vault helper is missing: cargo build --manifest-path vault/Cargo.toml --locked")
-    process.exit(1)
+    // Nothing built (CI's e2e job has no cargo): the committed helper, which
+    // CI rebuilds from the same source.
+    fs.cpSync(repoRoot, into, {
+      recursive: true,
+      filter: src => !/^\.git(\/|$)/.test(path.relative(repoRoot, src))
+        && !/(^|\/)target(\/|$)/.test(path.relative(repoRoot, src))
+    })
+    return withStandInPinentry(into)
   }
   fs.cpSync(repoRoot, into, {
     recursive: true,

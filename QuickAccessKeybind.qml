@@ -3,7 +3,7 @@ import qs.Commons
 import qs.Ui
 import "BitwardenModel.js" as Model
 
-// At the end of Settings > General: which key runs the quickAccess IPC,
+// On the Settings > Quick Access & auto-type page: which key runs the quickAccess IPC,
 // registering one in ~/.config/hypr/bindings.lua (see "Auto-type keybinding"
 // in BitwardenModel.js, whose engine this shares), and opening Quick Access
 // from here. Stateless: reads the vault, calls back.

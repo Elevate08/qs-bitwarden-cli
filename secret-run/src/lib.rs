@@ -1,20 +1,22 @@
 //! Puts Bitwarden values into a command's environment, onto stdout or into a
 //! file, from `bw://<item>/<field>` references, each request approved on the
 //! qs-bitwarden-cli panel's card. The vault helper (vault/src/secret_socket.rs)
-//! answers on a socket the panel opens only while secret injection is on and
-//! the vault is unlocked. See docs/secret-injection.md.
+//! answers on a socket the panel opens while secret injection is on and the
+//! user is signed in; a locked vault holds the request and raises the unlock
+//! prompt first. See docs/secret-injection.md.
 
 pub mod client;
 pub mod envfile;
 pub mod mask;
 pub mod reference;
 pub mod template;
+pub mod tty;
 
 use zeroize::Zeroizing;
 
 pub const NAME: &str = "qs-bitwarden-run";
 /// The secret socket's protocol (vault/src/secret_socket.rs).
-pub const PROTOCOL: u8 = 1;
+pub const PROTOCOL: u8 = 2;
 
 /// No core file, here or in the command this starts (it inherits the hard
 /// limit, and its environment holds the values). Done first, before anything

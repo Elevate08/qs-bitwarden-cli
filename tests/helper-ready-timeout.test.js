@@ -17,7 +17,7 @@ function vault() {
     vaultHelperRestarts: 2, vaultHelperWarning: "", shuttingDown: false, allowVaultWithoutHelper: true,
     vaultHelperReadyTimedOut: false, vaultHelperRetryPending: false,
     vaultRuns: {}, vaultQueries: {}, session: "", heldSessionMarker: Model.vaultHeldSession(),
-    vaultHelperMaxRestarts: 3, inspections: 0, flushed: 0,
+    vaultHelperMaxRestarts: 3, vaultHelperInstance: 0, inspections: 0, flushed: 0,
     vaultHelperProc: { running: false, processId: 123, writes: [], write(value) { this.writes.push(value) } },
     vaultHelperSettleTimer: { restart() {}, stop() {} },
     vaultHelperReadyTimer: { armed: false, restart() { this.armed = true }, stop() { this.armed = false } },

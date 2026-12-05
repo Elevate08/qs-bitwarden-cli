@@ -17,7 +17,7 @@ The [README](../README.md#how-your-vault-is-held) has the short version.
 | The item list | every item in full | names, usernames, websites, folders, flags such as "has a password" |
 | Passwords, TOTP keys, passkeys, password history, notes, card numbers and codes, identity numbers, hidden custom fields | yes | only a value you reveal, while it is revealed; the whole item while you edit it |
 | The master password a PIN, fingerprint or FIDO2 key opens | yes, for that unlock | a reference by name |
-| What you type: the master password and PIN for unlocking, and the master password for a re-prompt | yes: typed into pinentry, a separate process, and passed to the helper | a reference by name |
+| What you type: the master password and PIN for unlocking, and the master password for a re-prompt | yes: typed into pinentry, a separate process, and passed to the helper; or typed in a terminal (`qs-bitwarden-run unlock` / `approve`) and passed to the helper over the secret socket | a reference by name |
 | What else you type: the email login, the master password and new PIN when setting up PIN, fingerprint or FIDO2 unlock, and an item's fields | | yes, until you submit, and in memory after |
 
 Opening an item shows its name, username, websites, card brand, holder and
@@ -107,8 +107,29 @@ FIFO or port that takes the shell's requests. A program running as you can
 still reach the shell's end of those pipes through `/proc`, which the threat
 model in `SECURITY.md` already leaves out of scope. The one socket the helper
 can open is for secret injection, which is off by default: it answers only
-`qs-bitwarden-run` requests you approve on the panel's card
+`qs-bitwarden-run` requests you approve on the panel's card, or from a
+terminal with your PIN or master password
 ([secret-injection.md](secret-injection.md)).
+
+That socket stays open while the vault is locked, as long as you are signed
+in and secret injection is on. The panel tells the helper the vault's state
+on its `secretSocket` line: `vault: "locked"` until the first list after an
+unlock is in, and no `vault` (unlocked) from then on. While it is locked:
+
+- a request is held, not looked up: the store is empty. The helper sends
+  `secretUnlockRequest` with the items as typed, and the panel shows its
+  unlock prompt. Once the panel reports the vault unlocked, each held
+  request is looked up and sent as the card under the same id. Dismissing
+  the prompt is `secretDecision` with `decision: "deny"` for that id;
+- a lock drops every card and held request, each closed with
+  `secretRequestClosed` and reason `locked`, and keeps the socket, the
+  strikes and the cooldowns;
+- with **Unlock and approve from a terminal** on, the socket also takes
+  `unlock` and `authorize` with a PIN or master password. The helper keeps
+  the value as a held secret under a name of its own and hands the panel
+  only the name, which the panel passes to the same unlock and check it
+  runs for pinentry. The shell never holds the value, and the helper forgets
+  it when the attempt ends.
 
 Every `bw` command the panel runs goes through the helper, which adds
 `BW_SESSION` (or a held password) to that one command's environment. Its
@@ -170,13 +191,27 @@ A helper says it answers these in its `--version` (`audit`, before the
 protocol). One from before them refuses them without naming the request, so
 the panel does not ask it and says it needs an update instead.
 
-Rotating a password from Watchtower holds the new one in the helper as a
-held secret (a `cat` run into a `secret:` capture) from "Copy & Open Site"
-until it is saved or discarded. The save (`rotationSaveCommand()`) reads the
-item with `bw get item` and sets its password from that held secret, which
-the helper puts in the command's environment, so neither the item nor the
-new password passes through the shell. A lock, logout or account switch
-drops the held password with every other held secret.
+Rotating a password from Watchtower is one step: accepting the generated
+password (Enter, the generator's Copy, or "Copy, Save & Open Site") asks any
+re-prompt once, copies it, holds it in the helper as a held secret (a `cat`
+run into a `secret:` capture) and saves it as soon as it is held ("Copy,
+Save & Open Site" opens the website only then, so a password that could not
+be held never reaches it). The save
+(`rotationSaveCommand()`) reads the item with `bw get item` and sets its
+password from that held secret, which the helper puts in the command's
+environment, so neither the item nor the new password passes through the
+shell. Everything else in the item, its password history included, is
+written back as it was, and `bw edit` moves the replaced password to the
+top of that history (Bitwarden keeps the last five), so the vault can take
+the new password before the website does: until the website accepts it, the
+old one is under **h** on the login. A saved rotation ends, and the banner
+offers the website; another password for the same login is another Rotate,
+and the history keeps each one replaced. A save that fails keeps the
+password held (and in the clipboard until it clears) for **Retry save** or
+**Discard**, and no other accept or Rotate replaces it meanwhile. Without
+the helper the held secret is kept in the shell instead, as every held
+value is then. A lock, logout or account switch drops the held password
+with every other held secret.
 
 ## Typing into pinentry
 

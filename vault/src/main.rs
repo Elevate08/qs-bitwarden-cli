@@ -314,8 +314,9 @@ impl Helper {
                 // The arm is dropped with the vault: a `wtype` still typing
                 // its password stops here, however much is left.
                 self.stop_typing();
-                // Waiting requests and grants were for this vault.
-                self.secret.close("forget");
+                // Cards and grants were for this vault; the socket stays
+                // open to hold requests until the next unlock.
+                self.secret.lock();
                 self.store.lock().unwrap().forget(&keep);
             }
             Request::HoldSession { name, .. } => {
@@ -403,9 +404,24 @@ impl Helper {
             Request::SecretSocket {
                 enabled,
                 approval_window_sec,
+                vault,
+                terminal,
                 ..
-            } => self.secret.configure(enabled, approval_window_sec),
+            } => self.secret.configure(
+                enabled,
+                approval_window_sec,
+                secret_socket::Vault::from_wire(vault.as_deref()),
+                terminal,
+            ),
             Request::SecretDecision { id, decision, .. } => self.secret.decide(id, decision),
+            Request::SecretUnavailable { id, .. } => self.secret.unavailable(id),
+            Request::SecretTerminalResult {
+                auth,
+                outcome,
+                attempts,
+                max,
+                ..
+            } => self.secret.terminal_result(auth, outcome, attempts, max),
             Request::SecretRevoke { grant, .. } => self.secret.revoke(grant),
             Request::Shutdown { .. } => {}
         }

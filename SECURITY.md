@@ -46,6 +46,11 @@ you to it.
 - The secret injection socket giving a value without an approval, for other
   items or fields than the card showed, or to a process other than the one
   that asked.
+- The secret injection socket unlocking the vault or approving a request
+  without the PIN or master password, or while **Unlock and approve from a
+  terminal** is off; a terminal approval that makes a grant or covers a
+  request other than the one named; or more PIN or password guesses through
+  it than docs/secret-injection.md documents.
 - Auto-type typing while it is off, without an armed login, more than once
   for one arm, after the arm has expired or been dropped, or anything other
   than the armed login's username and password.
@@ -115,6 +120,14 @@ you to it.
   as you can read through `/proc`, or in its output or the file you named;
   and the program the card names is the one the system reports, which a
   program running as you can disguise (docs/secret-injection.md).
+- With **Unlock and approve from a terminal** on: a program that has seen
+  your PIN or master password (in a chat, a relayed secret file, or a
+  terminal it drives) unlocking the vault and approving its own requests
+  until you change it; after a terminal unlock under a locked screen, any
+  program running as you getting any value it asks for, without a card,
+  until the vault locks (each is notified); and a program running as you
+  resetting the attempt counters, which are kept in memory, by restarting
+  the shell or the vault helper.
 - Helper memory reaching swap. Neither helper locks its memory (`mlockall` would
   hit the default 8 MiB `RLIMIT_MEMLOCK`), so the kernel may write a page
   holding a decrypted key or the session key to swap. Use encrypted swap, or

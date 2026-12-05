@@ -868,12 +868,20 @@ fn the_secret_socket_answers_only_what_the_panel_approves() {
     let again = ask(&socket, request.clone()).join().unwrap();
     assert_eq!(again.last().unwrap()["values"], json!(["68756e74657232"]));
 
-    // A lock closes the socket and drops the grant with it.
+    // A lock keeps the socket open (a locked request raises the unlock
+    // prompt) but drops the grant with it.
     helper.send(json!({ "type": "forget", "v": 1 }));
-    let closed = until(&helper, "secretSocket");
+    let locked = until(&helper, "secretSocket");
     assert_eq!(
-        (closed["enabled"].as_bool(), closed["reason"].as_str()),
-        (Some(false), Some("forget"))
+        (locked["enabled"].as_bool(), locked["vault"].as_str()),
+        (Some(true), Some("locked"))
     );
-    assert!(!socket.exists());
+    assert!(socket.exists());
+    assert_eq!(
+        until(&helper, "secretGrants")["grants"]
+            .as_array()
+            .unwrap()
+            .len(),
+        0
+    );
 }

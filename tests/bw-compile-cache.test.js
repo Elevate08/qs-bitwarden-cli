@@ -77,8 +77,8 @@ const cacheOf = base => path.join(base, "qs-bitwarden-cli", "node-compile-cache"
   const manifest = JSON.parse(read("manifest.json"))
   const entry = Model.SETTINGS_SCHEMA.find(e => e.key === "bwCompileCache")
   const inManifest = manifest.barWidget.schema.find(e => e.key === "bwCompileCache")
-  check("bwCompileCache is a General bool, off by default",
-    !!entry && entry.group === "general" && entry.type === "bool" && entry.defaultValue === false, JSON.stringify(entry))
+  check("bwCompileCache is a Sync bool, off by default",
+    !!entry && entry.group === "sync" && entry.type === "bool" && entry.defaultValue === false, JSON.stringify(entry))
   check("...and the manifest says the same, word for word",
     !!inManifest && inManifest.type === "boolean" && inManifest.defaultValue === false
       && inManifest.label === entry.label && inManifest.description === entry.description

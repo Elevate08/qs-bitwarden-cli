@@ -121,16 +121,21 @@ const tool = (id, name, extra) => Object.assign({ id, typeCode: 1, name, usernam
   fields: [] }, extra)
 eq("the presets and their variables",
   Model.SHELL_PLUGIN_PRESETS.map(p => p.command + ":" + p.envs.map(e => e.varName + "=" + e.field).join("+")).join(" "),
-  "gh:GH_TOKEN=password claude:ANTHROPIC_API_KEY=password codex:OPENAI_API_KEY=password "
-  + "aws:AWS_ACCESS_KEY_ID=username+AWS_SECRET_ACCESS_KEY=password stripe:STRIPE_API_KEY=password "
-  + "psql:PGPASSWORD=password wrangler:CLOUDFLARE_API_TOKEN=password")
+  "gh:GH_TOKEN=password aws:AWS_ACCESS_KEY_ID=username+AWS_SECRET_ACCESS_KEY=password "
+  + "stripe:STRIPE_API_KEY=password psql:PGPASSWORD=password wrangler:CLOUDFLARE_API_TOKEN=password "
+  + "hass-cli:HASS_TOKEN=password")
 eq("every preset passes the custom rules", Model.SHELL_PLUGIN_PRESETS.every(p =>
   Model.shellPluginValidCommand(p.command) && p.envs.every(e => Model.shellPluginValidVar(e.varName))), true)
-eq("suggestions go by name", ["GitHub", "Anthropic", "Prod Postgres", "Bank"]
-  .map(name => Model.shellPluginSuggest({ name })).join(), "gh,claude,psql,")
+eq("suggestions go by name", ["GitHub", "Anthropic", "Prod Postgres", "Home Assistant", "Bank"]
+  .map(name => Model.shellPluginSuggest({ name })).join(), "gh,,psql,hass-cli,")
 eq("variable names", [["GitHub", "password"], ["Stripe", "password"], ["AWS", "username"], ["My DB", "password"],
-  ["x", "custom:api key"], ["1st", "notes"]].map(([name, f]) => Model.secretEnvVarName({ name }, f)).join(),
-  "GITHUB_TOKEN,STRIPE_API_KEY,AWS_ACCESS_KEY_ID,MY_DB_PASSWORD,API_KEY,_1ST_NOTES")
+  ["x", "custom:api key"], ["1st", "notes"], ["Home Assistant", "password"], ["Anthropic", "password"]]
+  .map(([name, f]) => Model.secretEnvVarName({ name }, f)).join(),
+  "GITHUB_TOKEN,STRIPE_API_KEY,AWS_ACCESS_KEY_ID,MY_DB_PASSWORD,API_KEY,_1ST_NOTES,HASS_TOKEN,ANTHROPIC_PASSWORD")
+eq("a binding saved with a retired preset is read back as custom",
+  JSON.stringify(Model.shellPluginClean([{ tool: "claude", command: "claude",
+    env: [{ varName: "ANTHROPIC_API_KEY", itemId: "id-a", itemName: "Anthropic", field: "password" }] }])
+    .map(b => [b.tool, b.command])), '[["custom","claude"]]')
 for (const command of ["cd", "exec", "eval", "source", "export", "alias", "sudo", "su", "sh", "bash", "zsh", "fish",
   "qs-bitwarden-run", "command", "function", "-x", ".x", "a b", "a;b", "a$(id)", "a/b", "a\nb", "x".repeat(33), ""]) {
   eq(`refused command ${JSON.stringify(command.slice(0, 16))}`, Model.shellPluginValidCommand(command), false)
