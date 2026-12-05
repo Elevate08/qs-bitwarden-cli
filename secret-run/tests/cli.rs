@@ -42,14 +42,14 @@ fn serve(runtime: &Path, values: &[&str]) -> JoinHandle<Value> {
         let mut line = String::new();
         reader.read_line(&mut line).unwrap();
         let request: Value = serde_json::from_str(&line).unwrap();
-        writeln!(&stream, r#"{{"v":1,"type":"approved"}}"#).unwrap();
+        writeln!(&stream, r#"{{"v":2,"type":"approved"}}"#).unwrap();
         line.clear();
         reader.read_line(&mut line).unwrap();
-        assert_eq!(line.trim(), r#"{"v":1,"type":"ready"}"#);
+        assert_eq!(line.trim(), r#"{"v":2,"type":"ready"}"#);
         writeln!(
             &stream,
             "{}",
-            json!({"v": 1, "type": "resolved", "values": hex})
+            json!({"v": 2, "type": "resolved", "values": hex})
         )
         .unwrap();
         request
@@ -74,7 +74,7 @@ fn version_and_self_test() {
     assert_eq!(
         String::from_utf8(version.stdout).unwrap(),
         format!(
-            "qs-bitwarden-run {} (protocol 1)\n",
+            "qs-bitwarden-run {} (protocol 2)\n",
             env!("CARGO_PKG_VERSION")
         )
     );
