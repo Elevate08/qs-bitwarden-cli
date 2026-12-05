@@ -157,7 +157,7 @@
       {
         "key": "bwCompileCache",
         "type": "boolean",
-        "label": "Start bw faster with Node's compile cache",
+        "label": "Start bw faster (compile cache)",
         "description": "Off by default. Lets Node keep the compiled form of bw's code in ~/.cache/qs-bitwarden-cli/node-compile-cache (under XDG_CACHE_HOME if that is set), so most bw starts take about a sixth less time. It holds compiled code, nothing of your vault. A program running as you that can write there can run code inside bw, as it already can by editing the plugin's own files; the directory is used only after a check that it is yours alone, and never by a bw that is given your master password (unlock and login). Turning this off stops using the cache and leaves the directory: docs/uninstall.md says where it is.",
         "defaultValue": false
       },
@@ -251,7 +251,7 @@
       {
         "key": "secretInjectionHeadlessUnlock",
         "type": "boolean",
-        "label": "Unlock and approve from a terminal (headless sessions)",
+        "label": "Unlock and approve from a terminal",
         "description": "With secret injection on, let 'qs-bitwarden-run unlock' and 'qs-bitwarden-run approve' unlock the vault and approve a waiting request when nobody is at the desktop (SSH into this signed-in session). Anyone who has seen your PIN can then unlock and approve. A PIN may come from a pipe; the master password only when typed at a terminal. After a terminal unlock under a locked screen, any program running as you gets any value it asks for, without a card, until the vault locks (never an item that asks for the master password again). Every approval made without a card, there or from a terminal, is reported as a desktop notification (notify-send). Off by default.",
         "defaultValue": false
       },

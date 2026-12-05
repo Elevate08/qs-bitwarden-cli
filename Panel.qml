@@ -553,6 +553,9 @@ Panel {
   readonly property real screenHeightBudget:
     panel.fittedContentHeight(Style.space(640), Style.space(640)) - panel.verticalContentInset
 
+  // The setting whose details the keyboard opened (`i`); "" for none.
+  property string settingDetailsKey: ""
+
   // Width reserved for the overlay scrollbar, so it never covers controls at
   // the right edge. Measured from a real scrollbar, with a floor for before it
   // has a size.
@@ -975,6 +978,18 @@ Panel {
         if (event.key === Qt.Key_Backspace && !(event.modifiers & ~Qt.KeypadModifier)
             && root.vault.currentScreen === "settings" && !keyCatcher.blocked) {
           root.vault.settingsBack()
+          event.accepted = true
+          return
+        }
+
+        // `i` shows the highlighted setting's details, as hovering its info
+        // icon does, and hides them again.
+        if (event.key === Qt.Key_I && !(event.modifiers & ~Qt.KeypadModifier)
+            && root.vault.currentScreen === "settings" && root.vault.settingsPage !== ""
+            && !keyCatcher.blocked) {
+          var detailed = root.vault.settingsEntries[root.vault.settingsIndex]
+          root.settingDetailsKey = detailed && detailed.details && root.settingDetailsKey !== detailed.key
+            ? detailed.key : ""
           event.accepted = true
           return
         }
@@ -1911,10 +1926,10 @@ Panel {
               panel: root
               width: parent.width
               title: "Enable fingerprint unlock"
-              body: "A fingerprint proves you are present but releases no secret, so it cannot decrypt anything by itself. Your master password is already stored encrypted and sealed to this machine; enabling this adds a way for a verified fingerprint to open it."
+              body: "Your master password is already stored encrypted and sealed to this machine; this lets a verified fingerprint open it."
 
               PanelNote {
-                text: "Honest limit: with fingerprint unlock on, a program running as you while you are logged in can open the stored password without your finger. A PIN or a FIDO2 key cannot be bypassed that way."
+                text: "A fingerprint releases no secret: a program running as you while you are logged in can open the stored password without your finger. A PIN or a FIDO2 key cannot be bypassed that way."
                 color: root.urgent
                 font.pixelSize: Style.font.caption
               }
@@ -2309,8 +2324,8 @@ Panel {
             panel: root
             width: parent.width
             title: "Set an unlock PIN"
-            body: "Your master password is already stored encrypted and sealed to this machine; this adds a way for the PIN "
-              + "to open it, through a deliberately slow key derivation. Use " + Model.pinRecommendedLength()
+            body: "Your master password is already stored encrypted and sealed to this machine; this lets the PIN "
+              + "open it. Use " + Model.pinRecommendedLength()
               + " digits or more; " + Model.pinMinLength()
               + " is the floor, and every extra digit multiplies an attacker's work by ten."
           }
@@ -2424,8 +2439,8 @@ Panel {
             width: parent.width
             title: root.vault.missingRequired.length > 0 ? "One more step" : "All set"
             body: root.vault.missingRequired.length > 0
-              ? "The plugin drives these tools rather than bundling them. Install the required ones below and the panel picks them up on its own -- no terminal work to come back from."
-              : "Every required tool is installed. Optional ones below unlock extra features."
+              ? "Install the required tools below; the panel picks them up on its own."
+              : "Every required tool is installed. Optional ones add features."
           }
 
           Repeater {
@@ -2642,13 +2657,17 @@ Panel {
             Connections {
               target: root.vault
               function onSettingsIndexChanged() {
+                root.settingDetailsKey = ""
                 root.revealSettingsRow(settingsRepeater.itemAt(root.vault.settingsIndex))
               }
               function onSettingsCategoryIndexChanged() {
                 root.revealSettingsRow(settingsCategoryRepeater.itemAt(root.vault.settingsCategoryIndex))
               }
               // A page opens at its top.
-              function onSettingsPageChanged() { settingsFlick.contentY = 0 }
+              function onSettingsPageChanged() {
+                root.settingDetailsKey = ""
+                settingsFlick.contentY = 0
+              }
             }
 
             // ---------------- the categories ----------------
@@ -2857,11 +2876,29 @@ Panel {
                     anchors.verticalCenter: parent.verticalCenter
                     spacing: Style.space(2)
 
-                    PanelText {
+                    Row {
                       width: parent.width
-                      text: modelData.label
-                      color: blocked ? root.dim : root.fg
-                      font.pixelSize: Style.font.body
+                      spacing: Style.space(6)
+
+                      PanelText {
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: Math.min(implicitWidth, parent.width
+                          - (settingInfo.visible ? settingInfo.width + parent.spacing : 0))
+                        elide: Text.ElideRight
+                        text: modelData.label
+                        color: blocked ? root.dim : root.fg
+                        font.pixelSize: Style.font.body
+                      }
+
+                      // The rest of what there is to know, on hover or `i`.
+                      InfoHint {
+                        id: settingInfo
+                        anchors.verticalCenter: parent.verticalCenter
+                        panel: root
+                        details: modelData.details || ""
+                        shown: cursored && root.settingDetailsKey === modelData.key
+                        maxWidth: settingsCol.width - Style.space(24)
+                      }
                     }
 
                     PanelNote {
@@ -3100,7 +3137,7 @@ Panel {
 
             PanelNote {
               visible: root.vault.settingsPage === ""
-              text: "Saved to the plugin's entry in ~/.config/omarchy/shell.json via `omarchy bar set`."
+              text: "Saved in ~/.config/omarchy/shell.json."
               color: root.dim
               font.pixelSize: Style.font.caption
             }

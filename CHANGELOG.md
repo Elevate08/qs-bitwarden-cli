@@ -2,6 +2,15 @@
 
 ## [Unreleased]
 
+### Changed
+
+- **Settings rows are one short line each.** Every setting now says what it
+  does in a single line; the security and privacy notes, requirements and
+  how-it-works text that used to sit under it are behind an info icon beside
+  its name (hover it, or press <kbd>i</kbd> on the highlighted row). Two names
+  are shorter: **Unlock and approve from a terminal** and **Start bw faster
+  (compile cache)**. No setting, default or behaviour changes.
+
 ## [2.0.0] - 2026-12-05
 
 ### Added

@@ -189,6 +189,13 @@ check("bindings that also run for heading rows tolerate the missing fields",
     && /\(modelData\.zeroLabel \|\| ""\)/.test(panelSrc),
   "undefined reaching a QString property is a warning on every frame")
 
+// A row is one short line; what else there is to know (`details`) is behind
+// its info icon.
+const wordy = require("./harness").loadModule().SETTINGS_SCHEMA
+  .filter(e => e.description.length > 70 || e.label.length > 40).map(e => e.key)
+check("every setting is described in one short line, with the rest behind its info icon",
+  wordy.length === 0 && /details: modelData\.details \|\| ""/.test(panelSrc), `too long: [${wordy}]`)
+
 // --- the auto-type keybinding row -----------------------------------------------
 
 const keybindRow = readPluginSource("AutoTypeKeybind.qml")

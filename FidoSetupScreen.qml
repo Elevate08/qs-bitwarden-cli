@@ -33,7 +33,7 @@ Column {
     panel: screen.panel
     width: parent.width
     title: "Enable FIDO2 unlock"
-    body: "Your master password is already stored encrypted and sealed to this machine. A touch asks the key for a secret only it can produce, and enabling this lets that secret open the password, so unlocking needs the key itself."
+    body: "Your master password is already stored encrypted and sealed to this machine; this lets a touch of the key open it, so unlocking needs the key itself."
   }
 
   // No key registered by Omarchy yet.
@@ -45,7 +45,7 @@ Column {
     Text {
       textFormat: Text.PlainText
       width: parent.width
-      text: "No FIDO2 key is registered on this machine yet. Omarchy's setup detects the key, registers it, and wires it for the system's own authentication prompts too -- the same registration this vault uses."
+      text: "No FIDO2 key is registered on this machine yet. Omarchy's setup registers it, for the system's own authentication prompts too."
       color: panel.dim
       font.family: panel.fontFamily
       font.pixelSize: Style.font.bodySmall
