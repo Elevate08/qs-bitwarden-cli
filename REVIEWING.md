@@ -24,7 +24,7 @@ if either fails, and its self-test checks both.
 |---|---|---|
 | `qs-bitwarden-vault` | Holds the unlocked session key and item secrets outside the shell process, so a shell core dump does not contain them. Its `exec` request runs whatever argv its parent sends (it refuses only an empty argv or invalid environment names); in practice that is `bw` and the panel's own scripts. It also starts `timeout` + `wl-copy` to copy, and `wtype` for auto-type, so those secrets never pass through the shell. | Talks to the shell that started it over stdin/stdout, and trusts only that parent. With secret injection turned on (off by default) it also listens on a unix socket in `$XDG_RUNTIME_DIR/qs-bitwarden-cli/` (mode 600, directory 700) for `qs-bitwarden-run`, refuses a peer with a different uid, and answers a request only after the user approves it in the panel. [docs/vault-helper.md](docs/vault-helper.md) |
 | `qs-bitwarden-ssh-agent` | Optional, off by default. Serves vault SSH keys to `ssh`/`git`, holding private keys in memory only. | Listens only on a unix socket in `$XDG_RUNTIME_DIR/qs-bitwarden-cli/` (mode 600, directory 700). It refuses signing for a peer with a different uid, and signing needs the user's approval in the panel (grants are scoped and revocable). [docs/ssh-agent.md](docs/ssh-agent.md) |
-| `qs-bitwarden-unlock-key` | Encrypts and decrypts the quick-unlock (PIN, fingerprint or face, FIDO2) envelope. | A short-lived filter in shell pipelines: secrets in via environment variables, envelope on stdin, result on stdout. See the README section "How quick unlock stores your password". |
+| `qs-bitwarden-unlock-key` | Encrypts and decrypts the quick-unlock (PIN, fingerprint, FIDO2) envelope. | A short-lived filter in shell pipelines: secrets in via environment variables, envelope on stdin, result on stdout. See the README section "How quick unlock stores your password". |
 | `qs-bitwarden-run` | Optional, off by default. The user runs it in a terminal; the panel runs it only to inspect it (`--version`, `--self-test`). A terminal command (`run`, `read`, `inject`) that asks the vault helper for the `bw://<item>/<field>` values it names and puts them in a command's environment, on stdout, or in a new 0600 file. | Connects only to the vault helper's socket, and refuses one whose directory or socket is not the user's own or is open to others. The vault helper checks that the process it answers is the one that asked. [docs/secret-injection.md](docs/secret-injection.md) |
 
 None of them opens a TCP or UDP socket. The agent enables tokio's `net`
@@ -192,10 +192,8 @@ All in `BitwardenModel.js` unless named otherwise.
 
 - `DEPENDENCIES`: the only packages the panel offers to install:
   `bitwarden-cli`, `jq` and `wtype` (`wtype` only while auto-type is on), all
-  from the official repositories (`aur: false`). The `fprintd` and `faceAuth`
-  entries are setup actions (`fprintd` through Omarchy, `faceAuth` through
-  `scripts/setup-face-pam.sh`; see below). The panel does not install either
-  as a package.
+  from the official repositories (`aur: false`). The fourth entry, `fprintd`,
+  is set up by Omarchy (see below). The panel does not install it as a package.
 - `isPlainPackageName`: package names must match
   `^[A-Za-z0-9][A-Za-z0-9._+-]*$`, otherwise no command is built.
 - `installPackagesCommand`: the normal path is `omarchy install app`,
@@ -217,40 +215,8 @@ All in `BitwardenModel.js` unless named otherwise.
 Not flagged, but of the same kind: `fingerprintSetupCommand`
 (`BitwardenModel.js`) and `fidoSetupCommand` (`FidoModel.js`, run from
 `FidoUnlock.qml`) open Omarchy's own fingerprint and FIDO2 enrolment in a
-floating terminal when the user clicks that setup action (any password prompt
-there comes from Omarchy's script), while `faceAuth` runs the plugin's own PAM
-setup script below.
-
-### Privilege: `scripts/setup-face-pam.sh`
-
-`faceSetupCommand` (`BitwardenModel.js`) opens this script in the same
-floating terminal, only from the `faceAuth` row's **Set up** button
-(`runFaceSetup` in `Service.qml`). It is the one place the plugin's own code
-invokes `sudo`, with a single `sudo` invocation per run and no `sudo` before
-the user confirms: any existing `/etc/pam.d/qs-bitwarden-face` is previewed
-without `sudo`, the exact file to be written is printed, and only after
-confirmation does the root command create a temporary file with `mktemp`
-directly inside `/etc/pam.d` (never a user-writable staging file), set
-`root:root` and mode `0644`, and move it into place atomically with `mv -Tf`.
-The script uses a hardcoded module allow-list (`pam_glance.so` or
-`pam_howdy.so`, preferring glance when both are installed, or selected with
-`--module glance|howdy`) and writes hardened PAM directives:
-`auth [success=done ignore=bad default=die]` for the selected module followed
-by `auth required pam_deny.so`, `account required pam_permit.so`,
-`password required pam_deny.so`, and `session required pam_deny.so`. `--remove`
-deletes `/etc/pam.d/qs-bitwarden-face` with `sudo` after confirmation. Nothing
-else under `/etc` is touched, the system's own PAM stacks included, and the
-plugin never sees the sudo password.
-
-The panel reads that service only through Quickshell's `PamContext`
-(`facePam` in `Service.qml`) pinned to `configDirectory: "/etc/pam.d"`. Both
-the dependency probe (`facePamProbe`) and the preflight check run right before
-starting PAM (`facePamPreflightCommand`) require `/etc/pam.d` to be root-owned
-and not group- or world-writable, and `/etc/pam.d/qs-bitwarden-face` to be a
-readable, non-empty regular file (not a symlink) owned by uid 0 with no group or
-world write bits or special bits (mode mask 7022; gid and an exact `0644` are
-not required), since whoever can write either decides what
-PAM accepts.
+floating terminal when the user clicks that setup action. Any password prompt
+there comes from Omarchy's script.
 
 ### Privilege: `container_runtime` in `scripts/build-agent.sh`
 
@@ -468,11 +434,8 @@ Checked against this commit's source (QML, JS, shell scripts, helper crates):
   download are written decrypted to your Downloads directory
   (`xdg-user-dir DOWNLOAD`, else `~/Downloads`).
 
-As of this commit, everything it writes outside its own directory is
-user-owned and outside system paths except `/etc/pam.d/qs-bitwarden-face`, the
-one root-owned system path (written only when the user runs **Set up** /
-`scripts/setup-face-pam.sh` and confirms `sudo`; removed with `--remove`). The
-user-owned paths are:
+As of this commit, what it writes outside its own directory is user-owned and
+outside system paths:
 
 - the keyring (session key, quick-unlock envelope; see README), and its entry
   in `~/.config/omarchy/shell.json`;

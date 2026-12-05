@@ -69,8 +69,7 @@ eq("the script checks every helper", (script.match(/^HELPERS=\((.*)\)$/m) || [])
 
 // The files an automated marketplace review flagged.
 for (const file of ["BitwardenModel.js", "README.md", "scripts/build-agent.sh", "bin/*/qs-bitwarden-*",
-  "scripts/verify-helpers.sh", "scripts/setup-face-pam.sh", "/etc/pam.d/qs-bitwarden-face",
-  "docs/ssh-agent.md", "docs/vault-helper.md", "docs/secret-injection.md"]) {
+  "scripts/verify-helpers.sh", "docs/ssh-agent.md", "docs/vault-helper.md", "docs/secret-injection.md"]) {
   check(`REVIEWING.md references ${file}`, reviewing.includes(file), "")
 }
 
@@ -87,9 +86,6 @@ const cites = [
   ["BitwardenModel.js", "function installNeedsConfirmation"],
   ["BitwardenModel.js", "function dependencyInstallHint"],
   ["BitwardenModel.js", "function fingerprintSetupCommand"],
-  ["BitwardenModel.js", "function faceSetupCommand"],
-  ["BitwardenModel.js", "function facePamProbe"],
-  ["BitwardenModel.js", "function facePamPreflightCommand"],
   ["BitwardenModel.js", "function generateServeRequestCommand"],
   ["BitwardenModel.js", "curl -q -s -S --noproxy"],
   ["BitwardenModel.js", "BITWARDENCLI_APPDATA_DIR"],
@@ -97,7 +93,6 @@ const cites = [
   ["BitwardenModel.js", "bw-fast-exit.js"],
   ["Service.qml", "function installMissing"],
   ["Service.qml", "function installOne"],
-  ["Service.qml", "function runFaceSetup"],
   ["Service.qml", "allowVaultWithoutHelper"],
   ["Panel.qml", "installOne("],
   ["Panel.qml", "installMissing()"],
@@ -122,8 +117,7 @@ for (const [file, text] of cites) {
 }
 for (const name of ["helperInspectCommand", "DEPENDENCIES", "isPlainPackageName", "installPackagesCommand",
   "confirmedInstallCommand", "installNeedsConfirmation", "dependencyInstallHint", "fingerprintSetupCommand",
-  "faceSetupCommand", "facePamProbe", "facePamPreflightCommand",
-  "generateServeRequestCommand", "installMissing", "installOne", "runFaceSetup", "fidoSetupCommand", "container_runtime",
+  "generateServeRequestCommand", "installMissing", "installOne", "fidoSetupCommand", "container_runtime",
   "PINNED_IMAGE", "harden_process", "allowVaultWithoutHelper", "BITWARDENCLI_APPDATA_DIR",
   "disable_core_dumps", "make_undumpable"]) {
   check(`REVIEWING.md cites ${name}`, reviewing.includes("`" + name), "")

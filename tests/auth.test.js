@@ -1167,14 +1167,12 @@ check("the envelope queue resumes the deferred logout sweep after its job exits"
   /logoutPending && allCredentialsClearPending[\s\S]{0,80}?requestAllCredentialClear/.test(bodyOf("onEnvelopeJobExited")),
   bodyOf("onEnvelopeJobExited"))
 
-// Turning fingerprint (or face) unlock off is the other place a flag used to
-// decide whether the master password stayed behind.
-const fpOff = bodyOf("presenceSettingChanged")
+// Turning fingerprint unlock off is the other place a flag used to decide
+// whether the master password stayed behind.
+const fpOff = panelSrc.slice(panelSrc.indexOf("onFingerprintUnlockChanged:"),
+  panelSrc.indexOf("onFingerprintUnlockChanged:") + 700)
 check("disabling fingerprint unlock clears the keyring unconditionally",
-  /onFingerprintUnlockChanged: presenceSettingChanged\("fingerprint"\)/.test(panelSrc)
-    && /onFaceUnlockChanged: presenceSettingChanged\("face"\)/.test(panelSrc)
-    && /forgetPresenceUnlock\(kind,\s*true\)/.test(fpOff)
-    && !/if\s*\(fingerprintStored\)\s*(forgetPresenceUnlock|purgeQuickUnlockMethod)/.test(fpOff),
+  /forgetFingerprintUnlock\(\)/.test(fpOff) && !/if\s*\(fingerprintStored\)\s*forgetFingerprintUnlock/.test(fpOff),
   fpOff)
 
 check("locking erases the remembered session whatever the setting now says",

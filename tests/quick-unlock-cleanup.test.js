@@ -22,24 +22,14 @@ function bind(v, text, names) {
 }
 function vault() {
   const v = {
-    Model, Qt: { callLater: (f, ...args) => f(...args) }, console: { log() {}, warn() {} },
+    Model, Qt: { callLater: f => f() }, console: { log() {}, warn() {} },
     status: "locked", sshAuthSurfaceActive: false, pinUnlockSubmitted: true, pinBusy: true,
-    fingerprintReady: true, faceReady: true,
-    fingerprintScanning: false, fingerprintAuthorized: true,
-    faceScanning: false, faceAuthorized: false, facePreflightPending: false, facePamPreflightSeq: 0,
-    pamUnlockKind: "fingerprint", lastPresenceForgetKind: "",
-    pinAttempts: 1, pendingUnlockFrom: "", pinFromEnvelope: false,
+    fingerprintAuthorized: true, pinAttempts: 1, pendingUnlockFrom: "", pinFromEnvelope: false,
     heldPinName: "", pinEntry: "", pendingPinForMigration: "", session: "", readEpochs: {},
     forgotten: [], unlocks: [], refreshes: 0, activeSlot: "default", vaultEpoch: 4,
     logoutPending: false, allCredentialsClearPending: false, listProc: {},
     loginSubmitted: false, unlockSubmitted: false, statusRecheckAfterUnlock: false, statusChecks: 0,
-    runStatusCheck() { this.statusChecks++ }, pinUnlockError: "",
-    fingerprintError: "", fingerprintMessage: "", faceError: "", faceMessage: "",
-    fingerprintPam: { active: false, abort() { this.active = false } },
-    facePam: { active: false, abort() { this.active = false } },
-    facePamPreflightProc: { running: false, seq: 0, epoch: 0 },
-    pendingSettingWrites: [], settingWriteProc: { running: false, command: null },
-    settingsFlash: "", settingsFlashTimer: { restarts: 0, restart() { this.restarts++ } },
+    runStatusCheck() { this.statusChecks++ }, pinUnlockError: "", fingerprintError: "", fingerprintMessage: "",
     envelopeJobs: [], envelopeJob: null, envelopeProc: { running: false, outputHeld: true },
     envelopeStdout: { text: "" }, seq: 0,
     newHeldName() { return "pw" + (++this.seq) },
@@ -48,11 +38,9 @@ function vault() {
     releaseHeldPin() { return false }, countWrongPin() {}, retryPinentryPin() {},
     clearProcessCollectorSoon() {}, finishScrubRun() { return false },
     vaultKill(proc) { this.vaultWaiting = this.vaultWaiting.filter(p => p !== proc) }, vaultWaiting: [],
-    refreshEnvelope() { this.refreshes++ }, pinUnlockProc: { running: false, runId: 0 },
-    keyringLookupMasterProc: { running: false, requestKind: "", requestSlot: "", requestEpoch: 0 },
-    cancelPinentry() {}, resetPinentryChoice() {}, cancelFidoUnlock() {},
+    refreshEnvelope() { this.refreshes++ }, pinUnlockProc: { running: false, runId: 0 }, keyringLookupMasterProc: {},
+    cancelPinentry() {}, resetPinentryChoice() {}, cancelFingerprintUnlock() {}, cancelFidoUnlock() {},
     cancelAttachmentDownloads() {}, forgetVault() {}, resetItemForm() {}, dropVaultSecrets() {},
-    otherAccountsExist: () => false,
     quickUnlockAvailable: true, accountId: "synthetic-id", quickUnlockEnabledAt: {},
     quickUnlockEnableGraceMs: 60000, reconciledMethods: {},
     quickUnlockPurgeAttempts: {}, quickUnlockPurgePending: {}, quickUnlockPurgeMaxAttempts: 3,
@@ -62,19 +50,14 @@ function vault() {
     lastSyncAttemptAt: 0, backgroundSync: false, autoSyncReloadPending: false,
     quickUnlockMethodGeneration: {}, quickUnlockAccountGeneration: {}, pendingPurges: [],
     settings: { pinUnlock: false, fingerprintUnlock: true, fidoUnlock: true },
-    fingerprintUnlock: true, faceUnlock: false,
     envelopeTool() { return "/synthetic/tool" },
     envelopeAccount() { return { slot: this.activeSlot, id: this.accountId, server: "https://synthetic.invalid" } }
   }
   v.root = v
   bind(v, service, ["forgetHeldPassword", "onEnvelopePinResult", "onPinUnlockResult",
-    "onFingerprintPasswordRetrieved", "onPamPasswordRetrieved", "queueEnvelopeJob", "pumpEnvelopeJobs",
-    "onEnvelopeJobExited", "dropVaultState", "authAttemptInFlight", "unlockJobInFlight",
-    "envelopeUnlockJobPending", "recheckStatusAfterUnlock", "onPinJobDropped", "quickUnlockSettingOff",
-    "quickUnlockWayOff", "reconcileDisabledMethods", "openEnvelopeForPam", "startLegacyMasterLookup",
-    "stopLegacyMasterLookup", "forgetPresenceUnlock", "presenceForgottenText", "pamText", "otherPamKind",
-    "presenceSettingOn", "cancelPamUnlock", "cancelFingerprintUnlock", "cancelFaceUnlock", "pamContextFor",
-    "enqueueSettingWrite", "pumpSettingWrites", "writeSetting", "noteQuickUnlockEnabled", "dropEnvelopeState"])
+    "onFingerprintPasswordRetrieved", "queueEnvelopeJob", "pumpEnvelopeJobs", "onEnvelopeJobExited",
+    "dropVaultState", "authAttemptInFlight", "unlockJobInFlight", "envelopeUnlockJobPending",
+    "recheckStatusAfterUnlock", "onPinJobDropped", "quickUnlockSettingOff", "reconcileDisabledMethods", "openEnvelopeForFingerprint", "noteQuickUnlockEnabled", "dropEnvelopeState"])
   // Optional additions are exercised through their existing callers.
   for (const name of ["cancelEnvelopeUnlockJobs", "onQuickUnlockPurgeDone", "queueQuickUnlockPurge", "reportQuickUnlockPurgeFailure"]) {
     if (functionBody(service, name)) bind(v, service, [name])
@@ -216,14 +199,13 @@ for (const cleanup of ["dismiss", "dismiss twice", "dismiss then panel close"]) 
   eq("never-started cancellation cannot accept a result", v.pinUnlockSubmitted, false)
 }
 const ref = Model.heldSecretRef("late-master")
-for (const method of ["envelope PIN", "legacy PIN", "fingerprint", "face", "FIDO2"]) {
+for (const method of ["envelope PIN", "legacy PIN", "fingerprint", "FIDO2"]) {
   for (const active of [false, true]) {
     const v = vault()
     v.sshAuthSurfaceActive = active
     if (method === "envelope PIN") v.onEnvelopePinResult(0, ref)
     else if (method === "legacy PIN") v.onPinUnlockResult(0, ref)
     else if (method === "fingerprint") v.onFingerprintPasswordRetrieved(ref)
-    else if (method === "face") { v.faceAuthorized = true; v.onPamPasswordRetrieved("face", ref) }
     else {
       const f = { Model, vault: v, assertProc: {}, assertStdout: { text: "" },
         assertMode: "envelope", scanning: true, authorized: false, busyRetries: 0,
@@ -251,11 +233,11 @@ for (const order of ["running PIN job exits first", "queued PIN job dropped last
   bind(v, service, ["submitPinUnlock"])
   if (order.startsWith("running")) {
     v.submitPinUnlock()
-    v.openEnvelopeForPam("fingerprint")
+    v.openEnvelopeForFingerprint()
   } else {
     v.envelopeProc.running = true // blocks both until released
     v.submitPinUnlock()
-    v.openEnvelopeForPam("fingerprint")
+    v.openEnvelopeForFingerprint()
     v.envelopeProc.running = false
   }
   v.vaultEpoch++ // onUnlockSuccess()
@@ -308,7 +290,7 @@ for (const order of ["running PIN job exits first", "queued PIN job dropped last
 for (const invalidate of ["lock", "account switch", "epoch change"]) {
   const v = vault()
   v.envelopeProc.running = true // An unrelated write is in flight.
-  v.openEnvelopeForPam("fingerprint")
+  v.openEnvelopeForFingerprint()
   const keptWrite = { command: ["synthetic-purge"], writes: true }
   v.queueEnvelopeJob(keptWrite)
   if (invalidate === "lock") v.dropVaultState()
@@ -338,7 +320,7 @@ for (const reason of ["old account", "old epoch", "logout"]) {
   const v = vault(); const later = []
   v.Qt.callLater = f => later.push(f)
   v.envelopeProc.runId = 0
-  v.openEnvelopeForPam("fingerprint")
+  v.openEnvelopeForFingerprint()
   v.vaultWaiting = [v.envelopeProc]
   v.queueEnvelopeJob({ command: ["synthetic-reseal"], writes: true })
   v.dropVaultState()
@@ -476,6 +458,7 @@ for (const [label, summary, wantDelete, wantNote] of [
   Object.assign(v, { envelopeSummary: summary, legacyFingerprintStored: true, fingerprintStored: true, flashes: [],
     cleared: 0, requestMasterCredentialClear() { this.cleared++ }, flashNotification(msg) { this.flashes.push(msg) } })
   bind(v, service, ["forgetFingerprintUnlock", "removeQuickUnlockMethod", "writeEnvelope"])
+  if (functionBody(service, "fingerprintForgottenText")) bind(v, service, ["fingerprintForgottenText"])
   v.forgetFingerprintUnlock()
   const expected = Model.unlockEnvelopeUpdateCommand("/synthetic/tool", v.envelopeAccount(), { kind: "delete" })
   eq(`forget ${label}: the envelope entry is deleted`,
@@ -489,308 +472,6 @@ for (const [label, summary, wantDelete, wantNote] of [
     v.envelopeProc.running = false; v.onEnvelopeJobExited(0)
     eq(`forget ${label}: the summary is re-read once it lands`, v.refreshes, 1)
   }
-}
-// Fingerprint and face share the one fingerprint way in: it is purged only
-// once both settings are off, and enabling the second does not add it again.
-function presenceVault(over) {
-  const v = vault()
-  Object.assign(v, { started: true, accountsLoaded: true, purged: [], flashes: [], writes: [], cleared: 0,
-    legacyFingerprintStored: true, fingerprintStored: true,
-    fingerprintMessage: "x", fingerprintError: "x", faceMessage: "x", faceError: "x",
-    envelopeSummary: { fingerprint: true, pin: null, fido: [] },
-    purgeQuickUnlockMethod(method) { this.purged.push(method) },
-    flashNotification(msg) { this.flashes.push(msg) },
-    writeSetting(key, value, type) { this.writes.push(key + "=" + value + (type ? ":" + type : "")) },
-    requestMasterCredentialClear() { this.cleared++ }, refreshFingerprintAvailability() {} }, over)
-  bind(v, service, ["presenceSettingChanged", "forgetFaceUnlock", "forgetFingerprintUnlock",
-    "removeQuickUnlockMethod", "writeEnvelope"])
-  return v
-}
-{
-  const v = presenceVault({ fingerprintUnlock: true, faceUnlock: false })
-  v.presenceSettingChanged("face")
-  eq("face off with fingerprint on: no purge", v.purged.length, 0)
-  eq("face off with fingerprint on: the way stays stored", v.fingerprintStored, true)
-  eq("face off with fingerprint on: face messages clear", v.faceMessage + v.faceError, "")
-}
-{
-  const v = presenceVault({ fingerprintUnlock: false, faceUnlock: true })
-  v.presenceSettingChanged("fingerprint")
-  eq("fingerprint off with face on: no purge", v.purged.length, 0)
-  eq("fingerprint off with face on: the way stays stored", v.fingerprintStored, true)
-  eq("fingerprint off with face on: fingerprint messages clear", v.fingerprintMessage + v.fingerprintError, "")
-}
-for (const kind of ["face", "fingerprint"]) {
-  const v = presenceVault({ fingerprintUnlock: false, faceUnlock: false })
-  v.presenceSettingChanged(kind)
-  eq(`last one off (${kind}): the shared way is purged`, v.purged.join(), "fingerprint")
-  eq(`last one off (${kind}): it reads off at once`, v.fingerprintStored, false)
-  check(`last one off (${kind}): the notice names it`, new RegExp("^" + (kind === "face" ? "Face" : "Fingerprint")
-    + " unlock forgotten").test(v.flashes[0] || ""), JSON.stringify(v.flashes))
-}
-{
-  const v = presenceVault({ fingerprintUnlock: true, faceUnlock: true })
-  v.forgetFaceUnlock()
-  eq("forgetting face while fingerprint is on deletes nothing", v.envelopeJob, null)
-  eq("only the face setting goes", v.writes.join(), "faceUnlock=false:bool")
-  eq("the legacy entry stays", v.cleared, 0)
-  eq("the way stays stored", v.fingerprintStored, true)
-}
-{
-  const v = presenceVault({ fingerprintUnlock: true, faceUnlock: true })
-  v.forgetFingerprintUnlock()
-  eq("forgetting fingerprint while face is on deletes nothing", v.envelopeJob, null)
-  eq("only the fingerprint setting goes", v.writes.join(), "fingerprintUnlock=false:bool")
-  eq("the legacy entry stays for face", v.cleared, 0)
-  eq("the way stays stored for face", v.fingerprintStored, true)
-}
-// Critical #1: disabling the last presence method via forgetFaceUnlock() /
-// forgetFingerprintUnlock() writes the setting false and remembers
-// lastPresenceForgetKind so the subsequent shell.json hot-reload purges
-// across accounts without flashing a duplicate notification.
-for (const [kind, setting, fn] of [
-  ["face", "faceUnlock", "forgetFaceUnlock"],
-  ["fingerprint", "fingerprintUnlock", "forgetFingerprintUnlock"],
-]) {
-  const v = presenceVault({
-    fingerprintUnlock: kind === "fingerprint",
-    faceUnlock: kind === "face",
-    envelopeSummary: { fingerprint: true, pin: { m: 1 }, fido: [] }
-  })
-  v[fn]()
-  const expected = Model.unlockEnvelopeUpdateCommand("/synthetic/tool", v.envelopeAccount(), { kind: "delete" })
-  eq(`forgetting last method (${kind}): deletes the envelope`,
-    v.envelopeJob ? JSON.stringify(v.envelopeJob.command) : null, JSON.stringify(expected))
-  eq(`forgetting last method (${kind}): writes ${setting}=false`, v.writes.join(), `${setting}=false:bool`)
-  eq(`forgetting last method (${kind}): sets lastPresenceForgetKind`, v.lastPresenceForgetKind, kind)
-  eq(`forgetting last method (${kind}): flashes once initially`, v.flashes.length, 1)
-  // Hot-reload arrives after shell.json updates.
-  v[setting] = false
-  v.presenceSettingChanged(kind)
-  eq(`hot-reload after ${fn}: purges fingerprint wrap across accounts`, v.purged.join(), "fingerprint")
-  eq(`hot-reload after ${fn}: clears lastPresenceForgetKind`, v.lastPresenceForgetKind, "")
-  eq(`hot-reload after ${fn}: does not flash a duplicate notification`, v.flashes.length, 1)
-}
-// The setting is shared: with another account, forgetting the last presence
-// method deletes only this account's envelope, never writes the setting off
-// (which would purge every account's).
-{
-  const v = presenceVault({ fingerprintUnlock: false, faceUnlock: true, otherAccountsExist: () => true })
-  v.forgetFaceUnlock()
-  check("forgetting with another account deletes this account's envelope", v.envelopeJob !== null)
-  eq("forgetting with another account leaves the shared setting on", v.writes.join(), "")
-}
-// One shell.json write turning fingerprint off and face on: the face binding
-// has not re-read yet when the fingerprint handler runs.
-{
-  const later = []
-  const v = presenceVault({ fingerprintUnlock: false, faceUnlock: false })
-  v.Qt = { callLater: (f, ...args) => later.push(() => f(...args)) }
-  v.presenceSettingChanged("fingerprint")
-  v.faceUnlock = true
-  v.presenceSettingChanged("face")
-  later.forEach(f => f())
-  eq("fingerprint off and face on in one write: nothing purged", v.purged.length, 0)
-}
-// Re-enabling clears a pending lastPresenceForgetKind so a later external disable still notifies.
-{
-  const v = presenceVault({ fingerprintUnlock: false, faceUnlock: true })
-  v.forgetFaceUnlock()
-  eq("pending lastPresenceForgetKind set before re-enable", v.lastPresenceForgetKind, "face")
-  v.presenceSettingChanged("face")
-  eq("re-enable clears lastPresenceForgetKind", v.lastPresenceForgetKind, "")
-  v.faceUnlock = false
-  v.presenceSettingChanged("face")
-  eq("later external disable flashes normally", v.flashes.length, 2)
-}
-// Pre-start cleanup (skipSettingWrite = true) skips writeSetting in both shared and last-method branches.
-{
-  const shared = presenceVault({ fingerprintUnlock: true, faceUnlock: true })
-  shared.forgetPresenceUnlock("face", true)
-  eq("pre-start forgetPresenceUnlock (shared) skips writeSetting", shared.writes.length, 0)
-
-  const last = presenceVault({ fingerprintUnlock: false, faceUnlock: true })
-  last.forgetPresenceUnlock("face", true)
-  eq("pre-start forgetPresenceUnlock (last) skips writeSetting", last.writes.length, 0)
-  eq("pre-start forgetPresenceUnlock (last) leaves lastPresenceForgetKind empty", last.lastPresenceForgetKind, "")
-
-  const preStart = presenceVault({ started: false, fingerprintUnlock: false, faceUnlock: false })
-  preStart.presenceSettingChanged("face")
-  eq("presenceSettingChanged before start does not write settings", preStart.writes.length, 0)
-  eq("presenceSettingChanged before start clears legacy entry", preStart.cleared, 1)
-}
-// Sole-account logout turns off pinUnlock, fingerprintUnlock, and faceUnlock; multi-account leaves them alone.
-for (const hasOther of [false, true]) {
-  const v = vault()
-  Object.assign(v, {
-    pinUnlock: true, fingerprintUnlock: true, faceUnlock: true, pinConfigured: true,
-    associationsEpoch: 0, pendingAssociationsJson: "", associationsWritePending: false,
-    associationsWriteProc: { running: false }, associationsClearPending: false,
-    associationsClearProc: { running: false }, associations: null, activeWindowData: {},
-    fidoUnlocker: { resets: 0, reset() { this.resets++ } },
-    pinError: "", clearContextMatch() {}, requestAllCredentialClear() {},
-    otherAccountsExist: () => hasOther,
-    writes: [],
-    writeSetting(key, value, type) { this.writes.push(`${key}=${value}:${type}`) }
-  })
-  bind(v, service, ["forgetStoredCredentials"])
-  v.forgetStoredCredentials()
-  eq(`forgetStoredCredentials (${hasOther ? "multi" : "sole"} account): writes`,
-    v.writes.join(","),
-    hasOther ? "" : "pinUnlock=false:bool,fingerprintUnlock=false:bool,faceUnlock=false:bool")
-}
-// settingWriteProc FIFO queue drains back-to-back writeSetting() calls in order instead of dropping them.
-{
-  const v = vault()
-  const started = []
-  let running = false
-  v.settingWriteProc = {
-    command: null,
-    get running() { return running },
-    set running(val) {
-      running = val
-      if (val) started.push(JSON.stringify(this.command))
-    }
-  }
-  const procIdx = service.indexOf("id: settingWriteProc")
-  const exitIdx = service.indexOf("onExited:", procIdx)
-  const openBrace = service.indexOf("{", exitIdx)
-  let depth = 0, exitBody = ""
-  for (let i = openBrace; i < service.length; i++) {
-    if (service[i] === "{") depth++
-    else if (service[i] === "}" && --depth === 0) { exitBody = service.slice(openBrace + 1, i); break }
-  }
-  const settingWriteStderr = { text: "" }
-  const runExited = new Function("root", "Qt", "settingWriteStderr", "exitCode", exitBody)
-  const finishWrite = (code = 0, err = "") => {
-    settingWriteStderr.text = err
-    running = false
-    runExited(v, v.Qt, settingWriteStderr, code)
-  }
-  v.writeSetting("pinUnlock", false, "bool")
-  v.writeSetting("fingerprintUnlock", false, "bool")
-  v.writeSetting("faceUnlock", false, "bool")
-  eq("first write starts immediately", started.length, 1)
-  eq("remaining two writes wait in FIFO queue", v.pendingSettingWrites.length, 2)
-  finishWrite(0)
-  eq("second write starts after first exits", started.length, 2)
-  eq("one write left in FIFO queue", v.pendingSettingWrites.length, 1)
-  finishWrite(1, "boom")
-  eq("failed write records stderr and clears flash", v.errorMessage + "|" + v.settingsFlash, "boom|")
-  eq("third write still drains after a failed write", started.length, 3)
-  finishWrite(0)
-  eq("queue is empty after final exit", v.pendingSettingWrites.length, 0)
-  eq("process is idle after final exit", v.settingWriteProc.running, false)
-  eq("writes ran in exact FIFO order", started.join("\n"), [
-    JSON.stringify(Model.settingWriteCommand("pinUnlock", false, "bool")),
-    JSON.stringify(Model.settingWriteCommand("fingerprintUnlock", false, "bool")),
-    JSON.stringify(Model.settingWriteCommand("faceUnlock", false, "bool")),
-  ].join("\n"))
-}
-function reconcileMethods(settings) {
-  const v = vault(); const methods = []
-  v.settings = settings
-  v.queueQuickUnlockPurge = (slots, method) => methods.push(method)
-  v.reconcileDisabledMethods()
-  return methods
-}
-eq("reconcile: fingerprint off, face on keeps the way",
-  reconcileMethods({ fingerprintUnlock: false, faceUnlock: true }).indexOf("fingerprint"), -1)
-eq("reconcile: face off, fingerprint on keeps the way",
-  reconcileMethods({ fingerprintUnlock: true, faceUnlock: false }).indexOf("fingerprint"), -1)
-check("reconcile: both off purges it",
-  reconcileMethods({ fingerprintUnlock: false, faceUnlock: false }).indexOf("fingerprint") !== -1, "")
-check("reconcile: fingerprint off without a face setting purges it, as before",
-  reconcileMethods({ fingerprintUnlock: false }).indexOf("fingerprint") !== -1, "")
-check("reconcile: face off without a fingerprint setting purges it",
-  reconcileMethods({ faceUnlock: false }).indexOf("fingerprint") !== -1, "")
-eq("reconcile: neither set is never read as off",
-  reconcileMethods({ pinUnlock: true }).indexOf("fingerprint"), -1)
-function submitPresence(over) {
-  const v = vault(); const queued = []
-  Object.assign(v, { fpBusy: false, fpSetupActive: false, fpSetupSeq: 0, fpError: "",
-    fpSetupMaster: "typed-password", presenceSetupKind: "face",
-    quickUnlockAvailable: true, envelopeSummary: { fingerprint: true },
-    beginEpochOperation() {}, invalidateEpochOperation() {}, epochOperationIsStale() { return false },
-    addCalls: [], removed: [],
-    addQuickUnlockMethod(pw, op, extra, done) { queued.push("add:" + op.kind); this.addCalls.push(done); this.addDone = done },
-    removeQuickUnlockMethod(op) { this.removed.push(op) },
-    queueEnvelopeJob(job) { queued.push(job) },
-    writes: [], writeSetting(key, value) { this.writes.push(key + "=" + value) },
-    legacyFingerprintStored: false, requestMasterCredentialClear() {}, recomputeFingerprintStored() {},
-    flashNotification() {}, currentScreen: "fingerprint" }, over)
-  bind(v, service, ["submitFingerprintSetup", "abandonFingerprintSetup", "checkMasterAgainstEnvelope",
-    "presenceWayShared", "noteQuickUnlockEnabled", "quickUnlockErrorText"])
-  v.submitFingerprintSetup()
-  return { v, queued }
-}
-{
-  const { v, queued } = submitPresence({ fingerprintUnlock: true, faceUnlock: false })
-  eq("enabling face with fingerprint's way in place skips the add", queued.filter(q => typeof q === "string").length, 0)
-  const check0 = queued[0] || {}
-  eq("checkMasterAgainstEnvelope uses Model.unlockEnvelopeCheckCommand", JSON.stringify(check0.command),
-    JSON.stringify(Model.unlockEnvelopeCheckCommand("/synthetic/tool", v.envelopeAccount())))
-  eq("checkMasterAgainstEnvelope marks job verify: true", check0.verify, true)
-  check("checkMasterAgainstEnvelope does not set holdOutput or secretOutput",
-    !check0.holdOutput && !check0.secretOutput, JSON.stringify({ holdOutput: check0.holdOutput, secretOutput: check0.secretOutput }))
-  check0.onDone(0)
-  eq("a matching password enables face", v.writes.join(), "faceUnlock=true")
-  eq("a matching shared check refreshes the envelope", v.refreshes, 1)
-  eq("and leaves the setup screen", v.currentScreen, "settings")
-}
-{
-  const { v, queued } = submitPresence({ fingerprintUnlock: true, faceUnlock: false })
-  queued[0].onDone(3)
-  eq("a wrong password enables nothing", v.writes.length, 0)
-  check("and says so", /not your master password/.test(v.fpError), v.fpError)
-}
-{
-  const { v, queued } = submitPresence({ fingerprintUnlock: true, faceUnlock: false,
-    envelopeSummary: { fingerprint: true, stale: true } })
-  queued[0].onDone(3)
-  check("a stale envelope during shared check is reported as stale", /has not caught up yet/.test(v.fpError), v.fpError)
-}
-{
-  const { v, queued } = submitPresence({ fingerprintUnlock: true, faceUnlock: false })
-  queued[0].onRefused()
-  eq("a refused shared check clears busy silently", v.fpBusy === false && v.fpError === "" && v.writes.length === 0, true)
-}
-{
-  const { queued } = submitPresence({ fingerprintUnlock: false, faceUnlock: false })
-  eq("enabling face alone adds the fingerprint way", queued.join(), "add:add-fingerprint")
-}
-{
-  const { queued } = submitPresence({ fingerprintUnlock: true, faceUnlock: false, envelopeSummary: { fingerprint: false } })
-  eq("fingerprint on but its way gone: face adds it", queued.join(), "add:add-fingerprint")
-}
-// fpSetupSeq guard: an abandoned face setup landing after a newer fingerprint
-// setup started must not clear fpBusy/fpSetupActive or remove the wrap.
-{
-  const { v } = submitPresence({ fingerprintUnlock: false, faceUnlock: false, presenceSetupKind: "face" })
-  const abandonedFaceDone = v.addCalls[0]
-  v.abandonFingerprintSetup()
-  v.presenceSetupKind = "fingerprint"
-  v.fpSetupMaster = "typed-password-2"
-  v.submitFingerprintSetup()
-  const newerFpDone = v.addCalls[1]
-  eq("newer setup bumped fpSetupSeq", v.fpSetupSeq, 2)
-  abandonedFaceDone(true, "")
-  eq("abandoned face setup leaves newer fpBusy intact", v.fpBusy, true)
-  eq("abandoned face setup leaves newer fpSetupActive intact", v.fpSetupActive, true)
-  eq("abandoned face setup does not remove the wrap while newer run owns it", v.removed.length, 0)
-  eq("abandoned face setup writes no setting", v.writes.length, 0)
-  newerFpDone(true, "")
-  eq("newer fingerprint setup finishes and clears fpBusy", v.fpBusy, false)
-  eq("newer fingerprint setup writes fingerprintUnlock=true", v.writes.join(), "fingerprintUnlock=true")
-}
-{
-  // If no newer setup started, an abandoned non-shared setup still removes its own wrap.
-  const { v } = submitPresence({ fingerprintUnlock: false, faceUnlock: false, presenceSetupKind: "face" })
-  const abandonedDone = v.addCalls[0]
-  v.abandonFingerprintSetup()
-  abandonedDone(true, "")
-  eq("uncontested abandoned setup removes its own wrap",
-    JSON.stringify(v.removed), JSON.stringify([{ kind: "remove", method: "fingerprint" }]))
 }
 // Execute the real purge builder with a synthetic keyring executable. The
 // real secret-tool is unreachable even if the tested script is incorrect.

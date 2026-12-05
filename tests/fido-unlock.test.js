@@ -170,8 +170,8 @@ check("both the panel and the SSH popup draw that form",
   /UnlockForm \{/.test(rawPanel)
     && /UnlockForm \{/.test(read("SshUnlockScreen.qml")),
   "a surface that draws its own unlock controls will drift from the other")
-check("a plugged-in key leads, then the reader, then the camera, then PIN, then the password",
-  /availableMethods: \["fido", "fingerprint", "face", "pin", "password"\]/.test(rawUnlockForm)
+check("a plugged-in key leads, then the reader, then PIN, then the password",
+  /availableMethods: \["fido", "fingerprint", "pin", "password"\]/.test(rawUnlockForm)
     && /methodAvailable\("fido"\) \? "fido"/.test(rawUnlockForm),
   "the key the user is holding should not sit behind another method")
 const rawFidoUnlock = read("FidoUnlock.qml")
@@ -201,18 +201,17 @@ check("locking with the panel open arms whichever gate is about to be offered",
     && !/function lockVault\(\)[\s\S]{0,1200}?if \(sshAuthSurfaceActive\) startFingerprintUnlock\(\)/.test(rawService),
   "arming the reader with a key plugged in sends the touch to the focused field")
 check("the form arms the method it offers, so no caller has to remember to",
-  /function armOfferedMethod\(\)[\s\S]{0,400}?startFidoUnlock\(\)[\s\S]{0,120}?startFingerprintUnlock\(\)[\s\S]{0,160}?form\.autoArmPassive && !form\.vault\.faceAutoArmSuppressed[\s\S]{0,40}?startFaceUnlock\(\)/
-    .test(rawUnlockForm),
+  /function armOfferedMethod\(\)[\s\S]{0,400}?startFidoUnlock\(\)[\s\S]{0,120}?startFingerprintUnlock\(\)/
+    .test(read("UnlockForm.qml")),
   "a presence method on screen with nothing waiting behind it is the bug this prevents")
 check("only one presence gate is ever armed",
   /function startFidoUnlock\(\)[\s\S]{0,300}?cancelFingerprintUnlock\(\)/.test(rawService)
-    && /function startFidoUnlock\(\)[\s\S]{0,300}?cancelFaceUnlock\(\)/.test(rawService)
-    && /function startPamUnlock\(kind\)[\s\S]{0,500}?cancelPamUnlock\(otherPamKind\(kind\)\)[\s\S]{0,200}?fidoUnlocker\.releaseSurface\(\)/.test(rawService),
+    && /function startFingerprintUnlock\(\)[\s\S]{0,500}?fidoUnlocker\.releaseSurface\(\)/.test(rawService),
   "two armed gates mean two devices waiting, and the second touch answers nothing")
 check("a method that stops being offered takes its device with it",
-  /onMethodChanged:[\s\S]{0,300}?releaseFidoUnlock\(\)[\s\S]{0,120}?cancelFingerprintUnlock\(\)[\s\S]{0,120}?cancelFaceUnlock\(\)/
-    .test(rawUnlockForm),
-  "an unplugged key or a shut lid must not leave a reader or camera waiting behind the next screen")
+  /onMethodChanged:[\s\S]{0,300}?releaseFidoUnlock\(\)[\s\S]{0,120}?cancelFingerprintUnlock\(\)/
+    .test(read("UnlockForm.qml")),
+  "an unplugged key or a shut lid must not leave a reader waiting behind the next screen")
 check("a closing panel steps back from the key (keeping its request) instead of cancelling it",
   /onOpenedChanged[\s\S]{0,400}?fidoUnlocker\.releaseSurface\(\)/.test(rawService)
     && !/onOpenedChanged[\s\S]{0,400}?cancelFidoUnlock\(\)/.test(rawService),

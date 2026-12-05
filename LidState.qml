@@ -1,10 +1,9 @@
 import QtQuick
 import Quickshell.Io
 
-// Whether the laptop lid is closed, which puts the fingerprint reader and
-// camera out of reach, so the vault stops offering fingerprint or face unlock.
-// Reads Omarchy's detector (no lid or no detector reads as open) while
-// something is showing.
+// Whether the laptop lid is closed, which puts the fingerprint reader out of
+// reach, so the vault stops offering fingerprint unlock. Reads Omarchy's
+// detector (no lid or no detector reads as open) while something is showing.
 Item {
   id: lid
 

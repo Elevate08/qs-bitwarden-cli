@@ -227,7 +227,7 @@ check("an unlock refused as not logged in drops the companion's public keys too"
 }
 
 check("screen lock and suspend reach the companion through the lock path",
-  /function onScreenLockState[\s\S]{0,450}?lockVault\(\)/.test(panelSrc)
+  /function onScreenLockState[\s\S]{0,300}?lockVault\(\)/.test(panelSrc)
     && /function onSleepSignal[\s\S]{0,900}?lockVault\(\)/.test(panelSrc),
   "screen lock or suspend does not lock the vault")
 

@@ -4,15 +4,6 @@
 
 ### Added
 
-- **Face unlock.** Opt-in `faceUnlock` setting ("Unlock with face", off by
-  default) unlocks the vault through glance (`pam_glance.so`) or howdy v3
-  (`pam_howdy.so`) using its own root-owned PAM service,
-  `/etc/pam.d/qs-bitwarden-face`, written by the **Set up** button
-  (`scripts/setup-face-pam.sh`). It shares fingerprint unlock's way into the
-  stored password (deleted once both are off), auto-arms after FIDO2 and
-  fingerprint, hides when the lid is closed, and never auto-arms right after
-  locking or on SSH unlock requests. Contributed by Merlin Krämer
-  (@merlinkraemer, #202).
 - **Quick Access launcher and inline search filters.** A centered launcher
   (`quickAccess` / `closeQuickAccess` IPC) opens over the focused monitor with
   search already focused, a live detail preview, keyboard copy and auto-type,

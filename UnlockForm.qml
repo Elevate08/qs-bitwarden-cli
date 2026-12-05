@@ -2,7 +2,7 @@ import QtQuick
 import qs.Commons
 import qs.Ui
 
-// The lock-screen unlock controls (FIDO2, fingerprint, face, PIN, master password),
+// The lock-screen unlock controls (FIDO2, fingerprint, PIN, master password),
 // shared by the panel lock screen and the SSH unlock popup.
 Column {
   id: form
@@ -27,28 +27,24 @@ Column {
   readonly property alias pinField: pinField
   // The popup lets Tab reach the buttons; the panel keeps focus on the field.
   property bool buttonsFocusable: false
-  // Whether passive presence methods (face) start scanning automatically when
-  // offered. Unsolicited popups set this false so only explicit action scans.
-  property bool autoArmPassive: true
   // Whether the PIN/password controls are drawn: while locked or checking by
   // default; the SSH popup narrows it to "locked".
   property bool fieldsOffered: form.vault.status === "locked" || form.vault.status === "checking"
   // Drawn between the header and the controls (the SSH popup's request context).
   property alias context: contextSlot.data
 
-  // One method at a time, first available of FIDO2, fingerprint, face, PIN,
-  // master password. `chosen` (set by picking another method in the row) is
-  // ignored once that method becomes unavailable (an exhausted PIN, a closed lid).
+  // One method at a time, first available of FIDO2, fingerprint, PIN, master
+  // password. `chosen` (set by picking another method in the row) is ignored
+  // once that method becomes unavailable (an exhausted PIN, a closed lid).
   property string chosen: ""
   readonly property string method: chosen !== "" && methodAvailable(chosen)
     ? chosen
     : (methodAvailable("fido") ? "fido"
       : (methodAvailable("fingerprint") ? "fingerprint"
-        : (methodAvailable("face") ? "face"
-          : (methodAvailable("pin") ? "pin" : "password"))))
+        : (methodAvailable("pin") ? "pin" : "password")))
   // Every method set up and usable right now, in the order above; the row
   // offers each one, and a method turned off in settings is not in it.
-  readonly property var availableMethods: ["fido", "fingerprint", "face", "pin", "password"]
+  readonly property var availableMethods: ["fido", "fingerprint", "pin", "password"]
     .filter(function(name) { return methodAvailable(name) })
   // The master password and the PIN are typed into pinentry, a separate
   // process, when it is available; the fields below are used only where the
@@ -59,7 +55,7 @@ Column {
     && (method === "pin" || method === "password")
   readonly property bool waitingForHelper: !typesHere && !pinentryOffered
     && (method === "pin" || method === "password")
-  // The field this method types into (none for fingerprint, face, or FIDO2, nor
+  // The field this method types into (none for fingerprint or FIDO2, nor
   // when pinentry takes the typing or the form waits for it).
   readonly property var focusField: !typesHere ? null : (method === "pin"
     ? pinField
@@ -70,11 +66,6 @@ Column {
   readonly property bool fingerprintBusy: form.vault.fingerprintScanning
     || form.vault.fingerprintAuthorized
     || (form.vault.isUnlocking && form.vault.pendingUnlockFrom === "fingerprint")
-  // A face attempt, likewise.
-  readonly property bool faceBusy: form.vault.faceScanning
-    || form.vault.faceAuthorized
-    || form.vault.facePreflightPending
-    || (form.vault.isUnlocking && form.vault.pendingUnlockFrom === "face")
   // Submitting needs a known locked vault; typing does not.
   readonly property bool canSubmit: form.vault.status === "locked"
   readonly property bool busy: method === "pin"
@@ -88,7 +79,6 @@ Column {
   // hand-picked method lasts as long as the screen that offered it.
   onVisibleChanged: {
     if (!visible) {
-      form.vault.presenceMethodShown = ""
       resetReveal()
       // Hidden so pinentry can take the keyboard is not a close: the method
       // picked is still the one shown when the panel comes back, with
@@ -96,27 +86,14 @@ Column {
       if (!form.vault.pinentryActive) form.chosen = ""
       return
     }
-    publishShownMethod()
     armOfferedMethod()
   }
 
-  // A method no longer offered must not leave its reader, camera, or key waiting.
+  // A method no longer offered must not leave its reader or key waiting.
   onMethodChanged: {
-    publishShownMethod()
     if (method !== "fido") form.vault.releaseFidoUnlock()
     if (method !== "fingerprint") form.vault.cancelFingerprintUnlock()
-    if (method !== "face") form.vault.cancelFaceUnlock()
     armOfferedMethod()
-  }
-
-  onAutoArmPassiveChanged: publishShownMethod()
-  Component.onDestruction: if (visible) form.vault.presenceMethodShown = ""
-
-  // Tells the vault which method is shown, so its own re-arm
-  // (armPresenceUnlock) does not start the camera behind another one.
-  function publishShownMethod() {
-    if (!visible) return
-    form.vault.presenceMethodShown = method === "face" && !form.autoArmPassive ? "manual" : method
   }
 
   // Arms the offered presence method; every path that shows the form comes
@@ -126,9 +103,6 @@ Column {
     if (form.vault.isUnlocking) return
     if (method === "fido") form.vault.startFidoUnlock()
     else if (method === "fingerprint") form.vault.startFingerprintUnlock()
-    else if (method === "face") {
-      if (form.autoArmPassive && !form.vault.faceAutoArmSuppressed) form.vault.startFaceUnlock()
-    }
     // A default PIN or password method: open pinentry, once per showing.
     else if (form.pinentryOffered && !form.vault.pinentryAutoAsked && !form.vault.pinentryActive) {
       form.vault.pinentryAutoAsked = true
@@ -141,7 +115,6 @@ Column {
   function methodAvailable(name) {
     if (name === "fido") return form.vault.fidoReady
     if (name === "fingerprint") return form.vault.fingerprintReady
-    if (name === "face") return form.vault.faceReady
     if (name === "pin") return form.vault.pinReady
     return name === "password"
   }
@@ -149,7 +122,6 @@ Column {
   function methodLabel(name) {
     if (name === "fido") return "FIDO2 Key"
     if (name === "fingerprint") return "Fingerprint"
-    if (name === "face") return "Face"
     if (name === "pin") return "PIN"
     return "Password"
   }
@@ -157,32 +129,21 @@ Column {
   function methodIcon(name) {
     if (name === "fido") return "󰟵"
     if (name === "fingerprint") return "󰈷"
-    if (name === "face") return "󰱻"
     if (name === "pin") return "󰌿"
     return "󰌋"
   }
 
   function useMethod(name) {
     if (name === "" || !methodAvailable(name)) return
-    var changed = (form.method !== name)
-    if (name !== "fingerprint") form.vault.cancelFingerprintUnlock()
-    if (name !== "face") form.vault.cancelFaceUnlock()
-    if (name !== "fido") form.vault.releaseFidoUnlock()
     form.chosen = name
+    form.vault.cancelFingerprintUnlock()
+    form.vault.releaseFidoUnlock()
     if (name === "fingerprint") {
-      if (!changed || (!form.vault.fingerprintScanning && !form.vault.fingerprintAuthorized)) {
-        form.vault.startFingerprintUnlock()
-      }
-      return
-    }
-    if (name === "face") {
-      if (!changed || (!form.vault.faceScanning && !form.vault.faceAuthorized && !form.vault.facePreflightPending)) {
-        form.vault.startFaceUnlock()
-      }
+      form.vault.startFingerprintUnlock()
       return
     }
     if (name === "fido") {
-      if (!changed || !form.vault.fidoScanning) form.vault.startFidoUnlock()
+      form.vault.startFidoUnlock()
       return
     }
     // A typed method with pinentry: picking it is asking to type, so open it.
@@ -221,14 +182,14 @@ Column {
     FormText {
       id: fingerprintIcon
       anchors.horizontalCenter: parent.horizontalCenter
-      text: form.method === "fido" ? "󰟵" : (form.fingerprintBusy ? "󰈷" : (form.faceBusy ? "󰱻" : "󰌋"))
+      text: form.method === "fido" ? "󰟵" : (form.fingerprintBusy ? "󰈷" : "󰌋")
       // Accent the key glyph on the PIN and password screens too.
       color: Color.accent
       opacity: 0.85
       font.pixelSize: Style.space(38)
 
       SequentialAnimation on opacity {
-        running: form.vault.fingerprintScanning || form.vault.faceScanning || form.vault.facePreflightPending || form.vault.fidoScanning
+        running: form.vault.fingerprintScanning || form.vault.fidoScanning
         loops: Animation.Infinite
         NumberAnimation { to: 0.35; duration: 700; easing.type: Easing.InOutQuad }
         NumberAnimation { to: 0.95; duration: 700; easing.type: Easing.InOutQuad }
@@ -279,13 +240,6 @@ Column {
     font.pixelSize: Style.font.bodySmall
   }
 
-  FormNote {
-    visible: form.method === "face" && form.vault.faceMessage !== ""
-    text: form.vault.faceMessage
-    color: form.faceBusy ? Color.accent : form.panel.dim
-    font.pixelSize: Style.font.bodySmall
-  }
-
   // Why the last FIDO2 attempt failed, on every screen, so it follows the user
   // to the next method.
   FormNote {
@@ -303,28 +257,11 @@ Column {
     font.pixelSize: Style.font.bodySmall
   }
 
-  // Why the last face attempt failed, on every screen, likewise.
-  FormNote {
-    visible: form.vault.faceError !== ""
-    text: form.vault.faceError
-    color: form.panel.urgent
-    font.pixelSize: Style.font.bodySmall
-  }
-
   // Offered on the master-password screen, which can enrol.
   FormNote {
     visible: form.method === "password" && form.vault.fingerprintUnlock
       && form.vault.fingerprintAvailable && !form.vault.fingerprintStored
     text: "󰈷  Unlock once with your master password to enable fingerprint unlock."
-    color: form.panel.dim
-    font.pixelSize: Style.font.caption
-  }
-
-  FormNote {
-    visible: form.method === "password" && form.vault.faceUnlock
-      && form.vault.faceAvailable && !form.vault.fingerprintStored
-      && !(form.vault.fingerprintUnlock && form.vault.fingerprintAvailable)
-    text: "󰱻  Unlock once with your master password to enable face unlock."
     color: form.panel.dim
     font.pixelSize: Style.font.caption
   }
@@ -341,36 +278,17 @@ Column {
   Button {
     visible: form.fieldsOffered && form.method === "fingerprint"
     width: parent.width
-    text: (form.vault.isUnlocking || form.vault.fingerprintAuthorized)
+    text: form.vault.isUnlocking
       ? "Unlocking..."
       : (form.vault.fingerprintScanning ? "Waiting for fingerprint..." : "Unlock with Fingerprint")
-    iconText: (form.vault.isUnlocking || form.vault.fingerprintAuthorized) ? "󰑐" : "󰈷"
-    iconSpinning: form.vault.isUnlocking || form.vault.fingerprintAuthorized
+    iconText: form.vault.isUnlocking ? "󰑐" : "󰈷"
+    iconSpinning: form.vault.isUnlocking
     selected: true
     accent: Color.accent
     fontFamily: form.panel.fontFamily
     focusable: form.buttonsFocusable
     enabled: !form.vault.isUnlocking && !form.vault.fingerprintScanning
-      && !form.vault.fingerprintAuthorized
     onClicked: form.vault.startFingerprintUnlock()
-  }
-
-  // Face needs none either.
-  Button {
-    visible: form.fieldsOffered && form.method === "face"
-    width: parent.width
-    text: (form.vault.isUnlocking || form.vault.faceAuthorized)
-      ? "Unlocking..."
-      : ((form.vault.faceScanning || form.vault.facePreflightPending) ? "Waiting for face..." : "Unlock with face")
-    iconText: (form.vault.isUnlocking || form.vault.faceAuthorized) ? "󰑐" : ""
-    iconSpinning: form.vault.isUnlocking || form.vault.faceAuthorized
-    selected: true
-    accent: Color.accent
-    fontFamily: form.panel.fontFamily
-    focusable: form.buttonsFocusable
-    enabled: !form.vault.isUnlocking && !form.vault.faceScanning
-      && !form.vault.faceAuthorized && !form.vault.facePreflightPending
-    onClicked: form.vault.startFaceUnlock()
   }
 
   Button {
@@ -507,7 +425,7 @@ Column {
   }
 
   Button {
-    visible: form.fieldsOffered && form.method !== "fingerprint" && form.method !== "face" && form.method !== "fido"
+    visible: form.fieldsOffered && form.method !== "fingerprint" && form.method !== "fido"
     width: parent.width
     text: form.busy ? (form.method === "pin" ? "Checking..." : "Unlocking...")
       : (form.waitingForHelper ? "Waiting for the vault helper..."
