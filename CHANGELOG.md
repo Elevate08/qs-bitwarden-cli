@@ -79,6 +79,20 @@
   count toward the panel's five-wrong-PIN limit. A program that has seen your
   PIN can use it too: relay it to an agent only through T3 Code's one-use
   secret file.
+- **Pick among items that share a name on the secret card.** A `bw://`
+  reference by a name two or more items share (up to 20) is no longer
+  refused outright: the card lists each of them, with its website icon,
+  username and folder or organization, and the approve buttons wait until
+  you pick one. Only the person at the card picks; the program asking
+  cannot. **Approve Nm** remembers the pick, so the same request gets the
+  same item until the window ends, and stops answering if that item is
+  renamed or deleted. Approving from a terminal, and the "unlock is enough"
+  approval after a terminal unlock, cannot pick: such a reference is refused
+  with "more than one item is named \<name\>: use the item id (Ctrl+K →
+  Copy bw:// reference in the panel)", which `qs-bitwarden-run approve`
+  shows, for a request already on the card, before it asks for the PIN. The
+  card also shows each item's website icon when **Show website icons** is
+  on.
 - **Start `bw` faster with Node's compile cache, if you choose to.** A new
   setting, **Start bw faster with Node's compile cache** (`bwCompileCache`),
   **off by default**. On, the `bw` commands that are not handed a password

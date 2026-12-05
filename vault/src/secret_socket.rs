@@ -24,7 +24,17 @@
 //!
 //! Every answer needs the user's approval on the panel's card, or a grant
 //! the user gave the same request from the same program, unexpired and
-//! taken on the vault as it is now. One exchange per connection:
+//! taken on the vault as it is now.
+//!
+//! A reference by a name several items share (up to `MAX_CANDIDATES`) goes
+//! to the card with their ids (`candidates`, for the panel only), and the
+//! person at the card picks one (`secretDecision`'s `picks`, by reference
+//! index); a pick must be one of those offered. The requester never picks.
+//! Approved without a pick (from a terminal, or by the panel's "unlock is
+//! enough"), such a reference is refused with what to use instead. A grant
+//! remembers its picks by name and field, and answers only while each
+//! picked item is still among those the name finds. One exchange per
+//! connection:
 //!
 //! ```text
 //! client: {"v":2,"type":"resolve","mode":"run","refs":[{"item":"..","field":".."}],"command":"/abs/path"}
@@ -50,7 +60,7 @@
 //! client: {"v":2,"type":"pending"}
 //! helper: {"v":2,"type":"pending","vault":"locked","terminal":true,"methods":["pin","password"],
 //!          "retryInSec":0,"requests":[{"id":7,"mode":..,"processPath":..,"command":..,
-//!          "items":[{"item":..,"field":..}],"remainingMs":n}]}
+//!          "items":[{"item":..,"field":..,"problem":..}],"remainingMs":n}]}
 //! client: {"v":2,"type":"unlock","method":"pin","secret":"<hex>"}
 //!     or  {"v":2,"type":"authorize","id":7,"method":"pin","secret":"<hex>"}
 //! helper: {"v":2,"type":"unlocked"} / {"v":2,"type":"authorized"}, or "denied" (with
@@ -67,7 +77,9 @@
 //! The values come only after "ready": a client undumpable before approval
 //! would hide its executable from the capture the release is checked
 //! against. Whether a reference names an existing item is told to the client
-//! only after approval, too.
+//! only after approval, too; except that `pending` (`problem`) and a refused
+//! `authorize` say when a name is shared by several items, which a terminal
+//! cannot pick among.
 
 use crate::control::{Decision, TerminalCaps, TerminalOutcome};
 use crate::peer::{visible_text, PeerContext};
@@ -102,6 +114,9 @@ const MAX_TERMINALS: usize = 2;
 pub const MAX_REFS: usize = 32;
 /// The longest item name or id a reference may give, in characters.
 pub const MAX_ITEM: usize = 256;
+/// The most items sharing a name that a card offers to pick from; a name
+/// more share is refused (use the id).
+pub const MAX_CANDIDATES: usize = 20;
 const MAX_MESSAGE: u64 = 64 * 1024;
 const MAX_COMMAND: usize = 4096;
 /// How long a request waits for an answer before it is refused.
@@ -194,26 +209,95 @@ struct Looked {
     field: RefField,
     id: Option<String>,
     reprompt: bool,
-    problem: &'static str,
+    problem: String,
+    /// For a name several items share (up to `MAX_CANDIDATES`): their ids,
+    /// one of which the person at the card picks. Never sent to the client.
+    candidates: Vec<String>,
 }
 
-/// What a grant covers: this user, this program, this mode and command, and
-/// exactly these items and fields.
+/// Why a reference has no item.
+const NO_SUCH_ITEM: &str = "no such item";
+
+/// A name several items share, which only a pick on the card can answer:
+/// what the client and a terminal are told.
+fn ambiguous(name: &str) -> String {
+    format!(
+        "more than one item is named {}: use the item id (Ctrl+K \u{2192} Copy bw:// reference in the panel)",
+        visible_text(name)
+    )
+}
+
+/// The card's picks among items that share a name, by reference index.
+pub type Picks = BTreeMap<usize, String>;
+
+/// Who a grant is for: this user, this program, this mode and command.
 #[derive(Clone, PartialEq, Eq)]
-struct Scope {
+struct Requester {
     uid: u32,
     executable: PathBuf,
     mode: Mode,
     command: Option<String>,
-    refs: Vec<(String, RefField)>,
 }
 
+/// A window grant: the requester, exactly these items and fields, and for a
+/// name several items share, the item that was picked for it.
 struct Grant {
     id: u64,
-    scope: Scope,
+    requester: Requester,
+    refs: Vec<(String, RefField)>,
+    /// By (name as asked, field): the item picked on the card.
+    picks: BTreeMap<(String, RefField), String>,
     revision: u64,
     expires: Instant,
     view: Value,
+}
+
+/// The items and fields a grant for `ids` (one per reference, as picked)
+/// covers, sorted, and the picks it remembers; none if a reference has no
+/// item, or one name and field was given two different items.
+#[allow(clippy::type_complexity)]
+fn grant_refs(
+    looked: &[Looked],
+    ids: &[Option<String>],
+) -> Option<(
+    Vec<(String, RefField)>,
+    BTreeMap<(String, RefField), String>,
+)> {
+    let mut refs = Vec::with_capacity(looked.len());
+    let mut picks = BTreeMap::new();
+    for (looked, id) in looked.iter().zip(ids) {
+        let id = id.clone()?;
+        if !looked.candidates.is_empty() {
+            let key = (looked.shown.clone(), looked.field.clone());
+            if picks.insert(key, id.clone()).is_some_and(|was| was != id) {
+                return None;
+            }
+        }
+        refs.push((id, looked.field.clone()));
+    }
+    refs.sort();
+    refs.dedup();
+    Some((refs, picks))
+}
+
+/// The item each reference gives with the card's `picks`: its own, or the
+/// picked one of those the card offered. A pick for anything else is
+/// refused; an ambiguous reference left unpicked has none.
+fn picked(looked: &[Looked], picks: &Picks) -> Result<Vec<Option<String>>, Refusal> {
+    if picks.iter().any(|(at, id)| {
+        looked
+            .get(*at)
+            .is_none_or(|looked| !looked.candidates.contains(id))
+    }) {
+        return Err(failed(
+            "a pick on the card is not one of the items it offered",
+        ));
+    }
+    Ok(looked
+        .iter()
+        .enumerate()
+        .map(|(at, looked)| looked.id.clone().or_else(|| picks.get(&at).cloned()))
+        .collect())
 }
 
 enum Refusal {
@@ -232,13 +316,14 @@ fn failed(reason: impl Into<String>) -> Refusal {
 }
 
 enum Admitted {
-    Granted,
+    /// A grant answers, with the item for each reference.
+    Granted(Vec<Option<String>>),
     /// Approved once from a terminal while it was held: no card.
     Approved,
     Wait {
         id: u64,
         answer: Receiver<Answer>,
-        grantable: Option<(Scope, Value)>,
+        grantable: Option<(Requester, Value)>,
     },
 }
 
@@ -263,7 +348,7 @@ enum Wake {
 
 /// What a request on the card is told.
 enum Answer {
-    Decision(Decision),
+    Decision(Decision, Picks),
     Refused(&'static str),
     /// The screen is locked: only a terminal can answer now.
     Unavailable,
@@ -294,6 +379,9 @@ struct Entry {
     prompt: bool,
     /// Approved once from a terminal while held: it skips the card.
     approved: bool,
+    /// On the card with a name several items share: why a terminal cannot
+    /// approve it (only a pick on the card can).
+    ambiguous: Option<String>,
 }
 
 impl Entry {
@@ -781,16 +869,32 @@ impl Server {
         self.inner.events.lock().unwrap().take();
     }
 
-    /// The card's answer to request `id`; or, for the standing unlock prompt,
-    /// its dismissal (anything but a denial of a prompt is ignored).
-    pub fn decide(&self, id: u64, decision: Decision) {
+    /// The card's answer to request `id`, with the items picked for names
+    /// several items share (by reference index, as the panel sends them);
+    /// or, for the standing unlock prompt, its dismissal (anything but a
+    /// denial of a prompt is ignored).
+    pub fn decide(&self, id: u64, decision: Decision, picks: BTreeMap<String, String>) {
         let mut state = self.inner.state.lock().unwrap();
         if let Some(Entry {
             stage: Stage::Card(answer),
             ..
         }) = state.pending.get(&id)
         {
-            let _ = answer.send(Answer::Decision(decision));
+            let picks: Option<Picks> = (picks.len() <= MAX_REFS)
+                .then(|| {
+                    picks
+                        .into_iter()
+                        .map(|(at, item)| {
+                            let at = at.parse::<usize>().ok().filter(|at| *at < MAX_REFS)?;
+                            (item.chars().count() <= MAX_ITEM).then_some((at, item))
+                        })
+                        .collect()
+                })
+                .flatten();
+            let _ = answer.send(match picks {
+                Some(picks) => Answer::Decision(decision, picks),
+                None => Answer::Refused("the picks on the card were malformed"),
+            });
             state.pending.remove(&id);
         } else if decision == Decision::Deny
             && state
@@ -1033,6 +1137,7 @@ impl Inner {
                 desktop: true,
                 prompt,
                 approved: false,
+                ambiguous: None,
             },
         );
         self.emit_raise(&state);
@@ -1112,7 +1217,19 @@ impl Inner {
                         .as_array()
                         .into_iter()
                         .flatten()
-                        .map(|item| json!({ "item": item["item"], "field": item["field"] }))
+                        .map(|item| {
+                            let mut shown = json!({ "item": item["item"], "field": item["field"] });
+                            // A name several items share: a terminal cannot
+                            // pick, so it is told why it cannot approve.
+                            // Whether an item exists is not told.
+                            match item["problem"].as_str() {
+                                Some(problem) if !problem.is_empty() && problem != NO_SUCH_ITEM => {
+                                    shown["problem"] = json!(problem);
+                                }
+                                _ => {}
+                            }
+                            shown
+                        })
                         .collect();
                     json!({
                         "id": id,
@@ -1169,11 +1286,13 @@ impl Inner {
                     "PIN unlock is not set up; unlock with your master password",
                 ));
             }
-            match request {
+            match request.map(|id| state.pending.get(&id)) {
                 None if state.vault == Vault::Unlocked => return Ok(reply),
-                Some(id) if !state.pending.contains_key(&id) => {
-                    return Err(failed("no request with that id is waiting"))
-                }
+                Some(None) => return Err(failed("no request with that id is waiting")),
+                Some(Some(Entry {
+                    ambiguous: Some(why),
+                    ..
+                })) => return Err(failed(why.clone())),
                 _ => {}
             }
             state.guard.begin(Instant::now())?;
@@ -1270,22 +1389,41 @@ impl Inner {
                     field: field.clone(),
                     id: Some(id.to_owned()),
                     reprompt,
-                    problem: "",
+                    problem: String::new(),
+                    candidates: Vec::new(),
                 },
                 Found::Missing => Looked {
                     shown: item.clone(),
                     field: field.clone(),
                     id: None,
                     reprompt: false,
-                    problem: "no such item",
+                    problem: NO_SUCH_ITEM.into(),
+                    candidates: Vec::new(),
                 },
-                Found::Several => Looked {
-                    shown: item.clone(),
-                    field: field.clone(),
-                    id: None,
-                    reprompt: false,
-                    problem: "more than one item has this name",
-                },
+                Found::Several => {
+                    let named = store.named(item);
+                    // Past MAX_CANDIDATES, refused as before: use the id.
+                    if named.len() > MAX_CANDIDATES {
+                        Looked {
+                            shown: item.clone(),
+                            field: field.clone(),
+                            id: None,
+                            reprompt: false,
+                            problem: "more than one item has this name".into(),
+                            candidates: Vec::new(),
+                        }
+                    } else {
+                        Looked {
+                            shown: item.clone(),
+                            field: field.clone(),
+                            id: None,
+                            // Whichever is picked: no grant if any re-prompts.
+                            reprompt: named.iter().any(|(_, reprompt)| *reprompt),
+                            problem: ambiguous(item),
+                            candidates: named.iter().map(|(id, _)| (*id).to_owned()).collect(),
+                        }
+                    }
+                }
             })
             .collect();
         (looked, store.revision())
@@ -1326,16 +1464,25 @@ impl Inner {
         if !approved {
             state.strike_cooldown(now)?;
         }
+        // Ids for the panel only, which draws each item from its own list:
+        // the item's, or those to pick from.
         let items: Vec<Value> = looked
             .iter()
             .map(|looked| {
-                json!({
+                let mut item = json!({
                     "item": visible_text(&looked.shown),
                     "field": visible_text(&looked.field.name()),
                     "found": looked.id.is_some(),
                     "reprompt": looked.reprompt,
                     "problem": looked.problem,
-                })
+                });
+                if let Some(id) = &looked.id {
+                    item["id"] = json!(id);
+                }
+                if !looked.candidates.is_empty() {
+                    item["candidates"] = json!(looked.candidates);
+                }
+                item
             })
             .collect();
         let process_path = visible_text(&peer.executable.to_string_lossy());
@@ -1346,36 +1493,55 @@ impl Inner {
             "mode": asked.mode.name(),
             "items": items,
         });
+        // Only the person at the card can pick among items sharing a name.
+        let unpicked = looked
+            .iter()
+            .find(|looked| !looked.candidates.is_empty())
+            .map(|looked| looked.problem.clone());
         if let (true, Some(id)) = (approved, held) {
+            if let Some(why) = unpicked {
+                return Err(failed(why));
+            }
             self.emit_terminal_approved(id, &view);
             return Ok(Admitted::Approved);
         }
-        let all_found = looked.iter().all(|looked| looked.id.is_some());
+        let all_found = looked
+            .iter()
+            .all(|looked| looked.id.is_some() || !looked.candidates.is_empty());
         let reprompt = looked.iter().any(|looked| looked.reprompt);
         let grantable = (all_found && !reprompt && state.window_sec > 0).then(|| {
-            let mut refs: Vec<(String, RefField)> = looked
-                .iter()
-                .filter_map(|looked| Some((looked.id.clone()?, looked.field.clone())))
-                .collect();
-            refs.sort();
-            refs.dedup();
-            let scope = Scope {
+            let requester = Requester {
                 uid: peer.uid,
                 executable: peer.executable.clone(),
                 mode: asked.mode,
                 command: asked.command.clone(),
-                refs,
             };
-            (scope, view.clone())
+            (requester, view.clone())
         });
         state.grants.retain(|grant| grant.expires > now);
-        if let Some((scope, _)) = &grantable {
-            if state
+        if let Some((requester, _)) = &grantable {
+            // A picked item answers only while it still has the name: it
+            // must be among the items the name finds now.
+            for grant in state
                 .grants
                 .iter()
-                .any(|grant| grant.scope == *scope && grant.revision == revision)
+                .filter(|grant| grant.requester == *requester && grant.revision == revision)
             {
-                return Ok(Admitted::Granted);
+                let ids: Vec<Option<String>> = looked
+                    .iter()
+                    .map(|looked| {
+                        looked.id.clone().or_else(|| {
+                            grant
+                                .picks
+                                .get(&(looked.shown.clone(), looked.field.clone()))
+                                .filter(|id| looked.candidates.contains(id))
+                                .cloned()
+                        })
+                    })
+                    .collect();
+                if grant_refs(looked, &ids).is_some_and(|(refs, _)| refs == grant.refs) {
+                    return Ok(Admitted::Granted(ids));
+                }
             }
         }
         if held.is_none() && state.pending.len() >= MAX_PENDING {
@@ -1404,6 +1570,7 @@ impl Inner {
                 desktop,
                 prompt: false,
                 approved: false,
+                ambiguous: unpicked,
             },
         );
         self.emit(json!({
@@ -1449,12 +1616,16 @@ impl Inner {
         }
     }
 
+    /// Counts a denial, or clears the strikes; `AllowWindow` with a grant
+    /// offered records one for these items (`ids`, as picked).
     fn answered(
         &self,
         decision: Decision,
         session: u64,
-        grantable: Option<(Scope, Value)>,
+        grantable: Option<(Requester, Value)>,
         revision: u64,
+        looked: &[Looked],
+        ids: &[Option<String>],
     ) {
         let mut state = self.state.lock().unwrap();
         if decision == Decision::Deny {
@@ -1462,16 +1633,21 @@ impl Inner {
             return;
         }
         state.strikes = 0;
-        let Some((scope, view)) = grantable else {
+        let Some((requester, view)) = grantable else {
             return;
         };
         if decision != Decision::AllowWindow || state.session != session || state.window_sec == 0 {
             return;
         }
+        let Some((refs, picks)) = grant_refs(looked, ids) else {
+            return;
+        };
         state.next_grant = state.next_grant.wrapping_add(1);
         let grant = Grant {
             id: state.next_grant,
-            scope,
+            requester,
+            refs,
+            picks,
             revision,
             expires: Instant::now() + Duration::from_secs(state.window_sec.into()),
             view,
@@ -1672,29 +1848,37 @@ fn exchange(
         }
     };
     let (looked, revision) = inner.look_up(&asked);
-    match inner.admit(&peer, &asked, &looked, revision, session, held, deadline)? {
-        Admitted::Granted => {}
-        Admitted::Approved => inner.answered(Decision::AllowOnce, session, None, revision),
-        Admitted::Wait {
-            id,
-            answer,
-            grantable,
-        } => {
-            // On an unlocked vault, only the terminal path has news.
-            if v >= 2
-                && (held.is_some() || inner.terminal_on())
-                && tell_waiting(inner, stream, id, "approval", deadline).is_err()
-            {
-                inner.withdraw(id, "cancelled", false);
-                return Err(failed("the requesting program went away"));
+    let unpicked = || looked.iter().map(|looked| looked.id.clone()).collect();
+    let ids: Vec<Option<String>> =
+        match inner.admit(&peer, &asked, &looked, revision, session, held, deadline)? {
+            Admitted::Granted(ids) => ids,
+            Admitted::Approved => {
+                inner.answered(Decision::AllowOnce, session, None, revision, &[], &[]);
+                unpicked()
             }
-            let decision = wait(inner, id, &answer, stream, v, deadline)?;
-            inner.answered(decision, session, grantable, revision);
-            if decision == Decision::Deny {
-                return Err(denied("denied in the panel"));
+            Admitted::Wait {
+                id,
+                answer,
+                grantable,
+            } => {
+                // On an unlocked vault, only the terminal path has news.
+                if v >= 2
+                    && (held.is_some() || inner.terminal_on())
+                    && tell_waiting(inner, stream, id, "approval", deadline).is_err()
+                {
+                    inner.withdraw(id, "cancelled", false);
+                    return Err(failed("the requesting program went away"));
+                }
+                let (decision, picks) = wait(inner, id, &answer, stream, v, deadline)?;
+                if decision == Decision::Deny {
+                    inner.answered(decision, session, None, revision, &[], &[]);
+                    return Err(denied("denied in the panel"));
+                }
+                let ids = picked(&looked, &picks)?;
+                inner.answered(decision, session, grantable, revision, &looked, &ids);
+                ids
             }
-        }
-    }
+        };
     // The client may have exec'd another program while it waited.
     if !peer.is_unchanged(PeerContext::capture(peer.uid, peer.pid)) {
         return Err(failed("the requesting program changed while it waited"));
@@ -1725,7 +1909,7 @@ fn exchange(
         ));
     }
     let mut values = Vec::with_capacity(looked.len());
-    for looked in &looked {
+    for (looked, id) in looked.iter().zip(&ids) {
         let named = || {
             format!(
                 "bw://{}/{}",
@@ -1733,7 +1917,10 @@ fn exchange(
                 visible_text(&looked.field.name())
             )
         };
-        let Some(id) = looked.id.as_deref() else {
+        let Some(id) = id.as_deref() else {
+            if !looked.candidates.is_empty() {
+                return Err(failed(looked.problem.clone()));
+            }
             return Err(failed(format!("{}: {}", named(), looked.problem)));
         };
         let value = store
@@ -1840,10 +2027,10 @@ fn read_line(mut stream: &UnixStream, max: usize) -> Result<Zeroizing<Vec<u8>>, 
 }
 
 /// What a card's answer settles, if anything.
-fn settled(answer: Answer) -> Option<Result<Decision, Refusal>> {
+fn settled(answer: Answer) -> Option<Result<(Decision, Picks), Refusal>> {
     match answer {
-        Answer::Decision(decision) => Some(Ok(decision)),
-        Answer::TerminalApproved => Some(Ok(Decision::AllowOnce)),
+        Answer::Decision(decision, picks) => Some(Ok((decision, picks))),
+        Answer::TerminalApproved => Some(Ok((Decision::AllowOnce, Picks::new()))),
         Answer::Refused(reason) => Some(Err(denied(reason))),
         Answer::Unavailable => None,
     }
@@ -1858,7 +2045,7 @@ fn wait(
     stream: &UnixStream,
     v: u8,
     deadline: Instant,
-) -> Result<Decision, Refusal> {
+) -> Result<(Decision, Picks), Refusal> {
     loop {
         match answer.recv_timeout(POLL) {
             Ok(Answer::Unavailable) => {
@@ -2265,7 +2452,7 @@ mod tests {
         );
         let card = next("secretRequest", Some(id));
         assert!(card["deadlineMs"].as_u64().unwrap() < REQUEST_LIFETIME.as_millis() as u64);
-        server.decide(id, Decision::Deny);
+        server.decide(id, Decision::Deny, BTreeMap::new());
         let denied = read(&mut reader).unwrap();
         assert_eq!(
             (denied["v"].as_u64(), denied["type"].as_str()),
@@ -2290,9 +2477,9 @@ mod tests {
         let (id, first) = hold(&server, deadline).ok().unwrap();
         let (_, second) = hold(&server, deadline).ok().unwrap();
         // Only a denial answers a prompt: nothing is approved unseen.
-        server.decide(id, Decision::AllowOnce);
+        server.decide(id, Decision::AllowOnce, BTreeMap::new());
         assert!(first.try_recv().is_err());
-        server.decide(id, Decision::Deny);
+        server.decide(id, Decision::Deny, BTreeMap::new());
         for wake in [first, second] {
             assert!(matches!(
                 wake.try_recv(),
@@ -2579,5 +2766,198 @@ mod tests {
         assert_eq!(approved["id"].as_u64(), Some(id));
         assert_eq!(approved["items"][0]["item"], "Bank");
         server.close("disabled");
+    }
+
+    /// Two items named "Twin" (passwords "pb" and "pc") and a "Bank" ("pa"),
+    /// on an unlocked vault with a 60 s window.
+    fn twins() -> (
+        Server,
+        Receiver<Zeroizing<String>>,
+        std::os::unix::net::SocketAddr,
+    ) {
+        let (server, lines, address) = opened();
+        let read = r#"{"items":[{"id":"a","name":"Bank","login":{"password":"pa"}},
+            {"id":"b","name":"Twin","login":{"password":"pb"}},
+            {"id":"c","name":"Twin","login":{"password":"pc"}}],"sshKeys":[]}"#;
+        server
+            .inner
+            .store
+            .lock()
+            .unwrap()
+            .strip_vault(read, true)
+            .unwrap();
+        server.configure(true, 60, Vault::Unlocked, None);
+        (server, lines, address)
+    }
+
+    fn resolve(address: &std::os::unix::net::SocketAddr, refs: Value) -> UnixStream {
+        let client = UnixStream::connect_addr(address).unwrap();
+        client
+            .set_read_timeout(Some(Duration::from_secs(5)))
+            .unwrap();
+        let request = json!({ "v": 2, "type": "resolve", "mode": "read", "refs": refs });
+        (&client)
+            .write_all(format!("{request}\n").as_bytes())
+            .unwrap();
+        client
+    }
+
+    /// The client's last line, after "ready" if it was approved.
+    fn outcome(client: &UnixStream) -> Value {
+        let mut reader = BufReader::new(client);
+        let mut line = String::new();
+        reader.read_line(&mut line).unwrap();
+        let first: Value = serde_json::from_str(&line).unwrap();
+        if first["type"] != "approved" {
+            return first;
+        }
+        (&*client)
+            .write_all(b"{\"v\":2,\"type\":\"ready\"}\n")
+            .unwrap();
+        line.clear();
+        reader.read_line(&mut line).unwrap();
+        serde_json::from_str(&line).unwrap()
+    }
+
+    fn card(lines: &Receiver<Zeroizing<String>>) -> Value {
+        loop {
+            let line = lines.recv_timeout(Duration::from_secs(5)).unwrap();
+            let event: Value = serde_json::from_str(&line).unwrap();
+            if event["type"] == "secretRequest" {
+                return event;
+            }
+        }
+    }
+
+    fn picks(entries: &[(&str, &str)]) -> BTreeMap<String, String> {
+        entries
+            .iter()
+            .map(|(at, id)| ((*at).to_owned(), (*id).to_owned()))
+            .collect()
+    }
+
+    #[test]
+    fn a_name_several_items_share_gives_the_item_picked_on_the_card() {
+        let (server, lines, address) = twins();
+        let twin = json!([{ "item": "Twin", "field": "password" }]);
+
+        let client = resolve(&address, twin.clone());
+        let shown = card(&lines);
+        assert_eq!(
+            shown["items"][0]["candidates"],
+            json!(["b", "c"]),
+            "{shown}"
+        );
+        let id = shown["id"].as_u64().unwrap();
+        server.decide(id, Decision::AllowOnce, picks(&[("0", "c")]));
+        assert_eq!(outcome(&client)["values"], json!(["7063"]));
+
+        // Only one of the items the card offered.
+        let client = resolve(&address, twin.clone());
+        let id = card(&lines)["id"].as_u64().unwrap();
+        server.decide(id, Decision::AllowOnce, picks(&[("0", "a")]));
+        let refused = outcome(&client);
+        assert_eq!(refused["type"], "error", "{refused}");
+
+        // Approved with no pick (as the panel's auto-approval does): refused,
+        // saying what to use instead.
+        let client = resolve(&address, twin);
+        let id = card(&lines)["id"].as_u64().unwrap();
+        server.decide(id, Decision::AllowOnce, BTreeMap::new());
+        assert_eq!(
+            outcome(&client)["reason"],
+            "more than one item is named Twin: use the item id (Ctrl+K \u{2192} Copy bw:// reference in the panel)"
+        );
+        server.close("disabled");
+    }
+
+    #[test]
+    fn a_grant_answers_again_with_the_item_picked() {
+        let (server, lines, address) = twins();
+        let client = resolve(
+            &address,
+            json!([{ "item": "Twin", "field": "password" }, { "item": "Bank", "field": "password" }]),
+        );
+        let shown = card(&lines);
+        assert_eq!(shown["grantOffered"], true, "{shown}");
+        let id = shown["id"].as_u64().unwrap();
+        server.decide(id, Decision::AllowWindow, picks(&[("0", "b")]));
+        assert_eq!(outcome(&client)["values"], json!(["7062", "7061"]));
+
+        // The same request, its references in another order: no card.
+        let client = resolve(
+            &address,
+            json!([{ "item": "Bank", "field": "password" }, { "item": "Twin", "field": "password" }]),
+        );
+        assert_eq!(outcome(&client)["values"], json!(["7061", "7062"]));
+        assert!(
+            lines
+                .try_iter()
+                .all(|line| !line.contains("\"secretRequest\"")),
+            "no card"
+        );
+        server.close("disabled");
+    }
+
+    #[test]
+    fn a_terminal_is_told_it_cannot_pick() {
+        let (server, lines, address) = twins();
+        server.configure(true, 60, Vault::Unlocked, Some(TerminalCaps { pin: true }));
+        let client = resolve(&address, json!([{ "item": "Twin", "field": "password" }]));
+        let id = card(&lines)["id"].as_u64().unwrap();
+        let terminal = UnixStream::connect_addr(&address).unwrap();
+        terminal
+            .set_read_timeout(Some(Duration::from_secs(5)))
+            .unwrap();
+        (&terminal)
+            .write_all(b"{\"v\":2,\"type\":\"pending\"}\n")
+            .unwrap();
+        let mut reader = BufReader::new(&terminal);
+        let mut line = String::new();
+        reader.read_line(&mut line).unwrap();
+        let pending: Value = serde_json::from_str(&line).unwrap();
+        let why = ambiguous("Twin");
+        assert_eq!(
+            pending["requests"][0]["items"][0]["problem"],
+            json!(why),
+            "{pending}"
+        );
+        (&terminal)
+            .write_all(
+                format!(
+                    "{{\"v\":2,\"type\":\"authorize\",\"id\":{id},\"method\":\"pin\",\"secret\":\"31\"}}\n"
+                )
+                .as_bytes(),
+            )
+            .unwrap();
+        line.clear();
+        reader.read_line(&mut line).unwrap();
+        let refused: Value = serde_json::from_str(&line).unwrap();
+        assert_eq!(refused["reason"], json!(why), "{refused}");
+        drop(client);
+        server.close("disabled");
+    }
+
+    #[test]
+    fn past_the_cap_a_shared_name_is_refused_unpicked() {
+        let (server, _lines, _) = opened();
+        let items: Vec<Value> = (0..=MAX_CANDIDATES)
+            .map(|n| json!({ "id": format!("t{n}"), "name": "Twin" }))
+            .collect();
+        let read = json!({ "items": items, "sshKeys": [] }).to_string();
+        server
+            .inner
+            .store
+            .lock()
+            .unwrap()
+            .strip_vault(&read, true)
+            .unwrap();
+        let (looked, _) = server.inner.look_up(&Asked {
+            mode: Mode::Read,
+            refs: vec![("Twin".into(), RefField::Password)],
+            command: None,
+        });
+        assert!(looked[0].candidates.is_empty());
+        assert_eq!(looked[0].problem, "more than one item has this name");
     }
 }

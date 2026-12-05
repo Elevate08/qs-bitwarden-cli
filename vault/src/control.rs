@@ -175,11 +175,15 @@ pub enum Request {
         #[serde(default)]
         max: Option<u32>,
     },
-    /// The user's answer to the secret request `id`.
+    /// The user's answer to the secret request `id`, with the item picked
+    /// on the card for each reference whose name several items share, by
+    /// reference index ("0", "1", ..).
     SecretDecision {
         v: u8,
         id: u64,
         decision: Decision,
+        #[serde(default)]
+        picks: BTreeMap<String, String>,
     },
     /// Drop the grant `grant`, or every grant when there is none.
     SecretRevoke {
@@ -416,6 +420,10 @@ mod tests {
                 decision: Decision::AllowWindow,
                 ..
             })
+        ));
+        assert!(matches!(
+            parse(r#"{"type":"secretDecision","v":1,"id":3,"decision":"allowOnce","picks":{"0":"b"}}"#),
+            Ok(Request::SecretDecision { picks, .. }) if picks.get("0").map(String::as_str) == Some("b")
         ));
         assert!(matches!(
             parse(r#"{"type":"secretRevoke","v":1}"#),

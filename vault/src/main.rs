@@ -413,7 +413,12 @@ impl Helper {
                 secret_socket::Vault::from_wire(vault.as_deref()),
                 terminal,
             ),
-            Request::SecretDecision { id, decision, .. } => self.secret.decide(id, decision),
+            Request::SecretDecision {
+                id,
+                decision,
+                picks,
+                ..
+            } => self.secret.decide(id, decision, picks),
             Request::SecretUnavailable { id, .. } => self.secret.unavailable(id),
             Request::SecretTerminalResult {
                 auth,

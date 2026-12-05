@@ -116,6 +116,8 @@ ShellRoot {
         secret: { socket: vault.secretSocket.enabled === true, sent: vault.secretSocketSent,
                   unlock: vault.secretUnlockRequest ? vault.secretUnlockRequest.id : null, held: vault.secretUnlockHeld,
                   prompt: vault.secretPrompt ? vault.secretPrompt.id : null,
+                  // The ids the card offers to pick from, per item.
+                  candidates: vault.secretPrompt ? vault.secretPrompt.items.map(function(i) { return i.candidates }) : [],
                   screenLocked: vault.screenIsLocked, screenCheckedAt: vault.screenLockCheckedAt }
       })
     }
@@ -207,6 +209,8 @@ ShellRoot {
     // The secret card's Approve once, and the unlock step's Not now.
     function approveSecret(): void { vault.approveSecretRequest(false) }
     function dismissSecretUnlock(): void { vault.denySecretUnlock() }
+    // A pick on the card among the items a name shares.
+    function pickSecret(index: int, id: string): void { vault.pickSecretCandidate(index, id) }
     // A background refresh of the item list, as a sync ends with.
     function reload(): void { vault.loadItems(false) }
     // A `bw status` check, as waking from sleep runs with the panel open.

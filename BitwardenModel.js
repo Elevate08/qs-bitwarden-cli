@@ -7926,6 +7926,9 @@ var SECRET_INJECTION_MAX_PENDING = 4
 var SECRET_INJECTION_MAX_REFS = 32
 var SECRET_REQUEST_DEADLINE_MS = 120000
 var SECRET_MAX_NAME_CHARS = 256
+// The most items sharing a name the helper offers to pick from
+// (vault/src/secret_socket.rs MAX_CANDIDATES).
+var SECRET_MAX_CANDIDATES = 20
 var SECRET_MAX_PATH_CHARS = 4096
 var SECRET_PROVENANCE_NOTE = "Reported by the system, not verified"
 var SECRET_REPROMPT_NOTE = "An item here asks for your master password again in Bitwarden. "
@@ -7997,10 +8000,24 @@ function secretTerminalApprovedNoticeCommand(message) {
 
 var SECRET_DECISIONS = ["deny", "allowOnce", "allowWindow"]
 
-// "" for anything but a request id and one of SECRET_DECISIONS.
-function secretDecisionLine(id, decision) {
+// "" for anything but a request id and one of SECRET_DECISIONS. `picks`
+// ({ "<reference index>": "<item id>" }, from the card) goes with an
+// approval only; the helper checks each against what it offered.
+function secretDecisionLine(id, decision, picks) {
   if (!isRequestId(id) || SECRET_DECISIONS.indexOf(decision) === -1) return ""
-  return vaultHelperLine("secretDecision", { id: id, decision: decision })
+  var fields = { id: id, decision: decision }
+  var chosen = {}
+  var any = false
+  if (decision !== "deny" && picks && typeof picks === "object") {
+    for (var key in picks) {
+      if (!picks.hasOwnProperty(key) || !/^[0-9]{1,2}$/.test(key) || Number(key) >= SECRET_INJECTION_MAX_REFS) continue
+      if (typeof picks[key] !== "string" || picks[key] === "") continue
+      chosen[String(Number(key))] = picks[key]
+      any = true
+    }
+  }
+  if (any) fields.picks = chosen
+  return vaultHelperLine("secretDecision", fields)
 }
 
 // One grant, or every grant when `grantId` is not one.
@@ -8027,16 +8044,65 @@ function secretItemsView(items) {
     var entry = list[i] || {}
     var item = boundedText(entry.item, SECRET_MAX_NAME_CHARS)
     var field = boundedText(entry.field, SECRET_MAX_NAME_CHARS)
+    // Ids the helper sends for the panel to draw the items from its own
+    // list: the item's, or those a name several items share (pick one).
+    var candidates = []
+    var offered = Array.isArray(entry.candidates) ? entry.candidates.slice(0, SECRET_MAX_CANDIDATES) : []
+    for (var c = 0; c < offered.length; c++) {
+      if (typeof offered[c] === "string" && offered[c] !== "" && offered[c].length <= SECRET_MAX_NAME_CHARS
+          && candidates.indexOf(offered[c]) === -1) candidates.push(offered[c])
+    }
+    var found = entry.found === true
     out.push({
       item: item,
       field: field,
-      found: entry.found === true,
+      found: found,
+      id: found && typeof entry.id === "string" && entry.id.length <= SECRET_MAX_NAME_CHARS ? entry.id : "",
+      candidates: found ? [] : candidates,
+      ambiguous: !found && candidates.length > 1,
       reprompt: entry.reprompt === true,
       problem: boundedText(entry.problem, 120),
       label: item + " · " + field
     })
   }
   return out
+}
+
+// The card's items drawn from the panel's own list (`items`): each found
+// item's row, and for a name several items share, a choice per candidate
+// with its name, subtitle and folder or organization. A candidate missing
+// from the list is still offered, by its id.
+function secretPromptRows(view, items, folders, organizations) {
+  if (!view || !Array.isArray(view.items)) return view
+  var drawn = view.items.map(function(entry) {
+    var choices = (entry.ambiguous ? entry.candidates : []).map(function(id) {
+      var row = findItemById(items, id)
+      var place = []
+      if (row && row.folderId) place.push("\u{F024B} " + folderName(folders, row.folderId))
+      if (row && row.organizationId) place.push("\u{F04F9} " + (nameById(organizations, row.organizationId) || "Organization"))
+      return {
+        id: id,
+        row: row,
+        name: row ? boundedText(row.name, SECRET_MAX_NAME_CHARS) : id,
+        subtitle: row ? boundedText(row.subtitle || itemTypeLabel(row.typeCode), SECRET_MAX_NAME_CHARS) : "Not in the list",
+        place: place.join(" · ")
+      }
+    })
+    return Object.assign({}, entry, { row: entry.id ? findItemById(items, entry.id) : null, choices: choices })
+  })
+  return Object.assign({}, view, { items: drawn })
+}
+
+// Whether every name several items share on the card has a pick, one of
+// those offered (`picks`: { "<reference index>": "<item id>" }).
+function secretPicksComplete(view, picks) {
+  if (!view || !Array.isArray(view.items)) return false
+  var chosen = picks || {}
+  for (var i = 0; i < view.items.length; i++) {
+    var entry = view.items[i]
+    if (entry.ambiguous && entry.candidates.indexOf(chosen[String(i)]) === -1) return false
+  }
+  return true
 }
 
 // A secretRequest event reduced to what the card draws.
@@ -8061,6 +8127,7 @@ function secretPromptView(message) {
     modeLabel: secretModeLabel(mode),
     items: items,
     missingCount: items.filter(function(entry) { return !entry.found }).length,
+    ambiguousCount: items.filter(function(entry) { return entry.ambiguous }).length,
     reprompt: reprompt,
     repromptNote: reprompt ? SECRET_REPROMPT_NOTE : "",
     grantOffered: grantOffered,

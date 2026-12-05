@@ -99,7 +99,9 @@ Column {
 
     context: [
       // Who is asking, and for what: as the requester typed it, since the
-      // locked vault cannot look the items up yet.
+      // locked vault cannot look the items up yet. No website icons here:
+      // a lock drops the panel's item list (dropVaultState()), so there is
+      // nothing to match the items against until the card.
       SshCaption {
         panel: screen.panel
         text: screen.request ? "Unlock to answer a request from " + screen.request.processName : ""
