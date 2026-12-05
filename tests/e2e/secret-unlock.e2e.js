@@ -15,11 +15,10 @@
 //   then approved without a card, with a notification;
 // - an unlock at the desktop is locked again by the next screen lock.
 //
-// Needs the vault helper and qs-bitwarden-run built from the checkout
-// (unlock on request is newer than the shipped helper):
-//   cargo build --manifest-path vault/Cargo.toml --locked
-//   cargo build --manifest-path secret-run/Cargo.toml --locked
-// and what shell.js needs.
+// Uses the vault helper and qs-bitwarden-run built from the checkout when
+// present (cargo build --manifest-path vault/Cargo.toml --locked, and the
+// same for secret-run/), else the committed bin/ copies; and what shell.js
+// needs.
 //
 //   node tests/e2e/secret-unlock.e2e.js
 
@@ -32,9 +31,12 @@ const { spawnSync } = require("child_process")
 
 const { check, done } = createSuite("e2e-secret-unlock")
 
-const cli = path.join(repoRoot, "secret-run", "target", "debug", "qs-bitwarden-run")
+// The checkout's build when there is one, else the committed helper (CI
+// rebuilds bin/ from the same source).
+const built = path.join(repoRoot, "secret-run", "target", "debug", "qs-bitwarden-run")
+const cli = fs.existsSync(built) ? built : path.join(repoRoot, "bin", "x86_64-linux", "qs-bitwarden-run")
 if (!fs.existsSync(cli)) {
-  console.error("e2e-secret-unlock: build qs-bitwarden-run: cargo build --manifest-path secret-run/Cargo.toml --locked")
+  console.error("e2e-secret-unlock: no qs-bitwarden-run: cargo build --manifest-path secret-run/Cargo.toml --locked")
   process.exit(1)
 }
 
