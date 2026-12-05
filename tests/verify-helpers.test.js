@@ -101,7 +101,6 @@ const cites = [
   ["scripts/build-agent.sh", "container_runtime()"],
   // The scan's own evidence, which the guide quotes by file and commit.
   ["scripts/build-agent.sh", "sudo -n docker info"],
-  ["README.md", "sudo pacman -S --needed"],
   ["BitwardenModel.js", "sudo pacman -S --needed"],
   ["scripts/build-agent.sh", "PINNED_IMAGE="],
   ["scripts/repair-keyring.sh", "Default_keyring.keyring"],

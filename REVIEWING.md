@@ -205,8 +205,8 @@ All in `BitwardenModel.js` unless named otherwise.
   `installNeedsConfirmation` finds that a package would replace an installed
   one, the one question `omarchy-pkg-add` cannot put to the user. Today that means
   `bitwarden-cli` needing `nodejs-lts-jod` where another `nodejs` is installed,
-  so pacman itself asks the user. The README describes this; the scan flagged
-  that line as `README.md:38` at 8e1ab7b.
+  so pacman itself asks the user. The README describes this in words; the scan
+  flagged its earlier wording as `README.md:38` at 8e1ab7b.
 - `dependencyInstallHint`: the Install button's tooltip shows which of the two
   commands it will run.
 - These run only from the setup screen's **Install** buttons (`Panel.qml`
