@@ -2,26 +2,6 @@
 
 ## [Unreleased]
 
-### Changed
-
-- **qs-bitwarden-run says "canceled" either way.** A request the vault
-  helper withdrew printed "cancelled" while a canceled terminal prompt said
-  "canceled"; the helper now uses the American spelling too.
-
-### Fixed
-
-- **Moving through settings no longer shifts the text.** The selected
-  category or setting kept its accent bar but also moved its text right;
-  every row now leaves room for the bar, so only the bar moves.
-- **The marketplace's security scan can read the plugin again.** It refuses
-  any file over 512 KiB, and `Service.qml` had grown past that. The service is
-  now `Service.qml` on top of `ServiceCore.qml`, with no change in behavior,
-  and a test keeps every scanned file under the limit.
-- **Theme colors are read the way Qt 6.12 expects.** The plugin's views now use
-  `Commons.Color`, like Omarchy's built-in plugins, so Qt 6.12's own `Color`
-  type cannot shadow the theme palette. This also clears the marketplace's
-  `qt612-unqualified-color` warning.
-
 ## [2.0.0] - 2026-12-05
 
 ### Added
@@ -546,6 +526,12 @@
   changes anything under `scripts/` or `.github/` is now rebuilt by hand
   too, a gate that could not run says why in its log, and the file names in
   a refusal are printed shell-escaped.
+- **qs-bitwarden-run says "canceled" either way.** A request the vault
+  helper withdrew printed "cancelled" while a canceled terminal prompt said
+  "canceled"; the helper now uses the American spelling too.
+- **The license reports attached to a release are spelled "licenses".** They
+  are `dependency-licenses.json`, `unlock-key-dependency-licenses.json`,
+  `vault-dependency-licenses.json` and `secret-run-dependency-licenses.json`.
 
 ### Fixed
 
@@ -696,6 +682,17 @@
   loading. The plugin's component is now `BitwardenWheelScroll`, and
   scrolling keeps the panel's own rate. Reported, with the cause and the fix,
   by Henrik Bernhardt (@Henriklmao).
+- **Moving through settings no longer shifts the text.** The selected
+  category or setting kept its accent bar but also moved its text right;
+  every row now leaves room for the bar, so only the bar moves.
+- **The marketplace's security scan can read the plugin again.** It refuses
+  any file over 512 KiB, and `Service.qml` had grown past that. The service is
+  now `Service.qml` on top of `ServiceCore.qml`, with no change in behavior,
+  and a test keeps every scanned file under the limit.
+- **Theme colors are read the way Qt 6.12 expects.** The plugin's views now use
+  `Commons.Color`, like Omarchy's built-in plugins, so Qt 6.12's own `Color`
+  type cannot shadow the theme palette. This also clears the marketplace's
+  `qt612-unqualified-color` warning.
 
 ## [1.13.2] - 2026-12-01
 
