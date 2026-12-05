@@ -302,7 +302,7 @@ fn a_line_past_the_full_eight_mibibyte_cap_is_dropped_and_the_payload_behind_it_
     writer.join().unwrap();
 }
 
-/// A payload written for an earlier load (one a lock cancelled) sits in the
+/// A payload written for an earlier load (one a lock canceled) sits in the
 /// long-lived FIFO ahead of the next load's own. It must not be taken for it.
 #[tokio::test(flavor = "current_thread")]
 async fn a_stale_payload_ahead_of_this_loads_own_is_skipped() {

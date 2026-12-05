@@ -282,16 +282,16 @@ fn a_pinentry_answer_is_decoded_and_injected_by_name() {
     );
     assert_eq!(run["out"], "p%w\nd+");
     // A cancel (exit 1) keeps nothing and tells the panel nothing.
-    let cancelled = helper.exec(
+    let canceled = helper.exec(
         3,
         "printf 'x'; exit 1",
         json!({ "capture": "pinentry:other" }),
     );
     assert_eq!(
         (
-            cancelled["out"].as_str(),
-            cancelled["held"].as_bool(),
-            cancelled["code"].as_i64()
+            canceled["out"].as_str(),
+            canceled["held"].as_bool(),
+            canceled["code"].as_i64()
         ),
         (Some(""), Some(false), Some(1))
     );

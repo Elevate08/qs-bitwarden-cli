@@ -361,10 +361,10 @@ fn a_grant_is_scoped_to_what_it_signed() {
     }
 }
 
-/// Forwarded or unrecognised requests never open a grant, whatever the panel
+/// Forwarded or unrecognized requests never open a grant, whatever the panel
 /// sends, and forwarded ones never ride an existing grant.
 #[test]
-fn forwarded_and_unrecognised_requests_never_open_or_ride_a_grant() {
+fn forwarded_and_unrecognized_requests_never_open_or_ride_a_grant() {
     let (_, key) = loaded_store(3);
     let ssh = peer(300, 60, "/usr/bin/ssh");
     let login = SignKind::UserAuth {

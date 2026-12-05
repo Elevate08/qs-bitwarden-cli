@@ -2,7 +2,7 @@
 #
 # The helper ships as committed bytes, so any accepted update here means
 # rebuilding and re-committing the binary in the same change -- CI's
-# --compare-tracked will fail otherwise, which is the intended behaviour and
+# --compare-tracked will fail otherwise, which is the intended behavior and
 # not something to work around.
 
 version: 2

@@ -153,7 +153,7 @@ jobs:
           }
           echo "sums_sha256=$sums" >> "$GITHUB_OUTPUT"
 
-      - name: Collect the dependency and licence report
+      - name: Collect the dependency and license report
         # The gates' dependency policy, published as evidence.
         run: |
           mkdir -p dist
@@ -169,16 +169,16 @@ jobs:
             "cargo-deny-$version-x86_64-unknown-linux-musl/cargo-deny"
           cargo-deny --version
           cargo deny --manifest-path agent/Cargo.toml --config deny.toml \
-            list --layout crate --format json > dist/dependency-licences.json
+            list --layout crate --format json > dist/dependency-licenses.json
           # The unlock tool, the vault helper and the secret injection
           # command are their own packages with their own dependency sets.
           # deny.toml's graph covers every target.
           cargo deny --manifest-path unlock-key/Cargo.toml --config deny.toml \
-            list --layout crate --format json > dist/unlock-key-dependency-licences.json
+            list --layout crate --format json > dist/unlock-key-dependency-licenses.json
           cargo deny --manifest-path vault/Cargo.toml --config deny.toml \
-            list --layout crate --format json > dist/vault-dependency-licences.json
+            list --layout crate --format json > dist/vault-dependency-licenses.json
           cargo deny --manifest-path secret-run/Cargo.toml --config deny.toml \
-            list --layout crate --format json > dist/secret-run-dependency-licences.json
+            list --layout crate --format json > dist/secret-run-dependency-licenses.json
           # The resolved tree per shipped target, since a dependency can be
           # target-specific.
           for arch in x86_64 aarch64; do

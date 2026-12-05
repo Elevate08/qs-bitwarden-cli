@@ -48,8 +48,8 @@ platform_for() {
     *) return 1 ;;
   esac
 }
-# `uname -m` spellings, normalised to the names above (or nothing).
-normalise_arch() {
+# `uname -m` spellings, normalized to the names above (or nothing).
+normalize_arch() {
   case "$1" in
     x86_64|amd64) printf 'x86_64' ;;
     aarch64|arm64) printf 'aarch64' ;;
@@ -133,12 +133,12 @@ require_lockfile() {
 # the output directory every mode uses.
 select_arch() {
   local requested="$1" host
-  host="$(normalise_arch "$(uname -m)")" || host=""
+  host="$(normalize_arch "$(uname -m)")" || host=""
   if [ -z "$requested" ]; then
     [ -n "$host" ] || fail "this machine is $(uname -m), which no release ships; pass --arch with one of: ${SUPPORTED_ARCHES[*]}"
     requested="$host"
   fi
-  ARCH="$(normalise_arch "$requested")" \
+  ARCH="$(normalize_arch "$requested")" \
     || fail "unsupported architecture '$requested'; releases ship: ${SUPPORTED_ARCHES[*]}"
   SUPPORTED_TARGET="$(target_for "$ARCH")"
   OUTPUT_ARCH="$ARCH-linux"
@@ -156,7 +156,7 @@ require_target() {
 # installing one would put an unpinned package into the release bytes.
 require_native() {
   local host
-  host="$(normalise_arch "$(uname -m)")" || host="$(uname -m)"
+  host="$(normalize_arch "$(uname -m)")" || host="$(uname -m)"
   [ "$host" = "$ARCH" ] \
     || fail "this $host environment cannot build $ARCH natively. Run the script outside the
        image with --arch $ARCH, so the container runtime starts the $(platform_for "$ARCH") variant

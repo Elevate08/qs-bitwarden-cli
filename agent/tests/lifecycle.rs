@@ -500,10 +500,10 @@ fn a_locked_sign_request_raises_unlock_then_approval() {
     agent.shutdown();
 }
 
-/// Approval needs only public data, so one given during a load is honoured
+/// Approval needs only public data, so one given during a load is honored
 /// as soon as the keys arrive.
 #[test]
-fn an_approval_given_during_a_load_is_honoured_when_keys_arrive() {
+fn an_approval_given_during_a_load_is_honored_when_keys_arrive() {
     let mut agent = TestAgent::start();
     let key = PrivateKey::random(&mut OsRng, Algorithm::Ed25519).unwrap();
     let public_blob = key.public_key().to_bytes().unwrap();
@@ -935,9 +935,9 @@ fn a_disconnected_identity_listing_withdraws_its_unlock_prompt() {
     let request_id = unlock["requestId"].as_u64().unwrap();
 
     drop(stream);
-    let cancelled = agent.read();
-    assert_eq!(cancelled["type"], "request_cancelled");
-    assert_eq!(cancelled["requestId"], request_id);
+    let canceled = agent.read();
+    assert_eq!(canceled["type"], "request_cancelled");
+    assert_eq!(canceled["requestId"], request_id);
     agent.shutdown();
 }
 
@@ -957,9 +957,9 @@ fn a_disconnected_client_withdraws_its_prompt() {
     let request_id = approval["requestId"].as_u64().unwrap();
 
     drop(stream);
-    let cancelled = agent.read();
-    assert_eq!(cancelled["type"], "request_cancelled");
-    assert_eq!(cancelled["requestId"], request_id);
+    let canceled = agent.read();
+    assert_eq!(canceled["type"], "request_cancelled");
+    assert_eq!(canceled["requestId"], request_id);
     agent.shutdown();
 }
 
@@ -1146,10 +1146,10 @@ fn a_grant_covers_only_the_kind_of_signature_it_was_given_for() {
     agent.shutdown();
 }
 
-/// A request on a forwarding-bound connection is labelled, never offered a
+/// A request on a forwarding-bound connection is labeled, never offered a
 /// grant, cannot open one, and cannot ride the local `ssh`'s grant.
 #[test]
-fn a_forwarded_request_is_labelled_and_never_granted() {
+fn a_forwarded_request_is_labeled_and_never_granted() {
     let mut agent = TestAgent::start();
     let key = PrivateKey::random(&mut OsRng, Algorithm::Ed25519).unwrap();
     let public_blob = key.public_key().to_bytes().unwrap();
@@ -1206,7 +1206,7 @@ fn a_forwarded_request_is_labelled_and_never_granted() {
 /// A bind the helper refuses must not leave the connection looking local.
 /// Here the forwarding bind carries a host key over the 16 KiB limit, as a
 /// hostile server's padded certificate would, and OpenSSH carries on after the
-/// refusal. The relayed logins must prompt, labelled forwarded, instead of
+/// refusal. The relayed logins must prompt, labeled forwarded, instead of
 /// riding the local `ssh`'s grant for the same server.
 #[test]
 fn a_refused_bind_fails_closed_and_never_rides_a_local_grant() {
@@ -1375,7 +1375,7 @@ fn a_payload_orphaned_by_a_lock_never_poisons_later_loads() {
     ));
     agent.send("{\"v\":1,\"type\":\"vault_locked\",\"epoch\":1}");
     assert_eq!(agent.read()["type"], "locked");
-    // The cancelled load's writer lands its payload after the lock.
+    // The canceled load's writer lands its payload after the lock.
     agent.write_fifo(&jq_payload(orphaned, &[disposable_item(&key)]));
 
     for (epoch, nonce) in [
@@ -1683,7 +1683,7 @@ fn disposable_item(key: &PrivateKey) -> serde_json::Value {
 }
 
 /// A framed SSH_AGENTC_SIGN_REQUEST for one public blob, over data the agent
-/// does not recognise -- so it is signed on a prompt and never under a grant.
+/// does not recognize -- so it is signed on a prompt and never under a grant.
 fn sign_request(public_blob: &[u8]) -> Vec<u8> {
     sign_request_for(public_blob, b"payload")
 }
