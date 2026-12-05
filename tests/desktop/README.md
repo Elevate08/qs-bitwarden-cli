@@ -2,7 +2,7 @@
 
 These desktop checks use `io.github.elevate08.qs-bitwarden-cli` already loaded
 in the current Omarchy session. They do not launch a second shell or compositor.
-Install the candidate's `Service.qml` and `Panel.qml`, then reload the plugin.
+Install the candidate's `Service.qml`, `ServiceCore.qml` and `Panel.qml`, then reload the plugin.
 If rescanning retains the old compiled IPC methods, restart the Omarchy shell.
 
 Run unattended checks:

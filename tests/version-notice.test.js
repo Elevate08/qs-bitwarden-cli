@@ -4,7 +4,7 @@
 //
 //   node tests/version-notice.test.js
 
-const { createSuite, loadModule, readPluginSource } = require("./harness")
+const { createSuite, loadModule, read, readPluginSource } = require("./harness")
 const { execFileSync } = require("child_process")
 const fs = require("fs")
 const os = require("os")
@@ -203,9 +203,9 @@ check("it says what it discloses and that off sends nothing",
   [entry.details, inManifest.description].every(d => /IP address/.test(d) && /no request/.test(d)))
 check("the stored check is not a setting, so storing it never reloads the shell",
   !("updateCheck" in manifest.barWidget.defaults) && !manifest.barWidget.schema.some(e => e.key === "updateCheck")
-    && !/"updateCheck"/.test(readRepo("Service.qml")))
+    && !/"updateCheck"/.test(read("Service.qml")))
 
-const service = readRepo("Service.qml")
+const service = read("Service.qml")
 check("the service reads the setting through boolSetting and settingValue",
   /readonly property bool checkForUpdates: Model\.boolSetting\("checkForUpdates", setting\("checkForUpdates", true\)\)/.test(service)
     && /case "checkForUpdates": return checkForUpdates/.test(service))

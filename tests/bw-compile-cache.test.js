@@ -21,7 +21,7 @@ const fs = require("fs")
 const os = require("os")
 const path = require("path")
 const { spawnSync } = require("child_process")
-const { createSuite, functionBody, loadModule, privateScratchDir, read, repoRoot } = require("./harness")
+const { createSuite, functionBody, loadModule, privateScratchDir, read, repoRoot, serviceFiles } = require("./harness")
 
 const Model = loadModule()
 const { check, done } = createSuite("bw-compile-cache")
@@ -590,7 +590,7 @@ check("a bw that is given the master password or a login's credentials never get
         .every(k => uses(k) === 1),
     Object.keys(sites).map(k => k + "=" + uses(k)).join(" "))
   // The other QML files start neither.
-  const others = fs.readdirSync(repoRoot).filter(f => f.endsWith(".qml") && f !== "Service.qml")
+  const others = fs.readdirSync(repoRoot).filter(f => f.endsWith(".qml") && !serviceFiles.includes(f))
   const strays = others.filter(f => Object.keys(sites).some(k => new RegExp("Model\\." + k + "\\(").test(read(f).replace(/^\s*\/\/.*$/gm, ""))))
   check("no other QML file starts one of them", strays.length === 0, strays.join())
 }

@@ -13,6 +13,10 @@
 - **Moving through settings no longer shifts the text.** The selected
   category or setting kept its accent bar but also moved its text right;
   every row now leaves room for the bar, so only the bar moves.
+- **The marketplace's security scan can read the plugin again.** It refuses
+  any file over 512 KiB, and `Service.qml` had grown past that. The service is
+  now `Service.qml` on top of `ServiceCore.qml`, with no change in behavior,
+  and a test keeps every scanned file under the limit.
 
 ## [2.0.0] - 2026-12-05
 
