@@ -1,200 +1,215 @@
 #!/usr/bin/env bash
 # Compose preview.png from the captured screenshots.
 #
-# The preview used to be assembled by hand, which meant adding a panel to it
-# was an image-editing job and nobody could tell which screenshots a given
-# preview.png was built from. This script is the recipe: run demo/capture.sh
-# first, then this.
+# preview.png is the image the README opens with and the one the Omarchy
+# plugin marketplace shows, so it has to read at thumbnail size: a big title,
+# one line of tagline, a pill badge, and a few panels -- a hero vault list and
+# the screens that say what the release added -- each with rounded corners, a
+# soft accent glow and a short caption. Run demo/capture.sh first, then this.
 #
 #   ./demo/compose-preview.sh [screenshot-dir] [output]
-#   ./demo/compose-preview.sh --badge-only        (reuse the cached base)
-#
-# The base -- panels and title, everything that comes from screenshots -- is
-# cached beside the shots. Only the callout changes when a release wants a
-# different phrase, and rebuilding six panels to redraw one banner made trying
-# wordings slower than it needed to be.
 #
 # Everything it reads is fixture data by construction -- capture.sh only ever
 # runs against demo/bin/bw and demo/fixtures.json -- so nothing here can put a
 # real vault into a published image.
+#
+# Wording can be tried without editing the file:
+#   QSBW_BADGE='Omarchy 4.6 Supported' QSBW_VERSION='v2.0' ./demo/compose-preview.sh
 set -euo pipefail
 
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-
-BADGE_ONLY=0
-args=()
-for a in "$@"; do
-  case "$a" in
-    --badge-only) BADGE_ONLY=1 ;;
-    *) args+=("$a") ;;
-  esac
-done
-SHOTS="${args[0]:-$REPO/docs/screenshots}"
-OUT="${args[1]:-$REPO/preview.png}"
-BASE="$SHOTS/.preview-base.png"
+SHOTS="${1:-$REPO/docs/screenshots}"
+OUT="${2:-$REPO/preview.png}"
 
 command -v magick >/dev/null || { echo "missing required tool: magick" >&2; exit 1; }
 
-# Sampled from the preview this replaces, so the rebuild is the same design
-# rather than an approximation of it.
+# The palette of the previews before this one: near-black ground, amber accent.
 BG='#060400'
 ACCENT='#F2A502'
-TITLE='Bitwarden Vault Plugin'
-# ImageMagick's own name for the face, which is not the fontconfig family
-# name. `magick -list font` is the list it will accept; override if your
-# machine names it differently.
-FONT="${QSBW_PREVIEW_FONT:-CaskaydiaMono-NF-Bold}"
-FONT_BODY="${QSBW_PREVIEW_FONT_BODY:-CaskaydiaMono-NF-Regular}"
+INK='#F6EFE3'      # title
+MUTED='#B9AE9C'    # tagline
+CAPTION='#E9B43C'  # panel captions: the accent, a touch lighter on black
+GLOW_A='#2B1D03'   # the ground's amber glows, top left and bottom right
+GLOW_B='#1A1202'
 
-# The callout that fills the empty corner under the first column. It is the
-# one element here that is not a screenshot, so it borrows the panels' own
-# vocabulary -- same accent, same square border, same black ground -- and
-# earns its place by naming what the release added.
-# Set either from the environment to try a phrase without touching the file:
-#   QSBW_BADGE_TITLE='SSH Agent Support' ./demo/compose-preview.sh --badge-only
-BADGE_KICKER="${QSBW_BADGE_KICKER:-NEW IN 1.11}"
-# Two lines: the phrase is wider than the corner beside the title.
-BADGE_TITLE="${QSBW_BADGE_TITLE:-Multiple Account Support
-+ Security Improvements}"
-# Filled with the accent and lettered in the page's own black, rather than
-# outlined like the panels. A seventh accent-bordered rectangle read as one
-# more screenshot; this cannot be mistaken for one.
-BADGE_FG="$BG"
-BADGE_BG="$ACCENT"
-# Width kept clear at the right of the title band for the callout. The page
-# title is centred in what is left rather than in the whole width, so the gap
-# between the two does not depend on how long the badge phrase happens to be
-# -- and a badge that outgrows this is told to shrink rather than silently
-# shunting into the title.
-BADGE_ZONE=640
-GAP=28        # between panels, and around the whole thing
-TITLE_SIZE=84
+TITLE="${QSBW_TITLE:-Bitwarden Vault Plugin}"
+TAGLINE="${QSBW_TAGLINE:-Your vault, SSH keys and CLI secrets, one keystroke away.}"
+BADGE="${QSBW_BADGE:-Omarchy 4.6 Supported}"
+VERSION="${QSBW_VERSION:-v2.0}"
 
-# Three columns, top to bottom. The vault list carries the folder drawer
-# because that shot shows both at once; the plain list would be redundant
-# beside it.
-# A selection, not the whole set. capture.sh takes a shot of every screen so
-# the documentation has one; this picks the handful that say what the plugin
-# is at a glance, and leaves out the ones that look like every other panel's
-# equivalent (login, setup, locked, the filter drawers).
-#
-# Grouped to keep the three columns near the same height -- the page is as tall
-# as its tallest column, and an unbalanced one leaves a corner of empty black.
-COL1=(01-vault-list 08-generator)
-COL2=(04-card-detail 13-ssh-approval)
-COL3=(10-settings 14-accounts)
+# ImageMagick's names for the faces (`magick -list font`), not fontconfig's.
+FONT_TITLE="${QSBW_FONT_TITLE:-Adwaita-Sans-ExtraBold}"
+FONT_TEXT="${QSBW_FONT_TEXT:-Adwaita-Sans-Medium}"
+FONT_LABEL="${QSBW_FONT_LABEL:-Adwaita-Sans-Bold}"
 
-# Not `magick ... | grep -q`: grep exits on the first match, magick takes a
-# SIGPIPE for it, and `set -o pipefail` reports the successful match as a
-# failed pipeline.
-grep -qx "  Font: $FONT" <<<"$(magick -list font)" || {
-  echo "magick does not know the font '$FONT'." >&2
-  echo "Pick one from \`magick -list font\` and set QSBW_PREVIEW_FONT." >&2
-  exit 1
-}
+W=1920            # page width; the height follows from the panels
+MARGIN=84         # page edge to content
+GUTTER=44         # between columns and between stacked panels
+RADIUS=22         # panel corners
+GLOW=70           # room around each panel for its glow and shadow
+HERO_W=700        # the vault list
+SIDE_W=$(( (W - 2 * MARGIN - HERO_W - 2 * GUTTER) / 2 ))
+CAP_H=46          # caption line above each panel
 
-column() { # column <name>...
-  local files=() f
-  for f in "$@"; do
-    if [ -f "$SHOTS/$f.png" ]; then files+=("$SHOTS/$f.png")
-    else echo "  missing $f.png, leaving it out" >&2; fi
-  done
-  [ ${#files[@]} -gt 0 ] || { echo "no screenshots for a column" >&2; exit 1; }
-  # -background so the gap between stacked panels is the page colour, not white.
-  magick "${files[@]}" -background "$BG" -gravity north -splice "0x${GAP}" \
-    -append -chop "0x${GAP}" miff:-
-}
+# name:caption, top to bottom. The hero is the vault list; the two columns
+# beside it are what 2.0 added. A missing shot is left out with a warning.
+HERO=("01-vault-list:Your vault, with website icons")
+COL1=("17-secret-approval:Secrets for the terminal" "15-watchtower:Watchtower")
+COL2=("16-quick-access:Quick Access" "10-settings:Settings, by category")
+
+for f in "$FONT_TITLE" "$FONT_TEXT" "$FONT_LABEL"; do
+  grep -qx "  Font: $f" <<<"$(magick -list font)" || {
+    echo "magick does not know the font '$f'; pick one from \`magick -list font\`." >&2
+    exit 1
+  }
+done
 
 work="$(mktemp -d)"; trap 'rm -rf "$work"' EXIT
 
-if [ "$BADGE_ONLY" = 1 ]; then
-  [ -f "$BASE" ] || { echo "no cached base at $BASE; run without --badge-only first" >&2; exit 1; }
-  cp "$BASE" "$work/page.png"
-else
-  column "${COL1[@]}" > "$work/c1.miff"
-  column "${COL2[@]}" > "$work/c2.miff"
-  column "${COL3[@]}" > "$work/c3.miff"
-
-  # Columns side by side, each hung from the top. The gravity has to be north
-  # for the append itself: +append centres shorter images vertically unless told
-  # otherwise, which left the third column floating in the middle of the page.
-  magick "$work/c1.miff" "$work/c2.miff" "$work/c3.miff" \
-    -background "$BG" -gravity west -splice "${GAP}x0" \
-    -gravity north +append -chop "${GAP}x0" "$work/panels.png"
-
-  magick "$work/panels.png" \
-    -background "$BG" \
-    -gravity south -splice "0x${GAP}" \
-    -gravity west  -splice "${GAP}x0" \
-    -gravity east  -splice "${GAP}x0" \
-    "$work/framed.png"
-
-  # The title as its own image, the width of the page, rather than annotated on
-  # to it. `-annotate` with a gravity places from an origin this composition
-  # keeps moving, and the text ended up off the left edge; a label of a known
-  # size cannot land anywhere but where it is appended.
-  WIDTH="$(magick identify -format '%w' "$work/framed.png")"
-  magick -background "$BG" -fill "$ACCENT" -font "$FONT" \
-    -pointsize "$TITLE_SIZE" label:"$TITLE" "$work/title-text.png"
-  magick "$work/title-text.png" -background "$BG" -gravity center \
-    -extent "$((WIDTH - BADGE_ZONE))x$((TITLE_SIZE * 2))" \
-    -gravity east -splice "${BADGE_ZONE}x0" "$work/title.png"
-
-  # -depth 8: the label pushes the pipeline to 16-bit, which triples the file
-  # size of a flat-colour image for nothing a viewer can see.
-  magick "$work/title.png" "$work/framed.png" -background "$BG" -append \
-    "$work/page.png"
-
-  cp "$work/page.png" "$BASE"
-  # The callout straddles the bottom of the title band, which a badge-only run
-  # has no way to measure -- the pieces are gone by then. Record it.
-  magick identify -format '%h' "$work/title.png" > "$BASE.anchor"
-fi
-[ -f "$BASE.anchor" ] || { echo "no anchor beside $BASE; rebuild the base" >&2; exit 1; }
-TITLE_H="$(cat "$BASE.anchor")"
-
-# --- the callout ------------------------------------------------------------
+# card <shot> <width> <out>
 #
-# Drawn as its own image and composited, rather than annotated on to the page:
-# it overlaps the panel above it by design, and a composite is the only way to
-# put something over a region that already has pixels in it.
-# No -size here: `label:` with an explicit size scales the text to fill it,
-# which turned a 34pt kicker into a 500pt "NEW" across the whole badge. The
-# point size governs, and the padding is added afterwards.
-magick -background "$BADGE_BG" -fill "$BADGE_FG" \
-  -font "$FONT" -pointsize 26 -interword-spacing 10 \
-  label:"$BADGE_KICKER" "$work/kicker.png"
-magick -background "$BADGE_BG" -fill "$BADGE_FG" \
-  -font "$FONT" -pointsize "${QSBW_BADGE_SIZE:-30}" label:"$BADGE_TITLE" "$work/badge-title.png"
+# The panel with rounded corners, a hairline accent stroke, a soft accent glow
+# and a dark drop shadow, on a transparent canvas GLOW px larger on every side.
+# The screenshot's own square accent border is shaved off first: left on, it
+# is the old look under the new frame.
+card() {
+  local src="$1" w="$2" out="$3" h
+  magick "$src" -shave 3x3 -resize "${w}x" +repage "$work/p.png"
+  h="$(magick identify -format '%h' "$work/p.png")"
+  magick -size "${w}x${h}" xc:none -fill white \
+    -draw "roundrectangle 0,0 $((w - 1)),$((h - 1)) $RADIUS,$RADIUS" "$work/mask.png"
+  magick "$work/p.png" "$work/mask.png" -alpha off -compose CopyOpacity -composite "$work/rounded.png"
+  local cw=$((w + 2 * GLOW)) ch=$((h + 2 * GLOW))
+  magick -size "${cw}x${ch}" xc:none \
+    \( "$work/mask.png" -fill "$ACCENT" -colorize 100 -background none -gravity center \
+       -extent "${cw}x${ch}" -channel A -evaluate multiply 0.30 +channel -blur 0x26 \) -composite \
+    \( "$work/mask.png" -fill black -colorize 100 -background none -gravity center \
+       -extent "${cw}x${ch}" -channel A -evaluate multiply 0.85 +channel -blur 0x14 \
+       -geometry +0+12 \) -composite \
+    "$work/rounded.png" -gravity center -geometry +0+0 -composite \
+    -fill none -stroke "${ACCENT}73" -strokewidth 2 \
+    -draw "roundrectangle $GLOW,$GLOW $((GLOW + w - 1)),$((GLOW + h - 1)) $RADIUS,$RADIUS" \
+    "$out"
+}
 
-# A solid block, not an outline: the panels are all accent-bordered rectangles
-# on black, so one more of those disappears among them. Inverting it -- accent
-# ground, black letters -- is what makes it read as a label on the image
-# rather than a part of it.
-magick "$work/kicker.png" "$work/badge-title.png" \
-  -background "$BADGE_BG" -gravity west -append \
-  -bordercolor "$BADGE_BG" -border 22 \
-  "$work/badge.png"
+# caption <text> <out>: a small accent dot and the caption, on transparent.
+caption() {
+  magick -background none -fill "$CAPTION" -font "$FONT_LABEL" -pointsize 25 \
+    -kerning 0.6 label:"$1" "$work/cap-text.png"
+  local th; th="$(magick identify -format '%h' "$work/cap-text.png")"
+  magick -size 22x"$th" xc:none -fill "$ACCENT" -draw "circle 7,$((th / 2)) 7,$((th / 2 - 6))" \
+    "$work/cap-text.png" +append "$2"
+}
 
-# Top right: the title is centred, so the corner beside it is empty, and
-# hanging the badge below the band's edge lets it clip the first panel of the
-# third column -- which is what keeps it looking placed rather than laid out.
-PAGE_W="$(magick identify -format '%w' "$work/page.png")"
-BADGE_BW="$(magick identify -format '%w' "$work/badge.png")"
-BADGE_BH="$(magick identify -format '%h' "$work/badge.png")"
-BADGE_X=$((PAGE_W - BADGE_BW - GAP))
-# Centred in the title band rather than overlapping anything. The two
-# neighbours here are both load-bearing -- the page title to its left and the
-# panel header below it -- and dipping into either one cost more than the
-# overlap was worth.
-BADGE_Y=$(((TITLE_H - BADGE_BH) / 2))
+# column <x> <width> <entries...>: lays a column out from the top of the panel
+# area, appending "x y file" lines to $work/layout for the final composite.
+column() {
+  local x="$1" w="$2"; shift 2
+  local y=0 e name cap n=0
+  for e in "$@"; do
+    name="${e%%:*}"; cap="${e#*:}"
+    if [ ! -f "$SHOTS/$name.png" ]; then echo "  missing $name.png, leaving it out" >&2; continue; fi
+    n=$((n + 1))
+    caption "$cap" "$work/cap-$name.png"
+    echo "$x $y $work/cap-$name.png caption" >> "$work/layout"
+    y=$((y + CAP_H))
+    card "$SHOTS/$name.png" "$w" "$work/card-$name.png"
+    echo "$((x - GLOW)) $((y - GLOW)) $work/card-$name.png card" >> "$work/layout"
+    y=$((y + $(magick identify -format '%h' "$work/card-$name.png") - 2 * GLOW + GUTTER))
+  done
+  echo $((y - GUTTER)) >> "$work/heights"
+}
 
-if [ "$BADGE_BW" -gt "$((BADGE_ZONE - GAP))" ]; then
-  echo "  warning: the badge is wider than the ${BADGE_ZONE}px reserved for it" >&2
-  echo "  and will crowd the page title. Shorten the phrase or raise BADGE_ZONE." >&2
+: > "$work/layout"; : > "$work/heights"
+X0=$MARGIN
+X1=$((MARGIN + HERO_W + GUTTER))
+X2=$((X1 + SIDE_W + GUTTER))
+column "$X0" "$HERO_W" "${HERO[@]}"
+column "$X1" "$SIDE_W" "${COL1[@]}"
+column "$X2" "$SIDE_W" "${COL2[@]}"
+PANELS_H="$(sort -n "$work/heights" | tail -1)"
+
+# --- the header -------------------------------------------------------------
+magick -background none -fill "$INK" -font "$FONT_TITLE" -pointsize 96 -kerning -1.5 \
+  label:"$TITLE" -trim +repage "$work/title.png"
+magick -background none -fill "$MUTED" -font "$FONT_TEXT" -pointsize 36 \
+  label:"$TAGLINE" -trim +repage "$work/tagline.png"
+
+# pill <text> <filled|outline> <out>
+pill() {
+  local text="$1" style="$2" out="$3" fg bg stroke
+  if [ "$style" = filled ]; then fg="$BG"; bg="$ACCENT"; stroke="$ACCENT"
+  else fg="$ACCENT"; bg="${ACCENT}1F"; stroke="${ACCENT}B0"; fi
+  magick -background none -fill "$fg" -font "$FONT_LABEL" -pointsize 34 -kerning 0.3 \
+    label:"$text" -trim +repage "$work/pill-text.png"
+  local tw th pw ph
+  tw="$(magick identify -format '%w' "$work/pill-text.png")"
+  th="$(magick identify -format '%h' "$work/pill-text.png")"
+  local dot=0; [ "$style" = filled ] && dot=34
+  pw=$((tw + 64 + dot)); ph=$((th + 34))
+  magick -size "${pw}x${ph}" xc:none -fill "$bg" -stroke "$stroke" -strokewidth 3 \
+    -draw "roundrectangle 1,1 $((pw - 2)),$((ph - 2)) $((ph / 2)),$((ph / 2))" \
+    "$work/pill-bg.png"
+  if [ "$style" = filled ]; then
+    # A check mark in a dark disc: "supported", readable before the words are.
+    local cx=$((32 + 12)) cy=$((ph / 2))
+    magick "$work/pill-bg.png" -fill "$BG" -stroke none -draw "circle $cx,$cy $((cx + 15)),$cy" \
+      -fill none -stroke "$ACCENT" -strokewidth 4 \
+      -draw "polyline $((cx - 7)),$cy $((cx - 2)),$((cy + 6)) $((cx + 8)),$((cy - 6))" \
+      "$work/pill-bg.png"
+  fi
+  magick "$work/pill-bg.png" "$work/pill-text.png" -geometry "+$((32 + dot))+17" -composite "$out"
+}
+pill "$BADGE" filled "$work/badge.png"
+pill "$VERSION" outline "$work/version.png"
+
+# Title and tagline on the left; version chip and badge stacked on the right.
+TOP=78
+TITLE_H="$(magick identify -format '%h' "$work/title.png")"
+TAG_Y=$((TOP + TITLE_H + 30))
+TAG_H="$(magick identify -format '%h' "$work/tagline.png")"
+HEADER_BOTTOM=$((TAG_Y + TAG_H))
+BADGE_W="$(magick identify -format '%w' "$work/badge.png")"
+BADGE_H="$(magick identify -format '%h' "$work/badge.png")"
+VER_W="$(magick identify -format '%w' "$work/version.png")"
+# The badge's right edge lines up with the last column's; its top with the title's.
+BADGE_X=$((W - MARGIN - BADGE_W))
+BADGE_Y=$((TOP - 4))
+VER_X=$((W - MARGIN - VER_W))
+VER_Y=$((BADGE_Y + BADGE_H + 18))
+TITLE_W="$(magick identify -format '%w' "$work/title.png")"
+if [ $((MARGIN + TITLE_W + 40)) -gt "$BADGE_X" ]; then
+  echo "  warning: the title runs into the badge; shorten one of them" >&2
 fi
 
-magick "$work/page.png" "$work/badge.png" -geometry "+${BADGE_X}+${BADGE_Y}" \
-  -composite -depth 8 -strip "$OUT"
+PANELS_Y=$((HEADER_BOTTOM + 70))
+H=$((PANELS_Y + PANELS_H + MARGIN))
+
+# --- the ground -------------------------------------------------------------
+# Near-black with two faint amber glows, top left behind the title and bottom
+# right behind the panels: depth without a texture that fights the panels.
+# Opaque gradients that end in the ground colour, combined with lighten, so
+# no gradient's edge can show as a seam.
+magick -size "${W}x${H}" xc:"$BG" \
+  \( -size 2200x2200 radial-gradient:"$GLOW_A-$BG" \) -geometry -700-1000 -compose lighten -composite \
+  \( -size 2000x2000 radial-gradient:"$GLOW_B-$BG" \) -geometry +$((W - 1000))+$((H - 900)) -compose lighten -composite \
+  -compose over \
+  "$work/title.png" -geometry "+$MARGIN+$TOP" -composite \
+  "$work/tagline.png" -geometry "+$((MARGIN + 3))+$TAG_Y" -composite \
+  "$work/badge.png" -geometry "+$BADGE_X+$BADGE_Y" -composite \
+  "$work/version.png" -geometry "+$VER_X+$VER_Y" -composite \
+  "$work/page.png"
+
+# A hairline under the header, fading out to the right.
+magick -size "2x$((W - 2 * MARGIN))" gradient:"${ACCENT}90-${ACCENT}00" -rotate -90 "$work/rule.png"
+magick "$work/page.png" "$work/rule.png" -geometry "+$MARGIN+$((HEADER_BOTTOM + 34))" -composite "$work/page.png"
+
+# Cards first, then captions, so a glow never dims a caption.
+cards=(); caps=()
+while read -r x y f kind; do
+  if [ "$kind" = card ]; then cards+=("$f" -geometry "+$x+$((y + PANELS_Y))" -composite)
+  else caps+=("$f" -geometry "+$x+$((y + PANELS_Y))" -composite); fi
+done < "$work/layout"
+magick "$work/page.png" "${cards[@]}" "${caps[@]}" -depth 8 -strip "$OUT"
 
 magick identify "$OUT"
