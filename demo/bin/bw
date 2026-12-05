@@ -52,6 +52,9 @@ case "${1:-}" in
 import json,sys
 d=json.load(open('$FIXTURES'))
 st=dict(d['status']); st['status']=sys.argv[1]
+# A fixed lastSync would read as months stale in a fresh capture.
+import datetime
+st['lastSync']=(datetime.datetime.now(datetime.timezone.utc)-datetime.timedelta(minutes=3)).strftime('%Y-%m-%dT%H:%M:%S.000Z')
 if sys.argv[1]=='unauthenticated':
     st['userEmail']=''; st['userId']=''
 sys.stdout.write(json.dumps(st))" "$DEMO_STATUS" ;;

@@ -47,15 +47,27 @@ MARGIN=84         # page edge to content
 GUTTER=44         # between columns and between stacked panels
 RADIUS=22         # panel corners
 GLOW=70           # room around each panel for its glow and shadow
-HERO_W=700        # the vault list
-SIDE_W=$(( (W - 2 * MARGIN - HERO_W - 2 * GUTTER) / 2 ))
+HERO_W=760        # the vault list
 CAP_H=46          # caption line above each panel
 
-# name:caption, top to bottom. The hero is the vault list; the two columns
-# beside it are what 2.0 added. A missing shot is left out with a warning.
-HERO=("01-vault-list:Your vault, with website icons")
-COL1=("17-secret-approval:Secrets for the terminal" "15-watchtower:Watchtower")
-COL2=("16-quick-access:Quick Access" "10-settings:Settings, by category")
+# The one screenshot: the vault list with an item open beside it.
+HERO_SHOT="${QSBW_HERO:-01-vault-list}"
+HERO_CAP="Your vault, with website icons"
+FEAT_GAP=96       # hero to feature list
+FEAT_X=$((MARGIN + HERO_W + FEAT_GAP))
+FEAT_W=$((W - MARGIN - FEAT_X))
+
+# title|description|new, top to bottom: what 2.0 added first, then the basics.
+FEATURES=(
+  "Secrets for the terminal|Vault values in a command's environment, after you approve.|new"
+  "Unlock on request|A locked vault asks to be unlocked first, even over SSH.|new"
+  "Quick Access|A centered launcher with search filters, from anywhere.|new"
+  "Watchtower|Finds reused and weak passwords and guides the change.|new"
+  "Side-by-side items|The list and an item together, with website icons.|new"
+  "Send and Large Type|Share any item, or spell a password out on screen.|new"
+  "SSH agent|Your vault's SSH keys, each signature approved.|"
+  "Auto-type and 2FA|Types a login into any window, then its TOTP code.|"
+)
 
 for f in "$FONT_TITLE" "$FONT_TEXT" "$FONT_LABEL"; do
   grep -qx "  Font: $f" <<<"$(magick -list font)" || {
@@ -121,13 +133,50 @@ column() {
 }
 
 : > "$work/layout"; : > "$work/heights"
-X0=$MARGIN
-X1=$((MARGIN + HERO_W + GUTTER))
-X2=$((X1 + SIDE_W + GUTTER))
-column "$X0" "$HERO_W" "${HERO[@]}"
-column "$X1" "$SIDE_W" "${COL1[@]}"
-column "$X2" "$SIDE_W" "${COL2[@]}"
-PANELS_H="$(sort -n "$work/heights" | tail -1)"
+[ -f "$SHOTS/$HERO_SHOT.png" ] || { echo "missing $SHOTS/$HERO_SHOT.png; run demo/capture.sh" >&2; exit 1; }
+column "$MARGIN" "$HERO_W" "$HERO_SHOT:$HERO_CAP"
+HERO_H="$(cat "$work/heights")"
+
+# feature <title> <description> <new> <out>: an accent dot, the title (with a
+# small NEW chip for what 2.0 added) and a wrapped line of description.
+feature() {
+  magick -background none -fill "$INK" -font "$FONT_LABEL" -pointsize 36 label:"$1" -trim +repage "$work/ft.png"
+  if [ "$3" = new ]; then
+    magick -background none -fill "$ACCENT" -font "$FONT_LABEL" -pointsize 19 -kerning 1.5 \
+      label:"NEW" -trim +repage "$work/chip-t.png"
+    local cw ch; cw=$(( $(magick identify -format '%w' "$work/chip-t.png") + 22 ))
+    ch=$(( $(magick identify -format '%h' "$work/chip-t.png") + 14 ))
+    magick -size "${cw}x${ch}" xc:none -fill "${ACCENT}26" -stroke "${ACCENT}B0" -strokewidth 2 \
+      -draw "roundrectangle 1,1 $((cw - 2)),$((ch - 2)) $((ch / 2)),$((ch / 2))" \
+      "$work/chip-t.png" -gravity center -composite "$work/chip.png"
+    magick "$work/ft.png" \( -size 16x1 xc:none \) "$work/chip.png" -background none -gravity center +append "$work/ft.png"
+  fi
+  magick -background none -fill "$MUTED" -font "$FONT_TEXT" -pointsize 27 -interline-spacing 4 \
+    -size "$((FEAT_W - 44))x" caption:"$2" "$work/fd.png"
+  magick "$work/ft.png" \( -size 1x10 xc:none \) "$work/fd.png" -background none -gravity west -append "$work/fb.png"
+  local th; th="$(magick identify -format '%h' "$work/ft.png")"
+  magick -size "44x$th" xc:none -fill "$ACCENT" -draw "circle 9,$((th / 2)) 9,$((th / 2 - 8))" \
+    "$work/fdot.png"
+  magick "$work/fdot.png" "$work/fb.png" -background none -gravity north +append "$4"
+}
+parts=(); i=0
+for f in "${FEATURES[@]}"; do
+  IFS='|' read -r ftitle fdesc fnew <<<"$f"
+  feature "$ftitle" "$fdesc" "$fnew" "$work/feat-$i.png"
+  [ "$i" -gt 0 ] && parts+=( \( -size 1x30 xc:none \) )
+  parts+=("$work/feat-$i.png"); i=$((i + 1))
+done
+magick -background none "${parts[@]}" -gravity west -append "$work/features.png"
+FEATS_H="$(magick identify -format '%h' "$work/features.png")"
+# Centred on the screenshot (below its caption), or the screenshot on the list.
+SHOT_TOP=$CAP_H
+if [ "$FEATS_H" -gt $((HERO_H - SHOT_TOP)) ]; then
+  echo "  warning: the feature list is taller than the screenshot" >&2
+fi
+FEAT_Y=$(( SHOT_TOP + ( (HERO_H - SHOT_TOP) - FEATS_H ) / 2 ))
+[ "$FEAT_Y" -lt 0 ] && FEAT_Y=0
+echo "$FEAT_X $FEAT_Y $work/features.png caption" >> "$work/layout"
+PANELS_H=$(( HERO_H > FEAT_Y + FEATS_H ? HERO_H : FEAT_Y + FEATS_H ))
 
 # --- the header -------------------------------------------------------------
 magick -background none -fill "$INK" -font "$FONT_TITLE" -pointsize 96 -kerning -1.5 \
