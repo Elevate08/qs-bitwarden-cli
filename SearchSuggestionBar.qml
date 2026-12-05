@@ -1,5 +1,6 @@
 import QtQuick
 import qs.Commons
+import qs.Commons as Commons
 import qs.Ui
 
 // The pills under a search box: starters on an empty one, completions while a
@@ -43,8 +44,8 @@ Flow {
       implicitWidth: Math.min(bar.width, pillText.implicitWidth + Style.space(16))
       implicitHeight: Style.space(22)
       radius: height / 2
-      color: pillMouse.containsMouse ? Style.hoverFillFor(bar.panel.fg, Color.accent) : "transparent"
-      borderSpec: Border.controlSpec("normal", bar.panel.fg, Color.accent)
+      color: pillMouse.containsMouse ? Style.hoverFillFor(bar.panel.fg, Commons.Color.accent) : "transparent"
+      borderSpec: Border.controlSpec("normal", bar.panel.fg, Commons.Color.accent)
 
       Text {
         id: pillText

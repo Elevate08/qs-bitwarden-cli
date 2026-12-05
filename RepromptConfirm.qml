@@ -1,5 +1,6 @@
 import QtQuick
 import qs.Commons
+import qs.Commons as Commons
 import qs.Ui
 
 // Bitwarden's master password re-prompt: an item with the flag asks for the
@@ -70,7 +71,7 @@ Item {
 
   Rectangle {
     anchors.fill: parent
-    color: Color.menu.scrim
+    color: Commons.Color.menu.scrim
   }
 
   // Nothing underneath is reachable while the question is open.
@@ -86,8 +87,8 @@ Item {
     width: Math.min(parent.width - Style.space(24), Style.space(380))
     implicitHeight: content.implicitHeight + Style.space(24)
     radius: Style.cornerRadius
-    color: Color.popups.background
-    borderSpec: Border.surfaceSpec("popups", "border", Color.accent, 1)
+    color: Commons.Color.popups.background
+    borderSpec: Border.surfaceSpec("popups", "border", Commons.Color.accent, 1)
 
     // Holds the keyboard while pinentry takes the typing: Enter opens it.
     Item {
@@ -112,7 +113,7 @@ Item {
         textFormat: Text.PlainText
         width: parent.width
         text: "\u{F033E}  Master password required"
-        color: Color.accent
+        color: Commons.Color.accent
         font.family: confirm.panel.fontFamily
         font.pixelSize: Style.font.body
         font.bold: true
@@ -200,7 +201,7 @@ Item {
           iconText: confirm.busy ? "\u{F0450}" : "\u{F012C}"
           iconSpinning: confirm.busy
           selected: true
-          accent: Color.accent
+          accent: Commons.Color.accent
           fontFamily: confirm.panel.fontFamily
           fontSize: Style.font.bodySmall
           enabled: !confirm.busy && (confirm.usePinentry || (confirm.typesHere && passwordField.text !== ""))

@@ -1,5 +1,6 @@
 import QtQuick
 import qs.Commons
+import qs.Commons as Commons
 import qs.Ui
 
 // One option in a row of equal-width choices: its icon over a short label.
@@ -14,7 +15,7 @@ Button {
 
   height: tileColumn.implicitHeight + Style.space(12)
   bordered: true
-  accent: Color.accent
+  accent: Commons.Color.accent
   fontFamily: tile.panel.fontFamily
 
   readonly property color _labelColor: tile.selected

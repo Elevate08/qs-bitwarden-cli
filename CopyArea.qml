@@ -1,5 +1,6 @@
 import QtQuick
 import qs.Commons
+import qs.Commons as Commons
 
 // Makes the box it is put in copy on a click, with a hover tint and a tint
 // while `copied`. Declared before the box's content, so buttons there stay on
@@ -13,7 +14,7 @@ Rectangle {
 
   anchors.fill: parent
   radius: Style.cornerRadius
-  color: root.copied ? Util.alpha(Color.accent, 0.18)
+  color: root.copied ? Util.alpha(Commons.Color.accent, 0.18)
     : (area.containsMouse ? Util.alpha(root.foreground, 0.06) : "transparent")
 
   MouseArea {

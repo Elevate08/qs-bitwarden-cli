@@ -27,12 +27,12 @@ check("colorized icon reads the persisted boolean setting",
   "expected a false-safe colorizeIcon setting property")
 
 check("colorized icon uses the theme accent only when enabled",
-  /color:\s*root\.colorizeIcon \? Color\.accent : \(bar \? bar\.barForeground : Color\.foreground\)/.test(shield),
+  /color:\s*root\.colorizeIcon \? Commons\.Color\.accent : \(bar \? bar\.barForeground : Commons\.Color\.foreground\)/.test(shield),
   "expected the primary shield to select Color.accent or its existing foreground")
 
 check("colorized icon leaves status badges independent",
-  shield.includes("color: bar ? bar.urgent : Color.urgent")
-    && shield.includes("color: bar ? bar.barForeground : Color.foreground"),
+  shield.includes("color: bar ? bar.urgent : Commons.Color.urgent")
+    && shield.includes("color: bar ? bar.barForeground : Commons.Color.foreground"),
   "expected urgent and locked badge colors to remain independently bound")
 
 check("custom shield corrects its painted side bearings",
@@ -238,7 +238,7 @@ check("destructive actions are separated from maintenance ones",
   "expected both headings")
 
 check("the danger heading is drawn in the urgent color",
-  /text: "DANGER ZONE"[\s\S]{0,120}foreground: Color\.urgent/.test(panelSrc),
+  /text: "DANGER ZONE"[\s\S]{0,120}foreground: Commons\.Color\.urgent/.test(panelSrc),
   "a destructive section should not look like every other heading")
 
 check("the danger zone is set off by a separator",

@@ -1,5 +1,6 @@
 import QtQuick
 import qs.Commons
+import qs.Commons as Commons
 import qs.Ui
 import "BitwardenModel.js" as Model
 
@@ -33,7 +34,7 @@ Column {
       text: section.vault.secretSocketStatus.tone === "ok" ? "󰄬"
         : (section.vault.secretSocketStatus.tone === "error" ? "󰀪" : "󰅘")
       color: section.vault.secretSocketStatus.tone === "error" ? section.panel.urgent
-        : (section.vault.secretSocketStatus.tone === "ok" ? Color.accent : section.panel.dim)
+        : (section.vault.secretSocketStatus.tone === "ok" ? Commons.Color.accent : section.panel.dim)
       font.family: section.panel.fontFamily
       font.pixelSize: Style.font.body
     }

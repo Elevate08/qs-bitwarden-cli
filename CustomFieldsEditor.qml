@@ -1,5 +1,6 @@
 import QtQuick
 import qs.Commons
+import qs.Commons as Commons
 import qs.Ui
 import "BitwardenModel.js" as Model
 
@@ -110,7 +111,7 @@ Column {
             text: "Save label"
             iconText: "󰄬"
             selected: true
-            accent: Color.accent
+            accent: Commons.Color.accent
             enabled: editor.vault.formCustomFieldLabelDraft.trim() !== ""
             fontFamily: editor.panel.fontFamily
             fontSize: Style.font.caption
@@ -175,7 +176,7 @@ Column {
         text: fieldRow.booleanValue ? "Checked" : "Unchecked"
         iconText: fieldRow.booleanValue ? "󰄲" : "󰄱"
         selected: fieldRow.booleanValue
-        accent: Color.accent
+        accent: Commons.Color.accent
         leftAlign: true
         fontFamily: editor.panel.fontFamily
         fontSize: Style.font.bodySmall
@@ -192,7 +193,7 @@ Column {
         iconText: editor.vault.formPicker === "customLinked:" + fieldRow.index
           ? "\u{F0140}" : "\u{F0337}"
         selected: editor.vault.formPicker === "customLinked:" + fieldRow.index
-        accent: Color.accent
+        accent: Commons.Color.accent
         leftAlign: true
         fontFamily: editor.panel.fontFamily
         fontSize: Style.font.bodySmall
@@ -304,7 +305,7 @@ Column {
         text: "Add"
         iconText: "\u{F0415}"
         selected: true
-        accent: Color.accent
+        accent: Commons.Color.accent
         fontFamily: editor.panel.fontFamily
         fontSize: Style.font.caption
         enabled: editor.vault.formNewCustomFieldName.trim() !== ""

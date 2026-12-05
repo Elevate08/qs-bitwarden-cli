@@ -3,7 +3,9 @@
 // CI fails before a release does. The security baseline reads every text file
 // it scans in full and refuses the whole repository when one is over 512 KiB
 // (securityFileByteLimit in its scripts/security-baseline-limits.mjs); 2.0.0's
-// Service.qml was, so the baseline never ran.
+// Service.qml was, so the baseline never ran. Its QML check also flags a bare
+// `Color.` (qt612-unqualified-color): Qt 6.12's own Color type can shadow the
+// shell's, so the palette is read as Commons.Color, as the built-ins do.
 //
 //   node tests/marketplace-limits.test.js
 
@@ -38,5 +40,13 @@ const oversized = scanned
   .filter(({ mode, size }) => size > fileByteLimit && mode !== "100755")
 check("every file the security baseline reads is within its 512 KiB limit",
   oversized.length === 0, oversized.map(f => `${f.file}: ${f.size} bytes`).join(", "))
+
+// The QML check's rule, over code only (comments and strings are blanked), in
+// every plugin QML file outside the directories it skips.
+const blank = src => src.replace(/\/\*[\s\S]*?\*\/|\/\/[^\n]*|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'/g, " ")
+const bare = tracked.filter(({ file }) => file.endsWith(".qml") && !file.split("/").slice(0, -1).some(p => excludedDirectories.has(p)))
+  .filter(({ file }) => /(?<![.\w$])Color\.[a-z]/.test(blank(fs.readFileSync(path.join(repoRoot, file), "utf8"))))
+check("the palette is read as Commons.Color, never a bare Color that Qt 6.12 shadows",
+  bare.length === 0, bare.map(f => f.file).join(", "))
 
 done()
