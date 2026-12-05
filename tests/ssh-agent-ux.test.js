@@ -124,7 +124,7 @@ check("only the deny decision denies; anything else leaves the request pending a
   /sshAgentNotifyDecision\(exitCode, stdout\) === "deny"\) denyCurrentSshPrompt\(\)/.test(notifyExit)
   && !/sshCooldown|expireSshRequest|dismissSshApproval|advanceSshPrompt|showSshNotification|sshAgentWrite/.test(notifyExit))
 check("the setting says the notification cannot approve, in the schema and the manifest",
-  [Model.SETTINGS_SCHEMA.find(s => s.key === "sshAgentNotifyFallback").description,
+  [Model.SETTINGS_SCHEMA.find(s => s.key === "sshAgentNotifyFallback").details,
     JSON.parse(readPluginSource("manifest.json")).barWidget.schema.find(s => s.key === "sshAgentNotifyFallback").description]
     .every(d => /Deny button/.test(d) && /Approving is done on the card/.test(d) && !/Allow once/.test(d)))
 check("the notify-send exit is wired to the handler, with its exit code and output",

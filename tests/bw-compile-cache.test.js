@@ -79,19 +79,19 @@ const cacheOf = base => path.join(base, "qs-bitwarden-cli", "node-compile-cache"
   const inManifest = manifest.barWidget.schema.find(e => e.key === "bwCompileCache")
   check("bwCompileCache is a Sync bool, off by default",
     !!entry && entry.group === "sync" && entry.type === "bool" && entry.defaultValue === false, JSON.stringify(entry))
-  check("...and the manifest says the same, word for word",
+  check("...and the manifest lists it under the same name",
     !!inManifest && inManifest.type === "boolean" && inManifest.defaultValue === false
-      && inManifest.label === entry.label && inManifest.description === entry.description
+      && inManifest.label === entry.label
       && manifest.barWidget.defaults.bwCompileCache === false, JSON.stringify(inManifest))
   check("only `true` turns it on",
     Model.boolSetting("bwCompileCache", true) === true && Model.boolSetting("bwCompileCache", "true") === false
       && Model.boolSetting("bwCompileCache", 1) === false && Model.boolSetting("bwCompileCache", undefined) === false)
-  check("its description says where the cache is, what it holds, what a program running as you can do with it, and that off leaves the directory",
-    /~\/\.cache\/qs-bitwarden-cli\/node-compile-cache/.test(entry.description) && /XDG_CACHE_HOME/.test(entry.description)
-      && /compiled code, nothing of your vault/.test(entry.description)
-      && /program running as you that can write there can run code inside bw/.test(entry.description)
-      && /Off by default/.test(entry.description) && /leaves the directory/.test(entry.description)
-      && /docs\/uninstall\.md/.test(entry.description), entry.description)
+  for (const [where, text] of [["details", entry.details], ["manifest text", inManifest.description]]) check(`its ${where} say where the cache is, what it holds, what a program running as you can do with it, and that off leaves the directory`,
+    /~\/\.cache\/qs-bitwarden-cli\/node-compile-cache/.test(text) && /XDG_CACHE_HOME/.test(text)
+      && /compiled code, nothing of your vault/.test(text)
+      && /program running as you that can write there can run code inside bw/.test(text)
+      && /Off by default/.test(text) && /leaves the directory/.test(text)
+      && /docs\/uninstall\.md/.test(text), text)
   check("the service reads it through boolSetting, off when unset, and Settings shows it",
     /readonly property bool bwCompileCache: Model\.boolSetting\("bwCompileCache", setting\("bwCompileCache", false\)\)/.test(svc)
       && /case "bwCompileCache": return bwCompileCache/.test(functionBody(svc, "settingValue")))

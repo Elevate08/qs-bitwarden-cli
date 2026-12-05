@@ -132,14 +132,16 @@ for (const key of ["showWebsiteIcons", "sideBySide"]) {
     JSON.stringify(entry))
   check(`${key} matches the manifest`,
     !!inManifest && inManifest.type === "boolean" && inManifest.defaultValue === on
-      && inManifest.label === entry.label && inManifest.description === entry.description
+      && inManifest.label === entry.label
       && manifest.barWidget.defaults[key] === on,
     JSON.stringify(inManifest))
   check(`${key} rejects malformed input`,
     Model.boolSetting(key, on ? "false" : "true") === on && Model.boolSetting(key, !on) === !on)
 }
 check("the website icon setting says what it discloses",
-  /icon service.*named in the system journal.*reach Google/.test(Model.SETTINGS_SCHEMA.find(e => e.key === "showWebsiteIcons").description))
+  [Model.SETTINGS_SCHEMA.find(e => e.key === "showWebsiteIcons").details,
+    manifest.barWidget.schema.find(e => e.key === "showWebsiteIcons").description]
+    .every(text => /icon service.*named in the system journal.*reach Google/.test(text)))
 
 const service = read("Service.qml")
 check("the service reads both settings through boolSetting",

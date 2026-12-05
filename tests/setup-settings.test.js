@@ -457,7 +457,7 @@ check("the guess times scale by ten per digit",
   Model.pinGuessTime(4) + " / " + Model.pinGuessTime(5))
 // The same figures wherever the cost is described.
 const manifestPin = JSON.parse(read("manifest.json")).barWidget.schema.find(e => e.key === "pinUnlock").description
-const schemaPin = Model.SETTINGS_SCHEMA.find(e => e.key === "pinUnlock").description
+const schemaPin = Model.SETTINGS_SCHEMA.find(e => e.key === "pinUnlock").details
 for (const [where, text] of [["manifest", manifestPin], ["settings screen", schemaPin],
                              ["README", read("README.md")], ["features doc", read("docs/features.md")]]) {
   check(`the ${where} gives the offline guess time, not the old one-core figure`,
@@ -466,7 +466,7 @@ for (const [where, text] of [["manifest", manifestPin], ["settings screen", sche
 // Turning fingerprint off deletes the stored password; the setting says so in
 // the same words wherever it is described, and the README under its section.
 const manifestFp = JSON.parse(read("manifest.json")).barWidget.schema.find(e => e.key === "fingerprintUnlock").description
-const schemaFp = Model.SETTINGS_SCHEMA.find(e => e.key === "fingerprintUnlock").description
+const schemaFp = Model.SETTINGS_SCHEMA.find(e => e.key === "fingerprintUnlock").details
 const fpDeletes = "Turning this off deletes the stored password, so PIN and security-key unlock need setting up again."
 for (const [where, text] of [["manifest", manifestFp], ["settings screen", schemaFp]]) {
   check(`the ${where} says turning fingerprint off deletes the stored password`,
