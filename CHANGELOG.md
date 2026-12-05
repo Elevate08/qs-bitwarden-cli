@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [2.0.0] - 2026-12-05
+
 ### Added
 
 - **Quick Access launcher and inline search filters.** A centered launcher
