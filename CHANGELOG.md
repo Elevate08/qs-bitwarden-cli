@@ -8,6 +8,12 @@
   helper withdrew printed "cancelled" while a canceled terminal prompt said
   "canceled"; the helper now uses the American spelling too.
 
+### Fixed
+
+- **Moving through settings no longer shifts the text.** The selected
+  category or setting kept its accent bar but also moved its text right;
+  every row now leaves room for the bar, so only the bar moves.
+
 ## [2.0.0] - 2026-12-05
 
 ### Added

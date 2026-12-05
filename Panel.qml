@@ -2711,7 +2711,7 @@ Panel {
                     id: categoryIcon
                     textFormat: Text.PlainText
                     anchors.left: parent.left
-                    anchors.leftMargin: categoryDelegate.cursored ? Style.space(10) : Style.space(2)
+                    anchors.leftMargin: Style.space(10)
                     anchors.verticalCenter: parent.verticalCenter
                     width: Style.space(22)
                     text: categoryDelegate.modelData.icon
@@ -2870,7 +2870,7 @@ Panel {
                   Column {
                     id: settingTextCol
                     anchors.left: parent.left
-                    anchors.leftMargin: cursored ? Style.space(10) : 0
+                    anchors.leftMargin: Style.space(10)
                     anchors.right: settingControlRow.left
                     anchors.rightMargin: Style.space(12)
                     anchors.verticalCenter: parent.verticalCenter

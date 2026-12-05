@@ -250,4 +250,8 @@ check("Remove Plugin Data sits under the danger heading, not beside Dependencies
     && panelSrc.indexOf('text: "Dependencies"') < panelSrc.indexOf('text: "DANGER ZONE"'),
   "ordering puts the destructive button in the wrong section")
 
+check("the settings cursor bar does not shift the row's text",
+  !/(Margin|Padding)\s*:\s*[\w.]*cursored\s*\?/.test(screen),
+  "a margin or padding depends on the cursor, so selection moves the text")
+
 done()
