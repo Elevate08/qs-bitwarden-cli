@@ -2,15 +2,6 @@
 
 ## [Unreleased]
 
-### Changed
-
-- **Settings rows are one short line each.** Every setting now says what it
-  does in a single line; the security and privacy notes, requirements and
-  how-it-works text that used to sit under it are behind an info icon beside
-  its name (hover it, or press <kbd>i</kbd> on the highlighted row). Two names
-  are shorter: **Unlock and approve from a terminal** and **Start bw faster
-  (compile cache)**. No setting, default or behavior changes.
-
 ## [2.0.0] - 2026-12-05
 
 ### Added
@@ -455,6 +446,15 @@
 
 ### Changed
 
+- **Settings rows are one short line each.** Every setting now says what it
+  does in a single line; the security and privacy notes, requirements and
+  how-it-works text that used to sit under it are behind an info icon beside
+  its name (hover it, or press <kbd>i</kbd> on the highlighted row). Two names
+  are shorter: **Unlock and approve from a terminal** and **Start bw faster
+  (compile cache)**. No setting, default or behavior changes.
+- **American English throughout.** Text in the panel, the helpers' messages
+  and the docs uses American spelling ("License number", "not recognized",
+  "canceled"). Searching "favourite" or "organisation" still works.
 - **Alt+F, Alt+O and Alt+T cycle their filter instead of opening its
   drawer.** On the vault list they now step the folder, vault scope and type
   (see "Cycle the vault and folder filters without opening a drawer");
