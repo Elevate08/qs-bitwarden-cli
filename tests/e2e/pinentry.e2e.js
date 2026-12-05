@@ -26,7 +26,7 @@
 //   node tests/e2e/pinentry.e2e.js [scenario ...]
 
 const { createSuite, repoRoot } = require("../harness")
-const { createShell, pluginWithBuiltHelper, withStandInPinentry, helperPid, sleep } = require("./shell")
+const { createShell, pluginWithBuiltHelper, pluginWithoutHelper, withStandInPinentry, helperPid, sleep } = require("./shell")
 const fs = require("fs")
 const os = require("os")
 const path = require("path")
@@ -484,22 +484,10 @@ function runMissing(plugin, how) {
   }
 }
 
-function withoutHelper(into) {
-  fs.cpSync(repoRoot, into, {
-    recursive: true,
-    filter: src => {
-      const rel = path.relative(repoRoot, src)
-      return !/^\.git(\/|$)/.test(rel) && !/(^|\/)target(\/|$)/.test(rel)
-        && rel !== "bin/x86_64-linux/qs-bitwarden-vault"
-    }
-  })
-  return withStandInPinentry(into)
-}
-
 try {
   if (wanted("helper")) run("helper", pluginWithBuiltHelper(path.join(scratch, "plugin-helper")), true)
   if (wanted("pin")) runPin(pluginWithBuiltHelper(path.join(scratch, "plugin-pin")))
-  if (wanted("fallback")) run("fallback", withoutHelper(path.join(scratch, "plugin-fallback")), false)
+  if (wanted("fallback")) run("fallback", pluginWithoutHelper(path.join(scratch, "plugin-fallback")), false)
   if (wanted("cancel")) runCancels(pluginWithBuiltHelper(path.join(scratch, "plugin-cancel")))
   if (wanted("late")) runLate(pluginWithBuiltHelper(path.join(scratch, "plugin-late")))
   if (wanted("probe")) runProbeKilled(pluginWithBuiltHelper(path.join(scratch, "plugin-probe")))

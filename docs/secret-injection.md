@@ -859,9 +859,12 @@ approved once, without a card, until the vault locks. Each one shows a
 desktop notification, *\<program\> got \<items\> (approved because the vault
 was unlocked from a terminal)*. No grant is made. A reference by a name
 several items share is still refused, since nobody is there to pick
-([Duplicate names](#duplicate-names)). With the screen unlocked, the card
-shows as usual. After an unlock at the desktop, a request under a locked
-screen still waits for `approve`.
+([Duplicate names](#duplicate-names)). A request for an item that asks for
+your master password again in Bitwarden (master password re-prompt) is never
+approved this way: it waits for `approve`. With the screen unlocked, the
+card shows as usual. After an unlock at the desktop, or a terminal unlock
+while the screen is unlocked, a request under a locked screen still waits
+for `approve`.
 
 So with the screen locked, either:
 
@@ -931,7 +934,8 @@ Secret injection is a check, not a wall:
   request as the helper sees it. What you read on the card or in `approve`
   is all you approve.
 - **After a terminal unlock under a locked screen, any program running as
-  you gets any value it asks for, without a card, until the vault locks.**
+  you gets any value it asks for, without a card, until the vault locks**
+  (except from an item with master password re-prompt).
   Each one is shown as a desktop notification, which you see only when you
   are back. Lock the vault (or let the auto-lock do it) when you are done,
   and turn the setting off if you do not need it.
@@ -950,12 +954,14 @@ client: {"v":2,"type":"ready"}         (once it is undumpable)
 helper: {"v":2,"type":"resolved","values":["<hex>", ...]}
 ```
 
-A request that arrives on an unlocked vault gets no `waiting` line. With the
-terminal setting on, a `waiting` line also carries `"desktop":bool` (false
-while the screen is locked) and `"terminal":bool`.
+A request that arrives on an unlocked vault gets no `waiting` line. A
+`waiting` line also carries `"desktop":bool` (false while the screen is
+locked) and `"terminal":bool` (whether the terminal setting is on).
 
-Only while the terminal setting is on, `pending` asks what is held, and the
-same connection then takes one `unlock` or `authorize`:
+`pending` asks what is held, and the same connection then takes one `unlock`
+or `authorize`. With the terminal setting off it is still answered, with the
+vault's state, `"terminal":false`, no `methods` and no `requests`, and an
+`unlock` or `authorize` after it is refused:
 
 ```
 client: {"v":2,"type":"pending"}

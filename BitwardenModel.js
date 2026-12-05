@@ -1573,7 +1573,10 @@ function autoTypeFailedNoticeCommand(message) {
 
 var AUTO_TYPE_IPC_COMMAND = "omarchy-shell io.github.elevate08.qs-bitwarden-cli autoType"
 var AUTO_TYPE_BIND_DESCRIPTION = "Bitwarden auto-type"
-var AUTO_TYPE_BIND_COMMENT = "-- Added by the qs-bitwarden-cli plugin (Settings > General > Auto-type logins)."
+var AUTO_TYPE_BIND_COMMENT = "-- Added by the qs-bitwarden-cli plugin (Settings > Quick Access & auto-type > Auto-type logins)."
+// What the comment said before the settings were split into pages: such a
+// pair is still the plugin's to remove.
+var AUTO_TYPE_BIND_OLD_COMMENT = "-- Added by the qs-bitwarden-cli plugin (Settings > General > Auto-type logins)."
 var AUTO_TYPE_BINDINGS_REL = ".config/hypr/bindings.lua"
 var AUTO_TYPE_HYPRLAND_REL = ".config/hypr/hyprland.lua"
 // Free on a stock Omarchy 4, which gives SUPER + SHIFT + A to its ChatGPT web
@@ -1583,19 +1586,20 @@ var AUTO_TYPE_CHORD_SUGGESTIONS = ["SUPER + CTRL + BACKSLASH", "SUPER + ALT + A"
 // feature is a spec of what its line says.
 var QUICK_ACCESS_IPC_COMMAND = "omarchy-shell io.github.elevate08.qs-bitwarden-cli quickAccess"
 var QUICK_ACCESS_BIND_DESCRIPTION = "Bitwarden quick access"
-var QUICK_ACCESS_BIND_COMMENT = "-- Added by the qs-bitwarden-cli plugin (Settings > General > Quick Access)."
+var QUICK_ACCESS_BIND_COMMENT = "-- Added by the qs-bitwarden-cli plugin (Settings > Quick Access & auto-type > Quick Access)."
+var QUICK_ACCESS_BIND_OLD_COMMENT = "-- Added by the qs-bitwarden-cli plugin (Settings > General > Quick Access)."
 // Free on a stock Omarchy 4, which scales the monitor down with
 // SUPER + ALT + SLASH and gives SUPER + SHIFT + P to Google Photos.
 var QUICK_ACCESS_CHORD_SUGGESTIONS = ["CTRL + SHIFT + SPACE", "CTRL + ALT + SPACE", "SUPER + ALT + P"]
 var AUTO_TYPE_KEYBIND = {
   ipc: "autoType", command: AUTO_TYPE_IPC_COMMAND, description: AUTO_TYPE_BIND_DESCRIPTION,
-  comment: AUTO_TYPE_BIND_COMMENT, suggestions: AUTO_TYPE_CHORD_SUGGESTIONS, label: "auto-type",
+  comment: AUTO_TYPE_BIND_COMMENT, oldComment: AUTO_TYPE_BIND_OLD_COMMENT, suggestions: AUTO_TYPE_CHORD_SUGGESTIONS, label: "auto-type",
   registered: "Arm a login, then press it in the window to type into.",
   unbound: "No keybinding yet: register one under Settings > Quick Access & auto-type."
 }
 var QUICK_ACCESS_KEYBIND = {
   ipc: "quickAccess", command: QUICK_ACCESS_IPC_COMMAND, description: QUICK_ACCESS_BIND_DESCRIPTION,
-  comment: QUICK_ACCESS_BIND_COMMENT, suggestions: QUICK_ACCESS_CHORD_SUGGESTIONS, label: "Quick Access",
+  comment: QUICK_ACCESS_BIND_COMMENT, oldComment: QUICK_ACCESS_BIND_OLD_COMMENT, suggestions: QUICK_ACCESS_CHORD_SUGGESTIONS, label: "Quick Access",
   registered: "Press it anywhere to open Quick Access.",
   unbound: "No keybinding yet: register one under Settings > Quick Access & auto-type."
 }
@@ -1760,7 +1764,8 @@ function parseKeybindLines(spec, text) {
     count++
     var c = line.match(chordRe)
     var parsed = keybindChord(spec, c ? c[1] : "")
-    var ours = i > 0 && lines[i - 1].replace(/\r$/, "") === spec.comment
+    var above = i > 0 ? lines[i - 1].replace(/\r$/, "") : ""
+    var ours = i > 0 && (above === spec.comment || above === spec.oldComment)
       && parsed.ok && line === keybindLine(spec, parsed.chord)
     if (ours) { pairs++; pairChord = parsed.chord }
     if (!hit) {
@@ -2015,34 +2020,41 @@ function keybindRegisterCommand(spec, chord) {
   return ["bash", "-c", cappedScript(script, MAX_STDERR_BYTES), "qsbw-keybind", line, spec.comment]
 }
 
+// Prints the file without the comment-and-line pair a plugin action wrote
+// (QSBW_NOTE, or the older wording QSBW_OLD_NOTE when set, above QSBW_LINE)
+// and the blank line before it; exits 1, printing nothing of use, unless
+// that pair is there exactly once.
+var REMOVE_PAIR_AWK = "{ a[NR] = $0 } END { n = 0; old = ENVIRON[\"QSBW_OLD_NOTE\"]; "
+  + "for (i = 1; i < NR; i++) if ((a[i] == ENVIRON[\"QSBW_NOTE\"] || (old != \"\" && a[i] == old)) "
+  + "&& a[i + 1] == ENVIRON[\"QSBW_LINE\"]) { n++; at = i }; "
+  + "if (n != 1) exit 1; blank = (at > 1 && a[at - 1] == \"\") ? at - 1 : 0; "
+  + "for (i = 1; i <= NR; i++) if (i != at && i != at + 1 && i != blank) print a[i] }"
+
 // Removes the comment-and-line pair autoTypeKeybindRegisterCommand() wrote
 // for `chord`, and the blank line it put before them, only when that exact
-// pair is there exactly once; anything else is left for the user. The file
-// is rewritten through a temporary file beside it (the symlink's target, if
-// it is one) and renamed over it, keeping its mode.
+// pair is there exactly once (its comment in this or the older wording);
+// anything else is left for the user. The file is rewritten through a
+// temporary file beside it (the symlink's target, if it is one) and renamed
+// over it, keeping its mode.
 function autoTypeKeybindRemoveCommand(chord) { return keybindRemoveCommand(AUTO_TYPE_KEYBIND, chord) }
 function quickAccessKeybindRemoveCommand(chord) { return keybindRemoveCommand(QUICK_ACCESS_KEYBIND, chord) }
 
 function keybindRemoveCommand(spec, chord) {
   var line = keybindLine(spec, chord)
   if (!line) return []
-  var awk = "{ a[NR] = $0 } END { n = 0; "
-    + "for (i = 1; i < NR; i++) if (a[i] == ENVIRON[\"QSBW_NOTE\"] && a[i + 1] == ENVIRON[\"QSBW_LINE\"]) { n++; at = i }; "
-    + "if (n != 1) exit 1; blank = (at > 1 && a[at - 1] == \"\") ? at - 1 : 0; "
-    + "for (i = 1; i <= NR; i++) if (i != at && i != at + 1 && i != blank) print a[i] }"
   var script = "test -n \"${HOME:-}\" || exit " + KEYBIND_EXIT_NO_HOME + "; "
     + "__f=\"$HOME/" + AUTO_TYPE_BINDINGS_REL + "\"; "
     + "[ -f \"$__f\" ] && [ -r \"$__f\" ] && [ -w \"$__f\" ] || exit " + KEYBIND_EXIT_FILE + "; "
     + "__real=$(readlink -f -- \"$__f\") && [ -n \"$__real\" ] || exit " + KEYBIND_EXIT_FILE + "; "
     + "__tmp=$(mktemp -- \"$(dirname -- \"$__real\")/.bindings.lua.XXXXXX\") || exit " + KEYBIND_EXIT_WRITE + "; "
-    + "QSBW_LINE=\"$1\" QSBW_NOTE=\"$2\" awk " + shellQuote(awk) + " \"$__real\" > \"$__tmp\"; __awk=$?; "
+    + "QSBW_LINE=\"$1\" QSBW_NOTE=\"$2\" QSBW_OLD_NOTE=\"$3\" awk " + shellQuote(REMOVE_PAIR_AWK) + " \"$__real\" > \"$__tmp\"; __awk=$?; "
     + "if [ \"$__awk\" -eq 1 ]; then rm -f -- \"$__tmp\"; exit " + KEYBIND_EXIT_NOT_OURS + "; fi; "
     + "if [ \"$__awk\" -ne 0 ]; then rm -f -- \"$__tmp\"; exit " + KEYBIND_EXIT_WRITE + "; fi; "
     + "chmod --reference=\"$__real\" -- \"$__tmp\" 2>/dev/null; "
     + "mv -f -- \"$__tmp\" \"$__real\" || { rm -f -- \"$__tmp\"; exit " + KEYBIND_EXIT_WRITE + "; }; "
     + "echo removed; "
     + keybindApplyShell()
-  return ["bash", "-c", cappedScript(script, MAX_STDERR_BYTES), "qsbw-keybind", line, spec.comment]
+  return ["bash", "-c", cappedScript(script, MAX_STDERR_BYTES), "qsbw-keybind", line, spec.comment, spec.oldComment]
 }
 
 // { ok, message } for the row, from either script.
@@ -3606,9 +3618,11 @@ function itemIconGlyph(item, showWebsiteIcons) {
 // The host whose icon Bitwarden would fetch for a login URI, or "" for none.
 // Bitwarden's rule: a URI with a dot and no scheme is a website, as is an
 // http(s) one with a dot; .onion and .i2p never are. Narrower than its
-// hostname parser on purpose: only a plain ASCII host name or IPv4 address
-// goes into the icon URL, so nothing in a vault entry can shape the request
-// beyond naming a host.
+// hostname parser on purpose: only a plain ASCII host name goes into the
+// icon URL, so nothing in a vault entry can shape the request beyond naming
+// a host. An address that is only reachable at home or at work is never
+// named to the icon service: no IP literal (a last label of digits or 0x hex
+// is one to a URL parser), no single-label name, no local-only suffix.
 function websiteIconHost(uri) {
   var u = String(uri || "").trim()
   if (!u || u.length > 2048) return ""
@@ -3626,6 +3640,8 @@ function websiteIconHost(uri) {
   if (host.length > 253) return ""
   if (!/^[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?)+$/.test(host)) return ""
   if (/\.(?:onion|i2p)$/.test(host)) return ""
+  if (/(?:^|\.)(?:\d+|0x[0-9a-f]*)$/.test(host)) return ""
+  if (/\.(?:local|lan|internal|home\.arpa|localhost|test)$/.test(host)) return ""
   return host
 }
 
@@ -7888,12 +7904,8 @@ function shellRcCommand(file, connect) {
       + "printf '%b%s\\n%s\\n' \"$__sep\" \"$2\" \"$3\" >> \"$__f\" || exit " + SHELL_PLUGIN_EXIT_WRITE + "; "
       + "echo connected"
   } else {
-    var awk = "{ a[NR] = $0 } END { n = 0; "
-      + "for (i = 1; i < NR; i++) if (a[i] == ENVIRON[\"QSBW_NOTE\"] && a[i + 1] == ENVIRON[\"QSBW_LINE\"]) { n++; at = i }; "
-      + "if (n != 1) exit 1; blank = (at > 1 && a[at - 1] == \"\") ? at - 1 : 0; "
-      + "for (i = 1; i <= NR; i++) if (i != at && i != at + 1 && i != blank) print a[i] }"
     script += "__tmp=$(mktemp -- \"$HOME/.qsbw-rc.XXXXXXXX\") || exit " + SHELL_PLUGIN_EXIT_WRITE + "; "
-      + "QSBW_NOTE=\"$2\" QSBW_LINE=\"$3\" awk " + shellQuote(awk) + " \"$__f\" > \"$__tmp\" "
+      + "QSBW_NOTE=\"$2\" QSBW_LINE=\"$3\" QSBW_OLD_NOTE= awk " + shellQuote(REMOVE_PAIR_AWK) + " \"$__f\" > \"$__tmp\" "
       + "|| { rm -f -- \"$__tmp\"; exit " + SHELL_PLUGIN_EXIT_FOREIGN + "; }; "
       + "chmod --reference=\"$__f\" -- \"$__tmp\" && mv -fT -- \"$__tmp\" \"$__f\" "
       + "|| { rm -f -- \"$__tmp\"; exit " + SHELL_PLUGIN_EXIT_WRITE + "; }; "
@@ -7935,8 +7947,6 @@ var SECRET_REPROMPT_NOTE = "An item here asks for your master password again in 
   + "This card does not ask for it: approving here is the only check, so it is offered once only, "
   + "never for a while."
 
-function secretRequestDeadlineMs() { return SECRET_REQUEST_DEADLINE_MS }
-
 function secretWindowSec(value) {
   return Math.max(0, Math.min(SECRET_INJECTION_WINDOW_MAX_SEC, Math.floor(Number(value)) || 0))
 }
@@ -7962,7 +7972,7 @@ function secretUnavailableLine(id) {
   return isRequestId(id) ? vaultHelperLine("secretUnavailable", { id: id }) : ""
 }
 
-var SECRET_TERMINAL_OUTCOMES = ["ok", "wrong", "failed", "screenLocked"]
+var SECRET_TERMINAL_OUTCOMES = ["ok", "wrong", "failed"]
 
 // How the panel took the PIN or password a terminal sent as `auth`; a wrong
 // PIN carries the shared attempt count.
@@ -7976,26 +7986,31 @@ function secretTerminalResultLine(auth, outcome, attempts, max) {
   return vaultHelperLine("secretTerminalResult", fields)
 }
 
-// The notify-send argv for a request approved from a terminal: the program
-// and the items, as the card would have named them. The text comes from the
-// requesting process, so it is escaped and kept after "--".
-// The notify-send argv for a request approved without a card because the
-// vault was unlocked from a terminal under a locked screen.
-function secretAutoApprovedNoticeCommand(message) {
+// The notify-send argv saying a request was given without a card: the
+// program and the items, as the card would have named them, with `how`
+// after. The text comes from the requesting process, so it is escaped and
+// kept after "--". Critical, so it stays until seen.
+function secretNoticeCommand(message, how) {
   var view = secretPromptView(message)
   var program = view.processName || view.processPath || "A program"
-  var items = view.items.map(function(entry) { return entry.label }).join(", ")
-  return ["notify-send", "--app-name=Bitwarden", "--icon=dialog-password", "--",
-    "Secret injection", notifyEscape(program + " got " + (items || "no items")
-      + " (approved because the vault was unlocked from a terminal)")]
+  var items = view.items.map(function(entry) { return entry.label }).join(", ") || "no items"
+  return ["notify-send", "--app-name=Bitwarden", "--icon=dialog-password", "--urgency=critical", "--",
+    "Secret injection", notifyEscape(how(program, items))]
 }
 
+// For a request approved without a card because the vault was unlocked
+// from a terminal under a locked screen.
+function secretAutoApprovedNoticeCommand(message) {
+  return secretNoticeCommand(message, function(program, items) {
+    return program + " got " + items + " (approved because the vault was unlocked from a terminal)"
+  })
+}
+
+// For a request approved from a terminal.
 function secretTerminalApprovedNoticeCommand(message) {
-  var view = secretPromptView(message)
-  var program = view.processName || view.processPath || "A program"
-  var items = view.items.map(function(entry) { return entry.label }).join(", ")
-  return ["notify-send", "--app-name=Bitwarden", "--icon=dialog-password", "--",
-    "Secret injection", notifyEscape(program + " was approved from a terminal: " + (items || "no items"))]
+  return secretNoticeCommand(message, function(program, items) {
+    return program + " was approved from a terminal: " + items
+  })
 }
 
 var SECRET_DECISIONS = ["deny", "allowOnce", "allowWindow"]
@@ -9539,7 +9554,7 @@ var SETTINGS_SCHEMA = [
   // `shownWith`: drawn only while that setting is on (Service settingsEntries).
   { key: "secretInjectionHeadlessUnlock", group: "secretInjection", type: "bool", shownWith: "secretInjectionEnabled",
     label: "Unlock and approve from a terminal (headless sessions)", defaultValue: false,
-    description: "Let 'qs-bitwarden-run unlock' and 'qs-bitwarden-run approve' unlock the vault and approve a waiting request when nobody is at the desktop, as over SSH into this signed-in session. Anyone who has seen your PIN can then unlock and approve from a terminal. A PIN may come from a pipe; the master password only when typed at a terminal. After a terminal unlock under a locked screen, any program running as you gets any value it asks for, without a card, until the vault locks; each is shown as a notification." },
+    description: "Let 'qs-bitwarden-run unlock' and 'qs-bitwarden-run approve' unlock the vault and approve a waiting request when nobody is at the desktop, as over SSH into this signed-in session. Anyone who has seen your PIN can then unlock and approve from a terminal. A PIN may come from a pipe; the master password only when typed at a terminal. After a terminal unlock under a locked screen, any program running as you gets any value it asks for, without a card, until the vault locks (never an item that asks for the master password again). Every approval made without a card, there or from a terminal, is reported as a desktop notification (notify-send)." },
   { key: "secretInjectionApprovalWindowSec", group: "secretInjection", type: "int", label: "Approve for this long", unit: "seconds",
     min: 0, max: SECRET_INJECTION_WINDOW_MAX_SEC, step: 30, zeroLabel: "Always ask", defaultValue: 120,
     description: "How long one approval covers the same request again from the same program and command. Grants live only in the vault helper's memory and end on lock, sync or exit." },
@@ -9559,7 +9574,7 @@ var SETTINGS_SCHEMA = [
     confirm: "Auto-type types your password into whatever window has focus, and any program running as you can trigger it while an entry is armed. Press again to turn it on.",
     description: "Off by default: whatever window has focus when it types gets your password, and while an entry is armed any program running as you can make it type. With it on, Ctrl+C in the panel copies the highlighted login's password and arms it for 30 seconds; the autoType command, bound to a key, then types its username, Tab and password into the focused window, once. Needs wtype." },
   { key: "showWebsiteIcons", group: "panel", type: "bool", label: "Show website icons", defaultValue: false,
-    description: "Show a login's website icon, and card brand marks, as Bitwarden does. With this on, for each login whose first URI holds a website host name (none is sent for .onion, .i2p or non-ASCII names), that host name is sent to the icon service when its icon is shown for a list row or the detail header, or the setting is turned on: Bitwarden's icon service for your region (icons.bitwarden.net or icons.bitwarden.eu), or your own server when self-hosted. The service so learns which sites you have saved, and a site whose icon is missing or unreadable is named in the system journal by Qt. By its published default, Bitwarden's icon service looks the icon up at Google, so the host name can reach Google as well; a self-hosted server has this off by default. Android and Apple app marks are built in and show either way." },
+    description: "Show a login's website icon, and card brand marks, as Bitwarden does. With this on, for each login whose first URI holds a website host name (none is sent for .onion, .i2p or non-ASCII names, nor for private or local addresses: IP addresses, single-label names and .local, .lan, .internal, .home.arpa, .localhost or .test), that host name is sent to the icon service when its icon is shown for a list row or the detail header, or the setting is turned on: Bitwarden's icon service for your region (icons.bitwarden.net or icons.bitwarden.eu), or your own server when self-hosted. The service so learns which sites you have saved, and a site whose icon is missing or unreadable is named in the system journal by Qt. By its published default, Bitwarden's icon service looks the icon up at Google, so the host name can reach Google as well; a self-hosted server has this off by default. Android and Apple app marks are built in and show either way." },
   { key: "sideBySide", group: "panel", type: "bool", label: "Show details beside the list", defaultValue: true,
     description: "Open items in a pane beside the vault list, as Bitwarden desktop does. Off keeps the compact panel, where an item replaces the list." },
   { key: "colorizeIcon", group: "panel", type: "bool", label: "Colorize menu-bar icon", defaultValue: false,

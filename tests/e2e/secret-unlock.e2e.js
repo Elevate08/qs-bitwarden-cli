@@ -15,7 +15,8 @@
 //   then approved without a card, with a notification;
 // - a `read` by a name two items share shows both on the card, and approve
 //   waits until one is picked; the picked one's value is printed;
-// - an unlock at the desktop is locked again by the next screen lock.
+// - an unlock at the desktop, or from a terminal at an unlocked screen, is
+//   locked again by the next screen lock.
 //
 // Uses the vault helper and qs-bitwarden-run built from the checkout when
 // present (cargo build --manifest-path vault/Cargo.toml --locked, and the
@@ -25,7 +26,7 @@
 //   node tests/e2e/secret-unlock.e2e.js
 
 const { createSuite, repoRoot } = require("../harness")
-const { createShell, sleep, pluginWithBuiltHelper } = require("./shell")
+const { createShell, sleep, waitFor, pluginWithBuiltHelper } = require("./shell")
 const fs = require("fs")
 const os = require("os")
 const path = require("path")
@@ -65,15 +66,6 @@ function read(reference) {
   }
 }
 
-function waitFor(poll, ms = 20000) {
-  for (let t = 0; t < ms; t += 100) {
-    const v = poll()
-    if (v !== null) return v
-    sleep(100)
-  }
-  return null
-}
-
 try {
   fs.mkdirSync(data, { recursive: true })
   fs.writeFileSync(path.join(data, "fake-item-password"), PASSWORD)
@@ -94,7 +86,7 @@ try {
   shell.expect("after the unlock and the list, the same request is the card",
     s => s.status === "unlocked" && s.secret.unlock === null && asked && s.secret.prompt === asked.secret.unlock)
   shell.q("approveSecret")
-  const answered = waitFor(held)
+  const answered = waitFor(held, 20000)
   check("approved, the value is printed", answered && answered.code === 0 && answered.out === PASSWORD,
     JSON.stringify(answered))
 
@@ -111,7 +103,7 @@ try {
   check("approve waits for a pick", twinRead() === null, JSON.stringify(twinRead()))
   shell.q("pickSecret", "0", "twin-2")
   shell.q("approveSecret")
-  const twinAnswered = waitFor(twinRead)
+  const twinAnswered = waitFor(twinRead, 20000)
   check("the picked item's value is printed", twinAnswered && twinAnswered.code === 0 && twinAnswered.out === "twin-pw-2",
     JSON.stringify(twinAnswered))
   fs.rmSync(path.join(data, "fake-extra-items"))
@@ -123,7 +115,7 @@ try {
   const dismissed = read("bw://Login of a@x/password")
   shell.expect("another read raises the unlock step again", s => s.secret.unlock !== null)
   shell.q("dismissSecretUnlock")
-  const refused = waitFor(dismissed)
+  const refused = waitFor(dismissed, 20000)
   check("Not now refuses the command", refused && refused.code === 1 && refused.out === "", JSON.stringify(refused))
   shell.expect("and takes the step down", s => s.secret.unlock === null && s.status === "locked")
 
@@ -174,21 +166,28 @@ try {
   shell.expect("a later reading of the locked screen leaves the terminal's unlock alone",
     s => unlockedAt && s.secret.screenCheckedAt > unlockedAt.secret.screenCheckedAt && s.secret.screenLocked
       && s.status === "unlocked")
-  const woken = waitFor(waiting)
+  const woken = waitFor(waiting, 20000)
   check("the waiting read then gets its value without a card", woken && woken.code === 0 && woken.out === PASSWORD,
     JSON.stringify(woken))
   const auto = read("bw://Login of a@x/password")
-  const given = waitFor(auto)
+  const given = waitFor(auto, 20000)
   check("and so does a new one", given && given.code === 0 && given.out === PASSWORD,
     JSON.stringify(given))
   check("and said in a notification", /approved because the vault was unlocked from a terminal/
     .test(fs.readFileSync(shell.bwLog + ".other", "utf8")), "")
 
-  // --- an unlock at the desktop ---
+  // --- a terminal unlock at an unlocked screen, then one at the desktop ---
   fs.rmSync(screenLocked)
   shell.expect("the screen is read as unlocked again", s => s.secret.screenLocked === false)
   shell.q("lock")
   shell.expect("locks", s => s.status === "locked")
+  const plain = unlockWith("111111")
+  check("the PIN from stdin unlocks at an unlocked screen", plain.status === 0, JSON.stringify([plain.status, plain.stderr]))
+  shell.expect("unlocked from the terminal", s => s.status === "unlocked")
+  fs.writeFileSync(screenLocked, "")
+  shell.expect("the next screen lock locks it: no card was out of reach", s => s.status === "locked")
+  fs.rmSync(screenLocked)
+  shell.expect("the screen is read as unlocked once more", s => s.secret.screenLocked === false)
   shell.q("open")
   shell.q("unlock", "pw-a@x")
   shell.expect("unlocks at the desktop", s => s.status === "unlocked")

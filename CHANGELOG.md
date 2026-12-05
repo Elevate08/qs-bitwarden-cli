@@ -423,6 +423,25 @@
   interrupted. Try again." where it used to show an unlocked vault that
   could read nothing.
 
+- **Website icons never name a private or local address.** With **Show
+  website icons** on, no icon is asked for a login whose host is an IP
+  address, a single-label name, or ends in `.local`, `.lan`, `.internal`,
+  `.home.arpa`, `.localhost` or `.test`, so the icon service does not learn
+  your home or work network's names.
+
+- **Secret injection: nothing is approved unseen that re-prompts, and every
+  unseen approval stays on screen.** After a terminal unlock under a locked
+  screen, a request for an item with master password re-prompt is no longer
+  approved without a card; it waits for `qs-bitwarden-run approve`. A
+  terminal unlock at an unlocked screen is an ordinary unlock, so the next
+  screen lock locks the vault. The notifications for requests approved
+  without a card, or from a terminal, are critical, so they stay until seen.
+
+- **SSH requests held for an unlock are not shown over a locked screen.** A
+  vault unlocked from a terminal under a locked screen used to turn the SSH
+  request waiting for that unlock into an approval card; those requests are
+  now refused.
+
 ### Changed
 
 - **Alt+F, Alt+O and Alt+T cycle their filter instead of opening its

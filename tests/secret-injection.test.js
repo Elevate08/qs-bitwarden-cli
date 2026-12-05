@@ -121,12 +121,9 @@ function scope(locked, extra) {
   v.onSecretEvent(Object.assign({}, request, { id: 9, reprompt: true }))
   v.approveSecretRequest(true)
   check("a window cannot be approved where none is offered", v.written.length === 0 && v.secretPrompt.id === 9, "")
-  v.onSecretEvent({ type: "secretSocket", enabled: false, reason: "forget" })
-  check("the socket closing clears the card, and a forget asks for it again",
-    v.secretPrompt === null && v.secretSocketSent === "0" && v.later.length === 1, JSON.stringify(v.later))
-  v.later[0]()
-  check("so a panel that still wants it reopens it",
-    v.written.pop().enabled === true && v.secretSocketSent === "1:120:unlocked", v.secretSocketSent)
+  v.onSecretEvent({ type: "secretSocket", enabled: false, reason: "disabled" })
+  check("the helper closing the socket clears the card and asks for nothing",
+    v.secretPrompt === null && v.secretSocketSent === "0" && v.later.length === 0, JSON.stringify(v.later))
 }
 {
   const v = scope(true)
@@ -173,14 +170,18 @@ function scope(locked, extra) {
   eq("a locked screen locks a vault unlocked at the desktop, not one a terminal unlocked", [locks(-1), locks(5)].join(), "1,0")
 }
 {
-  const answer = epoch => {
+  const answer = (epoch, message = request) => {
     const v = scope(true, { secretInjectionHeadlessUnlock: true, secretTerminalUnlockEpoch: epoch })
-    v.onSecretEvent(request)
+    v.onSecretEvent(message)
     return v.written.map(w => w.decision || w.type).join() + (v.notices.length ? "+notice" : "")
   }
-  eq("under a locked screen, a request is approved once only after a terminal unlock, and notified",
-    [answer(5), answer(-1)].join("|"), "allowOnce+notice|secretUnavailable")
+  const reprompting = Object.assign({}, request, { items: [Object.assign({}, request.items[0], { reprompt: true })] })
+  eq("under a locked screen, a request is approved once only after a terminal unlock, and notified, never one that re-prompts",
+    [answer(5), answer(-1), answer(5, reprompting)].join("|"), "allowOnce+notice|secretUnavailable|secretUnavailable")
 }
+check("an approval made without a card is a critical notification, so it stays until seen",
+  [Model.secretAutoApprovedNoticeCommand(request), Model.secretTerminalApprovedNoticeCommand(request)]
+    .every(argv => argv.indexOf("--urgency=critical") !== -1 && argv.indexOf("--urgency=critical") < argv.indexOf("--")), "")
 // A name two items share: the card offers both, drawn from the panel's list.
 const twin = {
   type: "secretRequest", id: 20, processPath: "/usr/bin/bash", mode: "read",

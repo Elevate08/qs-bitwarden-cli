@@ -213,8 +213,6 @@ pub enum TerminalOutcome {
     Ok,
     Wrong,
     Failed,
-    /// A standalone unlock under a locked screen: only a request's may pass.
-    ScreenLocked,
 }
 
 /// An answer on the secret approval card.
@@ -434,6 +432,7 @@ mod tests {
             r#"{"type":"secretSocket","v":1,"enabled":true}"#,
             r#"{"type":"secretRevoke","v":1,"grant":1,"all":true}"#,
             r#"{"type":"secretTerminalResult","v":1,"auth":2,"outcome":"maybe"}"#,
+            r#"{"type":"secretTerminalResult","v":1,"auth":2,"outcome":"screenLocked"}"#,
         ] {
             assert!(parse(bad).is_err(), "{bad}");
         }

@@ -15,7 +15,7 @@ const Model = loadModule()
 const { check, eq, done } = createSuite("quick-access-keybind")
 
 const COMMAND = "omarchy-shell io.github.elevate08.qs-bitwarden-cli quickAccess"
-const COMMENT = "-- Added by the qs-bitwarden-cli plugin (Settings > General > Quick Access)."
+const COMMENT = "-- Added by the qs-bitwarden-cli plugin (Settings > Quick Access & auto-type > Quick Access)."
 const chord = "CTRL + SHIFT + SPACE"
 const line = `o.bind("${chord}", "Bitwarden quick access", "${COMMAND}")`
 
