@@ -9,7 +9,7 @@
 
 const fs = require("fs")
 const path = require("path")
-const { createSuite, repoRoot, qmlFiles } = require("./harness")
+const { sourceText, createSuite, repoRoot, qmlFiles } = require("./harness")
 
 const { check, done } = createSuite("number-entry")
 
@@ -43,7 +43,7 @@ const entry = fs.readFileSync(path.join(repoRoot, "NumberEntry.qml"), "utf8")
 check("NumberEntry types into a TextEdit, swallows paste and middle-click, and never calls the clipboard",
   /contentItem: TextEdit \{/.test(entry) && /event\.matches\(StandardKey\.Paste\)/.test(entry)
     && /acceptedButtons: Qt\.MiddleButton/.test(entry) && !/clipboard\(|\.paste\(\)|mimeData/.test(entry))
-const panel = fs.readFileSync(path.join(repoRoot, "Panel.qml"), "utf8")
+const panel = sourceText(fs.readFileSync(path.join(repoRoot, "Panel.qml"), "utf8"))
 // The generator's minimum rows are NumberRow instances: each keeps its
 // label, its value binding and the handler that stores the edit.
 for (const [label, opt] of [["Minimum numbers", "minNumber"], ["Minimum special", "minSpecial"]]) {

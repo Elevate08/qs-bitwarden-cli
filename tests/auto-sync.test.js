@@ -2,7 +2,7 @@
 // Exercise the service's actual scheduling/completion code with a fake clock
 // and CLI, including an offline server returning, edits and stale sessions.
 const vm = require("vm")
-const { createSuite, functionBody, loadModule, read } = require("./harness")
+const { sourceText, createSuite, functionBody, loadModule, read } = require("./harness")
 const { check, eq, done } = createSuite("auto-sync")
 const Model = loadModule()
 const source = read("Service.qml")
@@ -453,14 +453,14 @@ for (const code of [0, 1]) {
       && st.flashes.length === 0, st.errorMessage + "|" + st.listReadError)
 }
 check("timer belongs to the shared service", /id: autoSyncTimer/.test(source)
-  && !/id: autoSyncTimer/.test(read("Panel.qml")), "one timer across monitors")
+  && !/id: autoSyncTimer/.test(sourceText(read("Panel.qml"))), "one timer across monitors")
 check("timer stops while locked and can finish a pending reload", /running: root.live && root.status === "unlocked" && root.session !== ""\s*&& \(root.autoSyncMinutes > 0 \|\| root.autoSyncReloadPending\)/.test(source), "timer guard missing")
 for (const name of ["maybeAutoSync", "syncVault", "onSyncFinished"])
   check(`${name} never extends the lock deadline`, !/resetAutoLockTimer|autoLockArmedAt\s*=/.test(functionBody(source, name)), name)
 // A background sync that succeeds says nothing: the header and the sync
 // button show only a sync the user asked for, and the button stays usable so a
 // click during a background sync can take it over (syncVault()).
-const panel = read("Panel.qml")
+const panel = sourceText(read("Panel.qml"))
 check("the panel shows only a user's sync",
   /readonly property bool userSyncing: root\.vault\.isSyncing && !root\.vault\.backgroundSync/.test(panel)
     && /if \(root\.userSyncing\) return "Syncing\.\.\."/.test(panel)

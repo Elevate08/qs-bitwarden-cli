@@ -4,7 +4,7 @@
 //
 //   node tests/auth.test.js
 
-const { createSuite, functionBody, loadModule, read, readPluginSource } = require("./harness")
+const { sourceText, createSuite, functionBody, loadModule, read, readPluginSource } = require("./harness")
 const { legacyKeyring } = require("./legacy-keyring")
 const fs = require("fs")
 const os = require("os")
@@ -607,7 +607,7 @@ fs.rmSync(keyringStub, { recursive: true, force: true })
 
 // The command is only half of it: the panel has to run it, and run it without
 // first asking a flag for permission. Both gates below were the bug.
-const panelSrc = readPluginSource("Panel.qml")
+const panelSrc = sourceText(readPluginSource("Panel.qml"))
 const bodyOf = name => functionBody(panelSrc, name)
 
 const logout = bodyOf("logoutAccount")
@@ -786,7 +786,7 @@ check("the guard sits ahead of every branch that cancels or drops state",
 const rebinds = (body, field, prop) => new RegExp(
   `${field}\\.text = Qt\\.binding\\(function\\(\\) \\{ return (root|form)\\.(vault\\.)?${prop} \\}\\)`
 ).test(body)
-const unlockFormSrc = read("UnlockForm.qml")
+const unlockFormSrc = sourceText(read("UnlockForm.qml"))
 const syncFromVault = unlockFormSrc.slice(unlockFormSrc.indexOf("function syncFromVault("))
 check("clearing a login field's property clears the field with it",
   [["code2faField", "login2faCode"], ["deviceCodeField", "loginDeviceCode"],
