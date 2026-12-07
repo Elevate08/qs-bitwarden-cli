@@ -9,7 +9,7 @@
 //
 //   node tests/multi-account.test.js
 
-const { createSuite, loadModule, readPluginSource, functionBody, repoRoot } = require("./harness")
+const { sourceText, createSuite, loadModule, readPluginSource, functionBody, repoRoot } = require("./harness")
 const fs = require("fs")
 const os = require("os")
 const path = require("path")
@@ -384,7 +384,7 @@ check("legacy checks drop an answer for an account no longer active",
 check("the probes of the account being left are stopped before the lock borrows them",
   leave.indexOf("statusRefreshPending = true") !== -1 && leave.indexOf("statusRefreshPending = true") < leave.indexOf("dropVaultState()"), leave)
 
-const panel = fs.readFileSync(path.join(repoRoot, "Panel.qml"), "utf8")
+const panel = sourceText(fs.readFileSync(path.join(repoRoot, "Panel.qml"), "utf8"))
 check("the panel has an account list", /activeScreen === "accounts"/.test(panel) && /root\.vault\.switchAccount\(modelData\.slot\)/.test(panel), "")
 check("the lock screen offers switching and logging out separately",
   /root\.vault\.openAccounts\(\) : root\.vault\.beginAddAccount\(\)/.test(panel) && /text: "Log Out"/.test(panel), "")
