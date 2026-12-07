@@ -36,7 +36,7 @@ Column {
     panel: screen.panel
     width: parent.width
     title: Russian.translate(Omarchy.I18n.language, "Enable FIDO2 unlock")
-    body: "Your master password is already stored encrypted and sealed to this machine; this lets a touch of the key open it, so unlocking needs the key itself."
+    body: Russian.translate(Omarchy.I18n.language, "Your master password is already stored encrypted and sealed to this machine; this lets a touch of the key open it, so unlocking needs the key itself.")
   }
 
   // No key registered by Omarchy yet.

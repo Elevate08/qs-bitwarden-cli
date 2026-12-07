@@ -203,9 +203,9 @@ Column {
     FormText {
       anchors.horizontalCenter: parent.horizontalCenter
       text: form.vault.status === "unlocked"
-        ? "Loading SSH keys"
-        : (form.method === "password" ? "Enter Master Password"
-          : (form.method === "pin" ? "Enter PIN" : "Unlock Vault"))
+        ? Russian.translate(Omarchy.I18n.language, "Loading SSH keys")
+        : (form.method === "password" ? Russian.translate(Omarchy.I18n.language, "Enter Master Password")
+          : (form.method === "pin" ? Russian.translate(Omarchy.I18n.language, "Enter PIN") : Russian.translate(Omarchy.I18n.language, "Unlock Vault")))
       color: form.panel.fg
       font.pixelSize: Style.font.title
       font.bold: true
@@ -431,8 +431,8 @@ Column {
     visible: form.fieldsOffered && form.method !== "fingerprint" && form.method !== "fido"
     width: parent.width
     text: form.busy ? (form.method === "pin" ? Russian.translate(Omarchy.I18n.language, "Checking...") : Russian.translate(Omarchy.I18n.language, "Unlocking..."))
-      : (form.waitingForHelper ? "Waiting for the vault helper..."
-        : (form.canSubmit ? "Unlock Vault" : "Checking vault status..."))
+      : (form.waitingForHelper ? Russian.translate(Omarchy.I18n.language, "Waiting for the vault helper...")
+        : (form.canSubmit ? Russian.translate(Omarchy.I18n.language, "Unlock Vault") : Russian.translate(Omarchy.I18n.language, "Checking vault status...")))
     iconText: form.busy || !form.canSubmit || form.waitingForHelper ? "󰑐" : "󰌋"
     iconSpinning: form.busy || !form.canSubmit || form.waitingForHelper
     selected: true
