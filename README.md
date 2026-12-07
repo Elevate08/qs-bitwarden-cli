@@ -15,6 +15,13 @@ it never writes your vault to a cache of its own.
 
 ---
 
+## Language
+
+The panel follows the Omarchy display language. Run `omarchy language ru`
+to select Russian for the shell and plugin. Strings without a Russian
+translation fall back to English. Vault entries and command syntax are
+displayed as entered.
+
 ## Install
 
 ```bash

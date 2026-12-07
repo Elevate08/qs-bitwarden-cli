@@ -4,6 +4,8 @@ import Quickshell.Wayland
 import qs.Commons
 import qs.Commons as Commons
 import qs.Ui
+import qs.Commons as Omarchy
+import "Russian.js" as Russian
 
 // A centered card for a qs-bitwarden-run request (docs/secret-injection.md):
 // the program that asks, the command the values are for, and every item and
@@ -238,7 +240,7 @@ PanelWindow {
               Text {
                 textFormat: Text.PlainText
                 anchors.verticalCenter: parent.verticalCenter
-                text: "Secret request"
+                text: Russian.translate(Omarchy.I18n.language, "Secret request")
                 color: popup.panel.fg
                 font.family: popup.panel.fontFamily
                 font.pixelSize: Style.font.body
@@ -272,7 +274,7 @@ PanelWindow {
 
             SshSectionHeader {
               panel: popup.panel
-              text: "REQUEST"
+              text: Russian.translate(Omarchy.I18n.language, "REQUEST")
             }
 
             Text {
@@ -455,7 +457,7 @@ PanelWindow {
 
             SshSectionHeader {
               panel: popup.panel
-              text: "REQUESTED BY"
+              text: Russian.translate(Omarchy.I18n.language, "REQUESTED BY")
             }
 
             Text {
@@ -496,7 +498,7 @@ PanelWindow {
                 panel: popup.panel
                 width: decisionRow.tileWidth
                 glyph: "󰅖"
-                label: "Deny"
+                label: Russian.translate(Omarchy.I18n.language, "Deny")
                 tooltipText: "Refuse this request (Esc)"
                 focusable: true
                 Keys.forwardTo: [keyGuard]
@@ -507,7 +509,7 @@ PanelWindow {
                 panel: popup.panel
                 width: decisionRow.tileWidth
                 glyph: "󰄬"
-                label: "Approve once"
+                label: Russian.translate(Omarchy.I18n.language, "Approve once")
                 tooltipText: decisionRow.picked ? "Give these values to this one request"
                   : "Pick an item for each name more than one item has"
                 enabled: popup.armed && decisionRow.picked

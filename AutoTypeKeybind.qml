@@ -3,6 +3,8 @@ import qs.Commons
 import qs.Commons as Commons
 import qs.Ui
 import "BitwardenModel.js" as Model
+import qs.Commons as Omarchy
+import "Russian.js" as Russian
 
 // Under "Auto-type logins" while it is on: which key runs the autoType IPC,
 // and registering one in ~/.config/hypr/bindings.lua (see "Auto-type
@@ -26,7 +28,7 @@ Column {
 
   PanelSectionHeader {
     textFormat: Text.PlainText
-    text: "AUTO-TYPE KEY"
+    text: Russian.translate(Omarchy.I18n.language, "AUTO-TYPE KEY")
     foreground: section.panel.fg
     fontFamily: section.panel.fontFamily
   }
@@ -111,7 +113,7 @@ Column {
 
     Button {
       visible: section.choosing && section.keybind.canRegister
-      text: "Register Keybinding"
+      text: Russian.translate(Omarchy.I18n.language, "Register Keybinding")
       iconText: "󰌌"
       tooltipText: "Add this key to " + Model.autoTypeBindingsDisplayPath() + " and reload Hyprland"
       fontFamily: section.panel.fontFamily
@@ -123,7 +125,7 @@ Column {
     // For bindings kept somewhere else; the line is not a secret.
     Button {
       visible: section.choosing
-      text: "Copy Line"
+      text: Russian.translate(Omarchy.I18n.language, "Copy Line")
       iconText: "󰆏"
       tooltipText: section.chordCheck.line !== "" ? section.chordCheck.line : "Type a valid key combination first"
       fontFamily: section.panel.fontFamily
@@ -135,7 +137,7 @@ Column {
     // Only the two lines this plugin wrote, exactly as it wrote them.
     Button {
       visible: section.keybind.bound && section.keybind.removable === true
-      text: "Remove Keybinding"
+      text: Russian.translate(Omarchy.I18n.language, "Remove Keybinding")
       iconText: "󰩹"
       tooltipText: "Delete the lines this plugin added to " + Model.autoTypeBindingsDisplayPath()
       fontFamily: section.panel.fontFamily

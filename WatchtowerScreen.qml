@@ -3,6 +3,8 @@ import qs.Commons
 import qs.Commons as Commons
 import qs.Ui
 import "BitwardenModel.js" as Model
+import qs.Commons as Omarchy
+import "Russian.js" as Russian
 
 // SCREEN: Watchtower, the vault health check (Alt+H, or the header's shield).
 // Lists the vault's findings by tab -- breached, reused and weak passwords,
@@ -29,7 +31,7 @@ Column {
   ScreenIntro {
     panel: screen.panel
     width: parent.width
-    title: "Vault health"
+    title: Russian.translate(Omarchy.I18n.language, "Vault health")
     body: vault.watchtowerReport
       ? "Checked " + vault.watchtowerReport.scanned + " items on this machine. Reports name items, never their passwords."
       : "Checks your items on this machine for reused and weak passwords, expiring cards and websites without HTTPS."
@@ -40,7 +42,7 @@ Column {
     spacing: Style.space(8)
 
     Button {
-      text: "Back (Esc)"
+      text: Russian.translate(Omarchy.I18n.language, "Back (Esc)")
       iconText: "󰁍"
       fontFamily: panel.fontFamily
       fontSize: Style.font.bodySmall
@@ -48,7 +50,7 @@ Column {
     }
 
     Button {
-      text: vault.watchtowerBusy ? "Checking..." : "Check again"
+      text: vault.watchtowerBusy ? Russian.translate(Omarchy.I18n.language, "Checking...") : "Check again"
       iconText: "󰑐"
       fontFamily: panel.fontFamily
       fontSize: Style.font.bodySmall
@@ -126,7 +128,7 @@ Column {
       Button {
         id: breachCancel
         visible: vault.breachBusy
-        text: "Cancel"
+        text: Russian.translate(Omarchy.I18n.language, "Cancel")
         iconText: "󰅖"
         fontFamily: panel.fontFamily
         fontSize: Style.font.bodySmall
@@ -264,7 +266,7 @@ Column {
             anchors.right: parent.right
             anchors.rightMargin: Style.space(4)
             anchors.verticalCenter: parent.verticalCenter
-            text: "Rotate"
+            text: Russian.translate(Omarchy.I18n.language, "Rotate")
             iconText: "󰑓"
             fontFamily: panel.fontFamily
             fontSize: Style.font.caption

@@ -77,7 +77,7 @@ for (const [label, value] of [
   ["Passport Number", "passportNumber"],
   ["License Number", "licenseNumber"],
 ]) {
-  const use = uses.find(u => u.includes(`label: "${label}"`))
+  const use = uses.find(u => u.includes(`label: Russian.translate(Omarchy.I18n.language, "${label}")`))
   check(`${label} is masked on screen`,
     Boolean(use) && /sensitive:\s*true/.test(use),
     use || `no DetailField labeled ${label}`)
@@ -88,7 +88,7 @@ for (const [label, value] of [
 // Brand and cardholder are printed on the front of the card in plain sight;
 // masking them would be theater.
 for (const label of ["Brand", "Cardholder Name", "Expires"]) {
-  const use = uses.find(u => u.includes(`label: "${label}"`))
+  const use = uses.find(u => u.includes(`label: Russian.translate(Omarchy.I18n.language, "${label}")`))
   check(`${label} is not needlessly masked`,
     Boolean(use) && !/sensitive:\s*true/.test(use), use || `no DetailField labeled ${label}`)
 }
@@ -156,10 +156,10 @@ check("field labels are read-only until their own edit button is pressed",
     && /onClicked:\s*editor\.panel\.cancelCustomFieldLabelEdit\(\)/.test(customEditorSrc),
   customEditorSrc)
 check("the form offers Bitwarden's type-aware custom-field controls",
-  /text:\s*"Text"/.test(customEditorSrc)
-    && /text:\s*"Hidden"/.test(customEditorSrc)
-    && /text:\s*"Boolean"/.test(customEditorSrc)
-    && /text:\s*"Linked"/.test(customEditorSrc)
+  customEditorSrc.includes('text: Russian.translate(Omarchy.I18n.language, "Text")')
+    && customEditorSrc.includes('text: Russian.translate(Omarchy.I18n.language, "Hidden")')
+    && customEditorSrc.includes('text: Russian.translate(Omarchy.I18n.language, "Boolean")')
+    && customEditorSrc.includes('text: Russian.translate(Omarchy.I18n.language, "Linked")')
     && /password:\s*Number\(fieldRow\.modelData\.type\)\s*===\s*1/.test(customEditorSrc)
     && /fieldRow\.booleanValue\s*=\s*!fieldRow\.booleanValue/.test(customEditorSrc),
   customEditorSrc)
