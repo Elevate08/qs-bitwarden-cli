@@ -2,6 +2,8 @@ import QtQuick
 import qs.Commons
 import qs.Commons as Commons
 import qs.Ui
+import qs.Commons as Omarchy
+import "Russian.js" as Russian
 
 // Bitwarden's master password re-prompt: an item with the flag asks for the
 // master password before any of its secrets is shown, copied or edited. The
@@ -134,7 +136,7 @@ Item {
         textFormat: Text.PlainText
         visible: confirm.usePinentry && String(confirm.vault.repromptError || "") === ""
         width: parent.width
-        text: "Your master password is typed in a separate window, not in this panel."
+        text: Russian.translate(Omarchy.I18n.language, "Your master password is typed in a separate window, not in this panel.")
         color: confirm.panel.dim
         font.family: confirm.panel.fontFamily
         font.pixelSize: Style.font.caption
@@ -146,7 +148,7 @@ Item {
         textFormat: Text.PlainText
         visible: !confirm.usePinentry && !confirm.typesHere
         width: parent.width
-        text: "Waiting for the vault helper..."
+        text: Russian.translate(Omarchy.I18n.language, "Waiting for the vault helper...")
         color: confirm.panel.dim
         font.family: confirm.panel.fontFamily
         font.pixelSize: Style.font.caption
@@ -157,7 +159,7 @@ Item {
         id: passwordField
         visible: confirm.typesHere
         width: parent.width
-        placeholderText: "Master password..."
+        placeholderText: Russian.translate(Omarchy.I18n.language, "Master password...")
         password: true
         inputMethodHints: Qt.ImhSensitiveData | Qt.ImhNoPredictiveText | Qt.ImhNoAutoUppercase
         // Hidden is not enough: a hidden field keeps keys focus pushes to it.
@@ -197,7 +199,7 @@ Item {
         spacing: Style.space(8)
 
         Button {
-          text: confirm.busy ? "Checking..." : "Confirm"
+          text: confirm.busy ? Russian.translate(Omarchy.I18n.language, "Checking...") : Russian.translate(Omarchy.I18n.language, "Confirm")
           iconText: confirm.busy ? "\u{F0450}" : "\u{F012C}"
           iconSpinning: confirm.busy
           selected: true
@@ -211,7 +213,7 @@ Item {
         // After a failed pinentry only, and only when picked.
         Button {
           visible: confirm.usePinentry && !confirm.busy && String(confirm.vault.pinentryNotice || "") !== ""
-          text: "Type it here"
+          text: Russian.translate(Omarchy.I18n.language, "Type it here")
           iconText: "\u{F030C}"
           fontFamily: confirm.panel.fontFamily
           fontSize: Style.font.bodySmall
@@ -222,7 +224,7 @@ Item {
         }
 
         Button {
-          text: "Cancel (Esc)"
+          text: Russian.translate(Omarchy.I18n.language, "Cancel (Esc)")
           iconText: "\u{F0156}"
           fontFamily: confirm.panel.fontFamily
           fontSize: Style.font.bodySmall

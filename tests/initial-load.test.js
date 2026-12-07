@@ -6,9 +6,9 @@
 //
 //   node tests/initial-load.test.js
 
-const { createSuite, functionBody, readPluginSource } = require("./harness")
+const { sourceText, createSuite, functionBody, readPluginSource } = require("./harness")
 
-const panelSrc = readPluginSource("Panel.qml")
+const panelSrc = sourceText(readPluginSource("Panel.qml"))
 const { check, done } = createSuite("initial-load")
 
 const bodyOf = name => functionBody(panelSrc, name)

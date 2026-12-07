@@ -2,6 +2,8 @@ import QtQuick
 import qs.Commons
 import qs.Ui
 import "BitwardenModel.js" as Model
+import qs.Commons as Omarchy
+import "Russian.js" as Russian
 
 // An SSH key detail's live approvals and developer setup, under its public
 // key. Stateless; reads the vault and calls back into it.
@@ -16,8 +18,8 @@ Column {
   readonly property var grants: vault.sshGrantsForItem(item)
   readonly property string pubPath: item ? vault.sshProjectedKeyPath(item.id) : ""
   readonly property var snippets: [
-    { title: "GIT COMMIT SIGNING", label: "Git signing setup", text: Model.gitSigningSnippet(pubPath) },
-    { title: "~/.SSH/CONFIG", label: "SSH config block", text: Model.sshConfigSnippet(pubPath, "") }
+    { title: Russian.translate(Omarchy.I18n.language, "GIT COMMIT SIGNING"), label: Russian.translate(Omarchy.I18n.language, "Git signing setup"), text: Model.gitSigningSnippet(pubPath) },
+    { title: "~/.SSH/CONFIG", label: Russian.translate(Omarchy.I18n.language, "SSH config block"), text: Model.sshConfigSnippet(pubPath, "") }
   ]
 
   width: parent.width
@@ -26,7 +28,7 @@ Column {
   SshSectionHeader {
     panel: section.panel
     visible: section.grants.length > 0
-    text: "ACTIVE APPROVALS"
+    text: Russian.translate(Omarchy.I18n.language, "ACTIVE APPROVALS")
   }
 
   Repeater {
@@ -50,7 +52,7 @@ Column {
 
       Button {
         id: revoke
-        text: "Revoke"
+        text: Russian.translate(Omarchy.I18n.language, "Revoke")
         fontFamily: section.panel.fontFamily
         fontSize: Style.font.caption
         onClicked: section.vault.revokeSshGrant(grantRow.modelData.grantId)
@@ -91,7 +93,7 @@ Column {
       }
 
       Button {
-        text: "Copy"
+        text: Russian.translate(Omarchy.I18n.language, "Copy")
         iconText: "󰆏"
         fontFamily: section.panel.fontFamily
         fontSize: Style.font.caption

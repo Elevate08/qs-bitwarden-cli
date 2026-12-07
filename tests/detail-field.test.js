@@ -4,13 +4,13 @@
 //
 //   node tests/detail-field.test.js
 
-const { createSuite, read, readPluginSource } = require("./harness")
+const { sourceText, createSuite, read, readPluginSource } = require("./harness")
 const path = require("path")
 
 
 const fieldSrc = read("DetailField.qml")
-const panelSrc = readPluginSource("Panel.qml")
-const customEditorSrc = readPluginSource("CustomFieldsEditor.qml")
+const panelSrc = sourceText(readPluginSource("Panel.qml"))
+const customEditorSrc = sourceText(readPluginSource("CustomFieldsEditor.qml"))
 
 const { check, done } = createSuite("detail-field")
 
