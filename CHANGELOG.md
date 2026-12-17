@@ -6,9 +6,10 @@
 
 - **The install instructions say what has to be installed first.** The
   README's Install section claimed nothing else had to be installed, yet the
-  Bitwarden CLI and `jq` are required and come separately. It now installs
-  them before the plugin, and the Dependencies table gives the command for
-  each. The plugin's own setup screen is unchanged.
+  Bitwarden CLI is required and comes separately. It is now installed before
+  the plugin, with pacman, which asks before swapping Omarchy's `nodejs` for
+  the `nodejs-lts-jod` the CLI needs. The Dependencies table gives the command
+  for each dependency. The plugin's own setup screen is unchanged.
 
 ## [2.0.0] - 2026-12-05
 

@@ -191,9 +191,9 @@ unlock, or vault access. For the vault, the shell-held fallback is opt-in
 
 All in `BitwardenModel.js` unless named otherwise.
 
-- `bitwarden-cli` and `jq` are required and are not part of the plugin. The
-  README's Install section has the user install them before the plugin; the
-  setup screen below is the fallback when they are missing.
+- `bitwarden-cli` is required and is not part of the plugin or of Omarchy.
+  The README's Install section has the user install it before the plugin; the
+  setup screen below is the fallback when it is missing.
 - `DEPENDENCIES`: the only packages the panel offers to install:
   `bitwarden-cli`, `jq` and `wtype` (`wtype` only while auto-type is on), all
   from the official repositories (`aur: false`). The fourth entry, `fprintd`,
