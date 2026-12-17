@@ -191,6 +191,9 @@ unlock, or vault access. For the vault, the shell-held fallback is opt-in
 
 All in `BitwardenModel.js` unless named otherwise.
 
+- `bitwarden-cli` is required and is not part of the plugin or of Omarchy.
+  The README's Install section has the user install it before the plugin; the
+  setup screen below is the fallback when it is missing.
 - `DEPENDENCIES`: the only packages the panel offers to install:
   `bitwarden-cli`, `jq` and `wtype` (`wtype` only while auto-type is on), all
   from the official repositories (`aur: false`). The fourth entry, `fprintd`,
@@ -205,7 +208,8 @@ All in `BitwardenModel.js` unless named otherwise.
   `installNeedsConfirmation` finds that a package would replace an installed
   one, the one question `omarchy-pkg-add` cannot put to the user. Today that means
   `bitwarden-cli` needing `nodejs-lts-jod` where another `nodejs` is installed,
-  so pacman itself asks the user. The README describes this in words; the scan
+  so pacman itself asks the user. Omarchy ships `nodejs`, so on a stock install
+  this is the path `bitwarden-cli` takes. The README describes this in words; the scan
   flagged its earlier wording as `README.md:38` at 8e1ab7b.
 - `dependencyInstallHint`: the Install button's tooltip shows which of the two
   commands it will run.
