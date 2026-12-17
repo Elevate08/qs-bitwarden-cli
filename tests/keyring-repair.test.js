@@ -17,8 +17,18 @@ const { spawnSync } = require("child_process")
 const { check, eq, done } = createSuite("keyring-repair")
 
 const script = path.join(repoRoot, "scripts", "repair-keyring.sh")
-// The repair replaces the file only by an atomic swap (coreutils 9.5 or later).
-const exchange = spawnSync("mv", ["--exchange", "--help"]).status === 0
+// The repair replaces the file only by an atomic swap (coreutils 9.5 or later,
+// on a filesystem that can swap): tried here with the mv and the kind of
+// directory the suite uses.
+const exchange = (() => {
+  const d = fs.mkdtempSync(path.join(os.tmpdir(), "qsbw-repair-"))
+  try {
+    fs.writeFileSync(path.join(d, "a"), "a"); fs.writeFileSync(path.join(d, "b"), "b")
+    return spawnSync("bash", ["-c", 'mv --exchange --no-copy -T -- "$1/a" "$1/b"', "-", d],
+      { env: Object.assign({}, process.env, { PATH: "/usr/bin:/bin" }) }).status === 0
+      && fs.readFileSync(path.join(d, "a"), "utf8") === "b"
+  } finally { fs.rmSync(d, { recursive: true, force: true }) }
+})()
 const wrap = s => s.match(/.{1,79}/g).join("\n")
 
 // A passwordless keyring as gnome-keyring writes it, with `ours` stored raw.

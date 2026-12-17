@@ -451,8 +451,10 @@ outside system paths:
   `scripts/repair-keyring.sh --auto`, run at every start, rewrites it only when
   it holds an entry gnome-keyring refuses to load, keeping a
   `.before-repair-<time>` backup beside it. It replaces the file only by an
-  atomic swap (`mv --exchange`, coreutils 9.5 or later) and only if it still
-  holds the bytes scanned; without that swap it changes nothing;
+  atomic swap (`mv --exchange`, coreutils 9.5 or later), after checking it
+  still holds the bytes scanned; a write that lands after that check is put
+  back from the swapped-out file. Without the swap it leaves the file
+  unchanged;
 - on request only: `~/.config/hypr/bindings.lua` (the auto-type keybind:
   appended on enable, creating the file if hyprland.lua loads it and it is
   missing; removed by rewriting through a temporary file renamed into place), the Downloads directory
