@@ -17,6 +17,8 @@ const { spawnSync } = require("child_process")
 const { check, eq, done } = createSuite("keyring-repair")
 
 const script = path.join(repoRoot, "scripts", "repair-keyring.sh")
+// The repair replaces the file only by an atomic swap (coreutils 9.5 or later).
+const exchange = spawnSync("mv", ["--exchange", "--help"]).status === 0
 const wrap = s => s.match(/.{1,79}/g).join("\n")
 
 // A passwordless keyring as gnome-keyring writes it, with `ours` stored raw.
@@ -104,6 +106,10 @@ printf 'opened'`, { mode: 0o755 })
     eq(tag + "--check reports a split secret", r.code, 3)
     eq(tag + "and writes nothing", fs.readFileSync(file, "utf8"), broken)
     eq(tag + "and keeps no copy", backups().length, 0)
+    if (!exchange) {
+      console.log("keyring-repair: this mv has no --exchange, so the repair passes were skipped")
+      return
+    }
 
     r = run(file)
     eq(tag + "the repair succeeds", r.code, 0)
@@ -133,21 +139,18 @@ printf 'opened'`, { mode: 0o755 })
     check(tag + "--auto on a clean file says clean, and nothing else on stdout",
       r.code === 0 && r.last === "file=clean" && !/repair-keyring:/.test(r.all), r.all)
     // A keyring write during the repair is kept, and an aborted repair leaves
-    // no copy behind. Where mv can swap atomically the write lands after the
-    // last check, as gnome-keyring writes (a file renamed into place); else
-    // it lands before it.
+    // no copy behind. The write lands after the last check, as gnome-keyring
+    // writes (a file renamed into place).
     fs.writeFileSync(file, broken, { mode: 0o600 })
     for (const f of backups().slice(1)) fs.rmSync(path.join(dir, f))
-    const exchange = spawnSync("mv", ["--exchange", "--help"]).status === 0
     const written = path.join(dir, "written")
     fs.writeFileSync(written, broken + "written meanwhile\n", { mode: 0o600 })
-    const hook = exchange ? "mv" : "chmod"
-    fs.writeFileSync(path.join(bin, hook), `#!/bin/bash
-[ ! -e ${JSON.stringify(written)} ] || /usr/bin/mv -f ${JSON.stringify(written)} ${JSON.stringify(file)}
-exec /usr/bin/${hook} "$@"
+    fs.writeFileSync(path.join(bin, "mv"), `#!/bin/bash
+case "$*" in *${JSON.stringify(file)}*) [ ! -e ${JSON.stringify(written)} ] || /usr/bin/mv -f ${JSON.stringify(written)} ${JSON.stringify(file)} ;; esac
+exec /usr/bin/mv "$@"
 `, { mode: 0o755 })
     r = run(file)
-    fs.rmSync(path.join(bin, hook))
+    fs.rmSync(path.join(bin, "mv"))
     check(tag + "a write during the repair is not overwritten, and no copy is left",
       r.code !== 0 && fs.readFileSync(file, "utf8") === broken + "written meanwhile\n" && backups().length === 1
         && !fs.readdirSync(dir).some(f => f.startsWith(".repair-keyring")), r.out)
@@ -214,6 +217,24 @@ if (real.status === 0 && real.stdout) {
     check("but --auto skips it quietly", a.status === 0 && a.stdout === "file=skipped\n", a.stdout + a.stderr)
     a = auto(binary)
     check("and skips a binary keyring", a.status === 0 && a.stdout === "file=skipped\n", a.stdout + a.stderr)
+
+    // An mv that cannot swap atomically: the repair stops, writing nothing.
+    const bin = path.join(dir, "bin")
+    fs.mkdirSync(bin)
+    fs.writeFileSync(path.join(bin, "mv"), `#!/bin/bash
+case " $* " in *" --exchange "*) echo "mv: unrecognized option '--exchange'" >&2; exit 1 ;; esac
+exec /usr/bin/mv "$@"
+`, { mode: 0o755 })
+    const split = path.join(dir, "split.keyring")
+    const before = keyring(wrap(fakeSealed))
+    fs.writeFileSync(split, before, { mode: 0o600 })
+    a = spawnSync("bash", [script, "--auto", split],
+      { encoding: "utf8", env: Object.assign({}, process.env, { PATH: `${bin}:/usr/bin:/bin` }) })
+    check("without an atomic swap the repair says so and leaves the file and no copy",
+      a.status === 4 && a.stdout.trim().split("\n").pop() === "file=unsupported"
+        && fs.readFileSync(split, "utf8") === before
+        && !fs.readdirSync(dir).some(f => f.startsWith(".repair-keyring") || f.includes(".before-repair-")),
+      a.stdout + a.stderr)
   } finally {
     fs.rmSync(dir, { recursive: true, force: true })
   }

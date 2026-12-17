@@ -2,6 +2,15 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- **The keyring repair never replaces the file without an atomic swap.**
+  With an `mv` older than coreutils 9.5, or on a filesystem that cannot swap
+  two files, `repair-keyring.sh` fell back to a plain rename after checking
+  the file, so a keyring write in the moment between the two was lost. It
+  now stops before writing anything, leaves the file unchanged and says why;
+  at start the plugin logs that instead of a failed repair.
+
 ## [2.0.0] - 2026-12-05
 
 ### Added

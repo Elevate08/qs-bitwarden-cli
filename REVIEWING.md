@@ -450,7 +450,9 @@ outside system paths:
 - `${XDG_DATA_HOME:-~/.local/share}/keyrings/Default_keyring.keyring`:
   `scripts/repair-keyring.sh --auto`, run at every start, rewrites it only when
   it holds an entry gnome-keyring refuses to load, keeping a
-  `.before-repair-<time>` backup beside it;
+  `.before-repair-<time>` backup beside it. It replaces the file only by an
+  atomic swap (`mv --exchange`, coreutils 9.5 or later) and only if it still
+  holds the bytes scanned; without that swap it changes nothing;
 - on request only: `~/.config/hypr/bindings.lua` (the auto-type keybind:
   appended on enable, creating the file if hyprland.lua loads it and it is
   missing; removed by rewriting through a temporary file renamed into place), the Downloads directory

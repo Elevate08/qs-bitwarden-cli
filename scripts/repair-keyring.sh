@@ -22,10 +22,14 @@
 # kept beside the file as <file>.before-repair-<time> before anything is
 # written. No secret is ever printed.
 #
+# The file is only ever replaced by an atomic swap (`mv --exchange`, coreutils
+# 9.5 or later, on a filesystem that can swap two files). Where that is not
+# available a repair stops before writing anything, with exit 4.
+#
 # --auto is how the plugin runs it at every start: a missing or binary keyring
 # is not an error, messages go to stderr, and the last line on stdout is
 # file=skipped, file=clean or file=repaired (file=failed, exit 1, if the
-# repair was refused).
+# repair was refused; file=unsupported, exit 4, if it cannot swap atomically).
 
 set -euo pipefail
 umask 077
@@ -85,8 +89,8 @@ scan() {
 # Everything below reads one private snapshot of the file, never the live
 # file twice: gnome-keyring writes it without taking any lock.
 orig="$(mktemp "$(dirname "$file")/.repair-keyring.XXXXXX")"
-tmp=""
-trap 'rm -f -- "$orig" ${tmp:+"$tmp"}' EXIT
+tmp=""; probe_a=""; probe_b=""
+trap 'rm -f -- "$orig" ${tmp:+"$tmp"} ${probe_a:+"$probe_a"} ${probe_b:+"$probe_b"}' EXIT
 cp -p -- "$file" "$orig"
 scanned="$(sha256sum < "$orig")"
 
@@ -104,6 +108,21 @@ fi
 say "$items qs-bitwarden-cli secret(s) in $file are split across $((lines + items)) lines"
 [ "$check" -eq 0 ] || exit 3
 
+# The file is replaced only by an atomic swap; see below. Find out first, on
+# two scratch files beside it, whether mv and this filesystem can swap: an mv
+# older than 9.5 has no --exchange, and some filesystems refuse the swap.
+xmv() { mv --exchange --no-copy -T -- "$@"; }
+probe_a="$(mktemp "$(dirname "$file")/.repair-keyring.XXXXXX")"
+probe_b="$(mktemp "$(dirname "$file")/.repair-keyring.XXXXXX")"
+echo a > "$probe_a"; echo b > "$probe_b"
+if ! xmv "$probe_a" "$probe_b" 2>/dev/null || [ "$(cat -- "$probe_a")" != b ] || [ "$(cat -- "$probe_b")" != a ]; then
+  say "mv cannot swap two files atomically here (needs GNU coreutils 9.5 or later on a filesystem" >&2
+  say "that supports it), and the repair replaces $file no other way; it is unchanged" >&2
+  status unsupported
+  exit 4
+fi
+rm -f -- "$probe_a" "$probe_b"; probe_a=""; probe_b=""
+
 tmp="$(mktemp "$(dirname "$file")/.repair-keyring.XXXXXX")"
 scan file "$orig" > "$tmp"
 
@@ -115,29 +134,24 @@ read -r left _ _ < <(scan stats "$tmp")
 chmod --reference="$orig" -- "$tmp"
 repaired="$(sha256sum < "$tmp")"
 
-# Replace the file only if it still holds the bytes scanned. Where mv can
-# swap two files atomically (coreutils 9.5), the file that was swapped out is
-# exactly what was there at that instant: a write that landed after the check
-# is found in it and put back, so none is lost. Elsewhere the check and the
-# rename are two steps, and a write in the moment between them is lost.
+# Replace the file only if it still holds the bytes scanned, and only by an
+# atomic swap: the file swapped out is exactly what was there at that instant,
+# so a write that landed after the check is found in it and put back.
 same() { [ "$(sha256sum < "$1")" = "$2" ]; }
 changed="$file changed while it was being repaired; it is unchanged by this run"
 same "$file" "$scanned" || die "$changed"
-if mv --exchange -- "$tmp" "$file" 2>/dev/null; then
-  if ! same "$tmp" "$scanned"; then
-    # The newer file is in $tmp from here until it is back: not cleaned up.
-    newer="$tmp"; tmp=""
-    mv --exchange -- "$newer" "$file" || die "$file changed during the repair, and the newer file could not be put back; it is at $newer"
-    tmp="$newer"
-    same "$tmp" "$repaired" || {
-      kept="$file.concurrent-$(date +%Y%m%d-%H%M%S)"
-      mv -- "$tmp" "$kept"
-      die "$file was written twice during the repair; the later write is at $kept, and $file holds the earlier one"
-    }
-    die "$changed"
-  fi
-else
-  mv -f -- "$tmp" "$file"
+xmv "$tmp" "$file" || die "the repaired copy could not be swapped in; $file is unchanged"
+if ! same "$tmp" "$scanned"; then
+  # The newer file is in $tmp from here until it is back: not cleaned up.
+  newer="$tmp"; tmp=""
+  xmv "$newer" "$file" || die "$file changed during the repair, and the newer file could not be put back; it is at $newer"
+  tmp="$newer"
+  same "$tmp" "$repaired" || {
+    kept="$file.concurrent-$(date +%Y%m%d-%H%M%S)"
+    mv -- "$tmp" "$kept"
+    die "$file was written twice during the repair; the later write is at $kept, and $file holds the earlier one"
+  }
+  die "$changed"
 fi
 backup="$file.before-repair-$(date +%Y%m%d-%H%M%S)"
 mv -- "$orig" "$backup"

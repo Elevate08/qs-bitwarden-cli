@@ -1043,6 +1043,9 @@ ServiceCore {
     } else if (r.file === "failed") {
       console.warn("qs-bitwarden keyring: the default keyring file needs repair and it failed (exit " + exitCode
         + "); run scripts/repair-keyring.sh in the plugin's directory")
+    } else if (r.file === "unsupported") {
+      console.warn("qs-bitwarden keyring: the default keyring file needs repair, but mv here cannot swap two"
+        + " files atomically (GNU coreutils 9.5 or later), so it was left unchanged")
     }
   }
 
