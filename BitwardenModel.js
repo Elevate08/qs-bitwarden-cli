@@ -3165,8 +3165,8 @@ function keyringRepairCommand(pluginDir, slots) {
 }
 
 // keyringRepairCommand()'s output -> { rejoined, rejoinFailed: [account],
-// file: "skipped" | "clean" | "repaired" | "failed" }. No status line means
-// the script died, which counts as failed.
+// file: "skipped" | "clean" | "repaired" | "failed" | "unsupported" }. No
+// status line means the script died, which counts as failed.
 function parseKeyringRepair(raw) {
   var out = { rejoined: 0, rejoinFailed: [], file: "failed" }
   var lines = String(raw || "").split("\n")
@@ -3175,7 +3175,7 @@ function parseKeyringRepair(raw) {
     if (!m) continue
     if (m[1] === "rejoined") out.rejoined = Math.max(0, parseInt(m[2], 10) || 0)
     else if (m[1] === "rejoin_failed") out.rejoinFailed.push(m[2])
-    else if (/^(skipped|clean|repaired|failed)$/.test(m[2])) out.file = m[2]
+    else if (/^(skipped|clean|repaired|failed|unsupported)$/.test(m[2])) out.file = m[2]
   }
   return out
 }

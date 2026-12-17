@@ -251,7 +251,9 @@ To get a fresh encryption key, log out, sign in again and set the methods up
 again.
 
 If gnome-keyring asks you to create a new keyring after login, the plugin
-repairs the item at its next start and asks you to restart the computer;
+repairs the item at its next start and asks you to restart the computer. The
+repair needs an `mv` that can swap two files atomically (GNU coreutils 9.5 or
+later) and otherwise leaves the file unchanged;
 `scripts/repair-keyring.sh --check` reports without changing anything.
 
 ### PIN unlock

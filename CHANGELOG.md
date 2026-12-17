@@ -12,6 +12,17 @@
   is installed, or that Omarchy ships it. The plugin's own setup screen is
   unchanged.
 
+### Fixed
+
+- **The keyring repair never replaces the file without an atomic swap.**
+  With an `mv` older than coreutils 9.5, or on a filesystem that cannot swap
+  two files, `repair-keyring.sh` fell back to a plain rename after checking
+  the file, so a keyring write in the moment between the two was lost. It
+  now stops with the file unchanged and says why; at start the plugin logs
+  that instead of a failed repair. A file swapped out during the repair is
+  also no longer removed on exit before it is checked, and the copy of the
+  original is kept even if renaming it fails.
+
 ## [2.0.0] - 2026-12-05
 
 ### Added
