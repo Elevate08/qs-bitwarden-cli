@@ -21,9 +21,10 @@ The plugin needs the Bitwarden CLI (`bw`), which neither Omarchy nor the plugin
 ships. It is a separate install, and the vault stays out of reach until it is
 done:
 
-1. Install the `bitwarden-cli` package with pacman. It needs
-   `nodejs-lts-jod`, so pacman asks to replace the `nodejs` Omarchy ships;
-   answer yes. To keep your Node instead, install `bw` with mise or npm and put
+1. Install the `bitwarden-cli` package by running pacman yourself in a
+   terminal. It needs `nodejs-lts-jod`, so pacman asks to replace the `nodejs`
+   Omarchy ships; answer yes. Omarchy's package menu and `omarchy pkg add`
+   cannot answer that question, so they fail here. To keep your Node instead, install `bw` with mise or npm and put
    it on the shell's `PATH`.
 2. Add the plugin:
 
