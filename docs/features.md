@@ -150,8 +150,8 @@ Every feature the plugin has, and why each one works the way it does. The
   - Shared items display a prominent `󰓹 Org` tag in the list and detail views.
   - Choose destination vault (Personal vs. Organization) when creating or editing items.
 
-- **Guided First Run — no prerequisites**:
-  - `omarchy plugin add ... --enable` is the entire install. The widget enables into the bar with nothing else installed, wearing a `+` badge, and opens on its setup screen instead of a login form it cannot service.
+- **Guided First Run**:
+  - The Bitwarden CLI and `jq` are required and installed separately from the plugin ([Install](../README.md#install)). Without them, the widget still enables into the bar, wearing a `+` badge, and opens on its setup screen instead of a login form it cannot service.
   - The dependency probe runs ahead of anything that touches `bw`, so a machine without the CLI never lands on a dead end.
   - The setup screen watches for the install it launched and moves on to the vault by itself the moment the tools land — no re-check, no restart.
 

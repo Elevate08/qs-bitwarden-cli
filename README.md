@@ -17,23 +17,28 @@ it never writes your vault to a cache of its own.
 
 ## Install
 
+The plugin needs the Bitwarden CLI (`bw`) and `jq`, which it does not bring
+with it. Install them first, then the plugin:
+
 ```bash
+omarchy pkg add bitwarden-cli jq
 omarchy plugin add https://github.com/Elevate08/qs-bitwarden-cli --enable
 ```
 
-That clones the plugin, enables it and puts it in the bar. It runs on x86_64
-and aarch64; its small helper programs ship prebuilt for both, built by CI from
-this repository's source ([how to verify](REVIEWING.md)).
+The second line clones the plugin, enables it and puts it in the bar. It runs
+on x86_64 and aarch64; its small helper programs ship prebuilt for both, built
+by CI from this repository's source ([how to verify](REVIEWING.md)).
 
-Nothing else has to be installed first. Open the panel and it lists what it
-still needs -- on a stock Omarchy install, the Bitwarden CLI and `jq` -- with
-an **Install** button that hands off to Omarchy's installer.
+Skip the first line and the plugin still enables, but it opens on a setup
+screen instead of your vault until both are installed. Its **Install** button
+runs the same install through Omarchy's installer.
 
 - **Another `nodejs` already installed** (Zed pulls one in)? Arch's
-  `bitwarden-cli` needs `nodejs-lts-jod`, so **Install** opens a floating
-  terminal where pacman asks you to swap it in (it asks for your password
-  there; the plugin never sees it). To keep your Node instead, install `bw`
-  with npm or mise and put it on the shell's `PATH`.
+  `bitwarden-cli` needs `nodejs-lts-jod`, so `omarchy pkg add` stops. The
+  panel's **Install** then opens a floating terminal where pacman asks you to
+  swap it in (it asks for your password there; the plugin never sees it). To
+  keep your Node instead, install `bw` with npm or mise and put it on the
+  shell's `PATH`.
 - **Update:** `omarchy plugin update io.github.elevate08.qs-bitwarden-cli`, or
   the button **Settings → About** shows when a release is newer.
 - **Move it in the bar:** `omarchy bar move io.github.elevate08.qs-bitwarden-cli --section right`
@@ -381,14 +386,15 @@ options, never a password) to the same entry. Learned suggestions live in
 
 ## Dependencies
 
-**Settings → About → Dependencies** checks each one and installs or sets it up;
-everything else ships with Omarchy.
+The two required ones are installed separately, before the plugin works
+([Install](#install)). **Settings → About → Dependencies** checks each one and
+installs or sets it up; everything else ships with Omarchy.
 
-| Dependency | | For | Installed with |
+| Dependency | | For | Install with |
 | --- | --- | --- | --- |
-| Bitwarden CLI (`bitwarden-cli`) | required | your vault | `omarchy install app` |
-| `jq` | required | stripping SSH private keys before the panel reads the vault | `omarchy install app` |
-| `wtype` | optional | [auto-type](#auto-type) | `omarchy install app` |
+| Bitwarden CLI (`bitwarden-cli`) | required | your vault | `omarchy pkg add bitwarden-cli` |
+| `jq` | required | stripping SSH private keys before the panel reads the vault | `omarchy pkg add jq` |
+| `wtype` | optional | [auto-type](#auto-type) | `omarchy pkg add wtype` |
 | `fprintd` | optional | [fingerprint unlock](#fingerprint-unlock) | `omarchy setup security fingerprint` |
 
 ---
