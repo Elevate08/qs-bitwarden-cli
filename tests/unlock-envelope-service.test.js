@@ -241,7 +241,7 @@ for (const key of ["pinUnlock", "fidoUnlock", "fingerprintUnlock"]) {
     /if \(keyringRepairQueued\) return/.test(repair) && /queueEnvelopeJob\(/.test(repair)
       && /Model\.keyringRepairCommand\(sshAgentPluginDir, slots\)/.test(repair), repair)
   check("a repaired file is announced on the desktop",
-    /r\.file === "repaired"[\s\S]{0,200}execDetached\(Model\.repairedKeyringNoticeCommand\(\)\)/
+    /r\.file === "repaired"[\s\S]{0,200}execDetached\(Model\.repairedKeyringNoticeCommand\(root\.tr\)\)/
       .test(bodyOf("onKeyringRepaired")), "")
 }
 

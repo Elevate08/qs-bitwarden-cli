@@ -33,6 +33,16 @@ Item {
   readonly property Translations strings: Translations { directory: Qt.resolvedUrl("i18n") }
   function t(key, fallback) { return strings.t(key, fallback) }
   function tn(key, count, fallback) { return strings.tn(key, count, fallback) }
+  // Model.fill()'s translator: the model's English template in the panel's
+  // language, `count` picking a plural form, filled in one pass. Passed to
+  // model builders for what views and notifications show; never for IPC
+  // replies, the journal or the CLI, which stay English.
+  function tr(text, args, count) {
+    var local = (args || []).map(function(a) {
+      return typeof a === "number" && typeof I18n !== "undefined" ? I18n.formatNumber(a) : a
+    })
+    return Model.fill(null, count === undefined ? t(text) : tn(text, count), local)
+  }
 
   // -------------------------------------------------------------------------
   // Views
@@ -1116,10 +1126,10 @@ Item {
   // known. The label ticks only while the panel is there to show it.
   property double lastSyncAt: 0
   property double lastSyncNow: 0
-  readonly property string lastSyncLabel: Model.formatLastSync(lastSyncAt, lastSyncNow)
+  readonly property string lastSyncLabel: Model.formatLastSync(lastSyncAt, lastSyncNow, root.tr)
   readonly property string autoSyncError: "Automatic sync failed. The local vault may be out of date."
   readonly property string syncStatusText: Model.syncStatusText(isSyncing && !backgroundSync,
-    errorMessage === autoSyncError, lastSyncLabel)
+    errorMessage === autoSyncError, lastSyncLabel, root.tr)
   property string errorMessage: ""
   // The message a failed or blocked list read put in errorMessage, so the
   // next list that is accepted can take down that message and no other.
@@ -1959,11 +1969,11 @@ Item {
   // move and lapsed grants disappear.
   property var sshGrantsAnnounced: []
   property double sshGrantTick: 0
-  readonly property var sshGrants: Model.sshAgentGrantsAt(sshGrantsAnnounced, sshGrantTick)
+  readonly property var sshGrants: Model.sshAgentGrantsAt(sshGrantsAnnounced, sshGrantTick, root.tr)
   property var sshCooldown: Model.sshAgentCooldownInitial()
   // The current cooldown was announced; reset when it lapses.
   property bool sshCooldownAnnounced: false
-  readonly property var sshCooldownStatus: Model.sshAgentCooldownStatus(sshCooldown, sshCooldownTick)
+  readonly property var sshCooldownStatus: Model.sshAgentCooldownStatus(sshCooldown, sshCooldownTick, root.tr)
   // One-second tick for the countdown (Date.now() does not re-evaluate).
   property double sshCooldownTick: 0
   property double sshPromptStartedMs: 0
@@ -2070,7 +2080,7 @@ Item {
   }
 
   function showSshApproval(message) {
-    root.sshPrompt = Model.sshAgentPromptView(message, root.sshAgentApprovalWindowSec)
+    root.sshPrompt = Model.sshAgentPromptView(message, root.sshAgentApprovalWindowSec, root.tr)
     root.sshPromptRaw = message
     armSshNotifyFallback()
     if (startSshPromptClock()) return
@@ -2334,7 +2344,7 @@ Item {
     if (!root.sshAgentNotifyFallback || !root.sshPrompt || sshNotifyProc.running) return
     var elapsedSec = (Date.now() - root.sshPromptStartedMs) / 1000
     var remaining = Math.ceil(Model.sshAgentRequestDeadlineMs() / 1000 - elapsedSec)
-    var command = Model.sshAgentNotifyCommand(root.sshPrompt, remaining)
+    var command = Model.sshAgentNotifyCommand(root.sshPrompt, remaining, root.tr)
     if (command.length === 0) return
     root.sshNotifyRequestId = root.sshPrompt.requestId
     sshNotifyProc.command = command
@@ -2570,7 +2580,7 @@ Item {
       return
     }
     if (message.type === "grants_changed") {
-      root.sshGrantsAnnounced = Model.sshAgentGrantViews(message.grants, Date.now())
+      root.sshGrantsAnnounced = Model.sshAgentGrantViews(message.grants, Date.now(), root.tr)
       root.sshGrantTick = Date.now()
       root.scheduleLiveExpiry()
       return
@@ -2957,7 +2967,7 @@ Item {
   // { itemId: times seen } from the breach check.
   property var watchtowerBreached: ({})
   readonly property var watchtowerRows: watchtowerReport
-    ? Model.watchtowerRows(watchtowerReport, items, watchtowerBreached, watchtowerFilter) : []
+    ? Model.watchtowerRows(watchtowerReport, items, watchtowerBreached, watchtowerFilter, root.tr) : []
   readonly property var watchtowerCounts: watchtowerReport
     ? Model.watchtowerCounts(watchtowerReport, items, watchtowerBreached) : ({})
 
@@ -3337,7 +3347,7 @@ Item {
     var item = Model.findItemById(items, save.id)
     rotationSaved = { id: save.id, name: save.name, url: Model.rotationSiteUrl(item) }
     if (!opened || rotationSiteOpened)
-      notifyRotation("Saved to vault -- the old password for " + save.name + " is kept in its history")
+      notifyRotation(Model.fill(null, t("Saved to vault -- the old password for %1 is kept in its history"), [save.name]))
     if (rotationItemId === save.id) {
       endRotation()
       if (currentScreen === "generator" && !generatorFeedsForm) closeGenerator()
@@ -3351,23 +3361,17 @@ Item {
 
   // A rotation's password that is not saved: shown, and a desktop notice
   // too, since the website may have the focus. Names only, no password.
-  // `message` is an English template with %1... filled from `args`; the panel
-  // shows it translated, the desktop notice in English.
+  // `message` is an English template with %1... filled from `args` in one
+  // pass (a name's own "%2" stays); both show it in the panel's language.
   function rotationNotSaved(message, args) {
-    var shown = t(message)
-    var notice = message
-    for (var i = 0; i < args.length; i++) {
-      shown = shown.arg(args[i])
-      notice = notice.arg(args[i])
-    }
-    errorMessage = shown
-    notifyRotation(notice)
+    errorMessage = Model.fill(null, t(message), args)
+    notifyRotation(errorMessage)
   }
 
   // The outcome of a save when the panel may be out of sight (closed, or
   // behind the website Copy, Save & Open Site opened).
   function notifyRotation(text) {
-    Quickshell.execDetached(["omarchy-notification-send", "-g", "󰌾", "--app-name", "Bitwarden", "-t", "6000", "Password rotation", text])
+    Quickshell.execDetached(["omarchy-notification-send", "-g", "󰌾", "--app-name", "Bitwarden", "-t", "6000", t("Password rotation"), text])
   }
 
   function endRotation() {
@@ -3497,7 +3501,7 @@ Item {
   // Pinentry again for the next secret, with no notice.
   function resetPinentryChoice() {
     pinentryDeclined = false
-    pinentryNotice = usePinentry && pinentryMissing ? Model.pinentryMissingNotice() : ""
+    pinentryNotice = usePinentry && pinentryMissing ? t(Model.pinentryMissingNotice()) : ""
   }
 
   // The user picked the panel's field after pinentry failed.
@@ -3529,8 +3533,8 @@ Item {
     beginPinentry()
     var ask = {
       title: "Bitwarden",
-      description: Model.pinentryDescription(purpose, userEmail),
-      prompt: Model.pinentryPrompt(purpose),
+      description: Model.pinentryDescription(purpose, userEmail, root.tr),
+      prompt: t(Model.pinentryPrompt(purpose)),
       error: error,
       // The unlock's own floor, as for the field: a shorter PIN is asked for
       // again, not counted as a wrong attempt.
@@ -3561,7 +3565,7 @@ Item {
     else if (exitCode === E.short) state = "short"
     if (state !== "ok") forgetVaultSecret(run.name)
     // Not remembered (see pinentryDeclined): the user picks the field.
-    pinentryNotice = state === "failed" ? Model.pinentryFailedNotice() : ""
+    pinentryNotice = state === "failed" ? t(Model.pinentryFailedNotice()) : ""
     run.done({ state: state, name: run.name })
     // Unless done() asked again.
     if (pinentryRun === null) endPinentry()
@@ -3697,7 +3701,7 @@ Item {
       var current = root.repromptPending && root.repromptItemId === id && root.repromptEpoch === epoch
       if (current) root.repromptBusy = false
       if (r.state !== "ok") {
-        if (current && r.state === "failed") root.repromptError = Model.pinentryFailedNotice()
+        if (current && r.state === "failed") root.repromptError = root.t(Model.pinentryFailedNotice())
         else if (current && r.state === "empty") root.repromptError = root.t("Enter your master password.")
         return
       }
@@ -3833,7 +3837,7 @@ Item {
     id: uwsmInspectProc
     command: Model.uwsmInspectCommand()
     onCollected: function(text) {
-      root.uwsmFragment = Model.parseUwsmInspection(text)
+      root.uwsmFragment = Model.parseUwsmInspection(text, root.tr)
       root.applyUwsmRestore()
     }
   }

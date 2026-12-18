@@ -257,8 +257,8 @@ Column {
             Text {
               textFormat: Text.PlainText
               width: parent.width
-              // A badge with a count or a date in it is only in English for now.
-              text: row.modelData.badges.map(function(b) { return screen.vault.t(b) }).join("  ·  ")
+              // In the panel's language already (Model.watchtowerRows()).
+              text: row.modelData.badges.join("  ·  ")
               color: row.modelData.rank <= 2 ? Commons.Color.urgent : panel.dim
               font.family: panel.fontFamily
               font.pixelSize: Style.font.caption

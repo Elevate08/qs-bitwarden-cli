@@ -27,8 +27,8 @@ Column {
     var left = list.map(function(g) { return g.remainingSec })
     var low = Math.min.apply(null, left)
     var high = Math.max.apply(null, left)
-    var span = low === high ? Model.formatDuration(low)
-      : strip.vault.t("%1 to %2").arg(Model.formatDuration(low)).arg(Model.formatDuration(high))
+    var span = low === high ? Model.formatDuration(low, strip.vault.tr)
+      : strip.vault.t("%1 to %2").arg(Model.formatDuration(low, strip.vault.tr)).arg(Model.formatDuration(high, strip.vault.tr))
     return strip.vault.tn(key, list.length).arg(Commons.I18n.formatNumber(list.length)).arg(span)
   }
 

@@ -235,7 +235,7 @@ eq("and no destination line", loginTo(HOST, "sshsig").destinationLabel, "")
   const service = read("Service.qml")
   check("the card's view is made from the helper's message itself",
     /root\.sshPromptRaw = message/.test(service)
-      && /root\.sshPrompt = Model\.sshAgentPromptView\(message, root\.sshAgentApprovalWindowSec\)/.test(service)
+      && /root\.sshPrompt = Model\.sshAgentPromptView\(message, root\.sshAgentApprovalWindowSec, root\.tr\)/.test(service)
       && /root\.sshUnlockRequest = Model\.sshAgentPromptView\(message, 0\)/.test(service))
 
   // The card draws a claimed server as a warning.

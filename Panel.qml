@@ -598,11 +598,7 @@ Panel {
 
   // Model.pinGuessTime ("about 3 hours") in the panel's language.
   function pinGuessText(length) {
-    var english = Model.pinGuessTime(length)
-    var m = /^about (\d+) (minutes|hours|days|months|years)$/.exec(english)
-    if (!m) return english
-    var n = Number(m[1])
-    return root.vault.tn("about %1 " + m[2], n).arg(Commons.I18n.formatNumber(n))
+    return Model.pinGuessTime(length, root.vault.tr)
   }
 
   // Model.pinWeakWarning in the panel's language: empty for a PIN long enough.
@@ -615,22 +611,20 @@ Panel {
       .arg(root.pinGuessText(n)).arg(Commons.I18n.formatNumber(rec)).arg(root.pinGuessText(rec))
   }
 
-  // A search token's chip label in the panel's language. The folder and org
-  // labels carry a vault name after the model's English prefix.
+  // A search token's chip label in the panel's language: its template with
+  // the folder's or organization's name (Model.searchToken()).
   function searchChipLabel(token) {
-    var label = String(token.label || "")
-    if (label.indexOf("Folder: ") === 0) return root.vault.t("Folder: %1").arg(label.slice(8))
-    if (label.indexOf("Org: ") === 0) return root.vault.t("Org: %1").arg(label.slice(5))
-    return root.vault.t(label)
+    return Model.fill(root.vault.tr, String(token.template || token.label || ""), [token.name])
   }
 
-  // An action palette row's label in the panel's language. A custom field's
-  // label carries the field's name after the model's English prefix.
-  function actionLabel(action) {
-    var label = String(action.label || "")
-    if (String(action.id).indexOf("customField:") === 0 && label.indexOf("Copy field: ") === 0)
-      return root.vault.t("Copy field: %1").arg(label.slice("Copy field: ".length))
-    return root.vault.t(label)
+  // Action palette rows (Model.itemActions()) with their labels in the
+  // panel's language, so the box filters what is shown. A custom field's
+  // row carries the field's name.
+  function translatedActions(list) {
+    return list.map(function(action) {
+      return { id: action.id, key: action.key, label: action.name !== undefined
+        ? root.vault.t("Copy field: %1").arg(action.name) : root.vault.t(String(action.label || "")) }
+    })
   }
 
   function openDependencies() {
@@ -4495,8 +4489,9 @@ Panel {
                   model: root.vault.pendingShare ? root.vault.pendingShare.options : []
                   PanelText {
                     width: shareConfirmColumn.width
+                    // `includes` is one fixed phrase (Model.shareSendOptions()).
                     text: root.vault.t("%1: includes %2").arg(Commons.I18n.formatNumber(index + 1))
-                      .arg(String(modelData.includes).split(", ").map(function(part) { return root.vault.t(part) }).join(", "))
+                      .arg(root.vault.t(String(modelData.includes)))
                     color: root.dim
                     font.pixelSize: Style.font.caption
                     wrapMode: Text.WordWrap
@@ -6273,7 +6268,7 @@ Panel {
         // cursor's row: a sync can reorder the list while the palette is open.
         property string itemId: ""
         property var all: []
-        readonly property var actions: shown ? Model.filterActions(all, query) : []
+        readonly property var actions: shown ? Model.filterActions(root.translatedActions(all), query) : []
         readonly property real rowHeight: Style.space(30)
         readonly property int visibleRows: 8
 
@@ -6450,7 +6445,7 @@ Panel {
                       anchors.leftMargin: Style.space(10)
                       anchors.right: keyHint.left
                       anchors.rightMargin: Style.space(8)
-                      text: root.actionLabel(modelData)
+                      text: modelData.label
                       color: cursored ? Commons.Color.accent : root.fg
                       font.pixelSize: Style.font.bodySmall
                       font.bold: cursored

@@ -81,7 +81,7 @@ Column {
     panel: section.panel
     visible: vault.sshAgentSetup.state === "enabled" && !vault.sshAgentSetup.busy
       && vault.sshRoutingNotice.text !== ""
-    text: vault.sshRoutingNotice.text
+    text: section.vault.t(vault.sshRoutingNotice.text)
     color: vault.sshRoutingNotice.urgent ? panel.urgent : panel.dim
   }
 

@@ -147,7 +147,7 @@ Column {
   SshCaption {
     panel: screen.panel
     visible: screen.vault.errorMessage !== ""
-    text: screen.vault.errorMessage
+    text: screen.vault.t(screen.vault.errorMessage)
     color: screen.panel.urgent
     horizontalAlignment: Text.AlignHCenter
   }

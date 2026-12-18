@@ -46,7 +46,12 @@ BorderSurface {
   property int paletteCursor: 0
   property string paletteItemId: ""
   property var paletteAll: []
-  readonly property var paletteActions: paletteShown ? Model.filterActions(paletteAll, paletteQuery) : []
+  // Labels in the panel's language, so the box filters what is shown; a
+  // custom field's row carries the field's name (Model.itemActions()).
+  readonly property var paletteActions: paletteShown ? Model.filterActions(paletteAll.map(function(action) {
+    return { id: action.id, key: action.key, label: action.name !== undefined
+      ? qa.vault.t("Copy field: %1").arg(action.name) : qa.vault.t(String(action.label || "")) }
+  }), paletteQuery) : []
   onPaletteQueryChanged: paletteCursor = 0
 
   function refocus() {
@@ -295,7 +300,7 @@ BorderSurface {
             QaText {
               id: chipText
               anchors.centerIn: parent
-              text: modelData.label + "  ×"
+              text: Model.fill(qa.vault.tr, String(modelData.template || modelData.label || ""), [modelData.name]) + "  ×"
               color: qa.accent
               font.pixelSize: Style.font.caption
               font.bold: true
@@ -711,7 +716,7 @@ BorderSurface {
       QaText {
         width: parent.width
         visible: text !== ""
-        text: qa.vault.errorMessage !== "" ? qa.vault.errorMessage : qa.vault.flashMessage
+        text: qa.vault.errorMessage !== "" ? qa.vault.t(qa.vault.errorMessage) : qa.vault.flashMessage
         color: qa.vault.errorMessage !== "" ? qa.urgent : qa.accent
         font.pixelSize: Style.font.caption
       }
@@ -832,7 +837,7 @@ BorderSurface {
                 anchors.leftMargin: Style.space(10)
                 anchors.right: parent.right
                 anchors.rightMargin: Style.space(10)
-                text: qa.vault.t(modelData.label)
+                text: modelData.label
                 color: cursored ? qa.accent : qa.fg
                 font.pixelSize: Style.font.bodySmall
                 font.bold: cursored

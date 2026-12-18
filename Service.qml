@@ -84,7 +84,7 @@ ServiceCore {
   // As announced, and re-derived each tick so countdowns move.
   property var secretGrantsAnnounced: []
   property double secretGrantTick: 0
-  readonly property var secretGrants: Model.secretGrantsAt(secretGrantsAnnounced, secretGrantTick)
+  readonly property var secretGrants: Model.secretGrantsAt(secretGrantsAnnounced, secretGrantTick, root.tr)
   readonly property var secretSocketStatus: Model.secretSocketStatus(secretInjectionEnabled, secretSocket,
     status === "unlocked" || status === "locked", vaultHelperActive)
   // The command to run, for the settings screen to name; inspected once the
@@ -460,13 +460,13 @@ ServiceCore {
       else secretPromptQueue = Model.secretRemove(secretPromptQueue, message.id)
     } else if (message.type === "secretGrants") {
       secretGrantTick = Date.now()
-      secretGrantsAnnounced = Model.secretGrantViews(message.grants, secretGrantTick)
+      secretGrantsAnnounced = Model.secretGrantViews(message.grants, secretGrantTick, root.tr)
     } else if (message.type === "secretTerminalAuth") {
       onSecretTerminalAuth(message)
     } else if (message.type === "secretTerminalApproved") {
       if (!Model.isRequestId(message.id)) return
       // Nothing was shown at the desktop: say so afterwards.
-      Quickshell.execDetached(Model.secretTerminalApprovedNoticeCommand(message))
+      Quickshell.execDetached(Model.secretTerminalApprovedNoticeCommand(message, root.tr))
     }
   }
 
@@ -489,7 +489,7 @@ ServiceCore {
     }
     vaultHelperProc.write(Model.secretDecisionLine(message.id, "allowOnce"))
     if (view.ambiguousCount === 0) {
-      Quickshell.execDetached(Model.secretAutoApprovedNoticeCommand(message))
+      Quickshell.execDetached(Model.secretAutoApprovedNoticeCommand(message, root.tr))
     }
   }
 
@@ -646,7 +646,7 @@ ServiceCore {
   }
 
   function showSecretPrompt(message) {
-    var view = Model.secretPromptRows(Model.secretPromptView(message), items, folders, organizations)
+    var view = Model.secretPromptRows(Model.secretPromptView(message, root.tr), items, folders, organizations)
     secretPromptPicks = ({})
     secretPromptStartedMs = Date.now()
     secretPromptRemainingSec = Math.ceil(view.deadlineMs / 1000)
@@ -1039,7 +1039,7 @@ ServiceCore {
     }
     if (r.file === "repaired") {
       console.log("qs-bitwarden keyring: repaired the default keyring file; the original is kept beside it")
-      Quickshell.execDetached(Model.repairedKeyringNoticeCommand())
+      Quickshell.execDetached(Model.repairedKeyringNoticeCommand(root.tr))
     } else if (r.file === "failed") {
       console.warn("qs-bitwarden keyring: the default keyring file needs repair and it failed (exit " + exitCode
         + "); run scripts/repair-keyring.sh in the plugin's directory")
@@ -7373,7 +7373,7 @@ ServiceCore {
         if (save.form) failedSave = { name: save.name, form: save.form }
         // A detail open on the row just removed has no item (the draft stays).
         if (save.isCreate) leaveProvisionalDetail(save.id)
-        errorMessage = t("Could not save %1. %2").arg(save.name).arg(stderrText || "")
+        errorMessage = Model.fill(null, t("Could not save %1. %2"), [save.name, stderrText || ""])
         if (save.rotation) finishRotationSave(save, false, stderrText)
       } else {
         errorMessage = stderrText || t("Failed to save item")
@@ -7528,7 +7528,7 @@ ServiceCore {
       items = Model.replaceItemById(items, removal.id, removal.previous)
       itemsLoadedAt = Date.now()
       refreshDerivedFromItems()
-      errorMessage = t("Could not delete %1. %2").arg(removal.name).arg(stderrText || "")
+      errorMessage = Model.fill(null, t("Could not delete %1. %2"), [removal.name, stderrText || ""])
     } else {
       errorMessage = stderrText || t("Failed to delete item")
     }
@@ -7969,10 +7969,10 @@ ServiceCore {
   // The key that runs the autoType IPC (see "Auto-type keybinding" in
   // BitwardenModel.js): what bindings.lua and Hyprland have, the chord field
   // under the setting, and the last register or remove's answer.
-  property var autoTypeKeybind: Model.autoTypeKeybindState(null)
+  property var autoTypeKeybind: Model.autoTypeKeybindState(null, root.tr)
   // "" until the first inspection fills in a free suggestion.
   property string autoTypeChordText: ""
-  readonly property var autoTypeChordCheck: Model.autoTypeChordCheck(autoTypeChordText, autoTypeKeybind)
+  readonly property var autoTypeChordCheck: Model.autoTypeChordCheck(autoTypeChordText, autoTypeKeybind, root.tr)
   property bool autoTypeKeybindBusy: false
   property var autoTypeKeybindResult: null
   property bool autoTypeKeybindRecheck: false
@@ -7987,9 +7987,9 @@ ServiceCore {
 
   function onAutoTypeKeybindInspected(raw) {
     var inspection = Model.parseAutoTypeKeybindInspection(raw)
-    autoTypeKeybind = Model.autoTypeKeybindState(inspection)
+    autoTypeKeybind = Model.autoTypeKeybindState(inspection, root.tr)
     if (autoTypeChordText === "") autoTypeChordText = Model.autoTypeChordSuggestion(autoTypeKeybind)
-    quickAccessKeybind = Model.quickAccessKeybindState(inspection)
+    quickAccessKeybind = Model.quickAccessKeybindState(inspection, root.tr)
     if (quickAccessChordText === "") quickAccessChordText = Model.quickAccessChordSuggestion(quickAccessKeybind)
     if (autoTypeKeybindRecheck) {
       autoTypeKeybindRecheck = false
@@ -8022,15 +8022,15 @@ ServiceCore {
   }
 
   function onAutoTypeKeybindActionFinished(exitCode, stdout) {
-    autoTypeKeybindResult = Model.parseAutoTypeKeybindResult(exitCode, stdout, autoTypeKeybindActionProc.chord)
+    autoTypeKeybindResult = Model.parseAutoTypeKeybindResult(exitCode, stdout, autoTypeKeybindActionProc.chord, root.tr)
     autoTypeKeybindBusy = false
     inspectAutoTypeKeybind()
   }
 
   // The key that runs the quickAccess IPC, registered by the same engine.
-  property var quickAccessKeybind: Model.quickAccessKeybindState(null)
+  property var quickAccessKeybind: Model.quickAccessKeybindState(null, root.tr)
   property string quickAccessChordText: ""
-  readonly property var quickAccessChordCheck: Model.quickAccessChordCheck(quickAccessChordText, quickAccessKeybind)
+  readonly property var quickAccessChordCheck: Model.quickAccessChordCheck(quickAccessChordText, quickAccessKeybind, root.tr)
   property bool quickAccessKeybindBusy: false
   property var quickAccessKeybindResult: null
   // Both keys live in one file, and a remove rewrites it: one writer at a time.
@@ -8062,7 +8062,7 @@ ServiceCore {
   }
 
   function onQuickAccessKeybindActionFinished(exitCode, stdout) {
-    quickAccessKeybindResult = Model.parseQuickAccessKeybindResult(exitCode, stdout, quickAccessKeybindActionProc.chord)
+    quickAccessKeybindResult = Model.parseQuickAccessKeybindResult(exitCode, stdout, quickAccessKeybindActionProc.chord, root.tr)
     quickAccessKeybindBusy = false
     inspectQuickAccessKeybind()
   }
@@ -8283,7 +8283,7 @@ ServiceCore {
     if (reason === "stopped") return
     var message = Model.autoTypeFailureMessage(reason)
     errorMessage = message
-    Quickshell.execDetached(Model.autoTypeFailedNoticeCommand(message))
+    Quickshell.execDetached(Model.autoTypeFailedNoticeCommand(message, root.tr))
   }
 
   // After a successful type, the login's TOTP code goes to the clipboard, as
@@ -8360,7 +8360,7 @@ ServiceCore {
   // The desktop notice for a TOTP copy made with the panel likely closed.
   // The code stays out of it (history, lock screen).
   function notifyTotpCopied() {
-    Quickshell.execDetached(["omarchy-notification-send", "-g", "󰥔", "--app-name", "Bitwarden", "-t", "4000", "TOTP Code Copied", "2FA verification code ready to paste"])
+    Quickshell.execDetached(["omarchy-notification-send", "-g", "󰥔", "--app-name", "Bitwarden", "-t", "4000", t("TOTP Code Copied"), t("2FA verification code ready to paste")])
   }
 
   // `closeAfter` (the action palette's copies, here and below): close as
