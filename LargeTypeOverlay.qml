@@ -5,8 +5,6 @@ import qs.Commons
 import qs.Commons as Commons
 import qs.Ui
 import "BitwardenModel.js" as Model
-import qs.Commons as Omarchy
-import "Russian.js" as Russian
 
 // One secret in large, numbered character cells, centered on the bar's screen,
 // to be copied by hand. The vault holds the value and decides when it goes
@@ -157,13 +155,13 @@ PanelWindow {
           spacing: Style.space(6)
 
           Button {
-            text: Russian.translate(Omarchy.I18n.language, "Copy")
+            text: overlay.vault.t("Copy")
             fontFamily: overlay.panel.fontFamily
             onClicked: overlay.vault.copyLargeType()
           }
 
           Button {
-            text: Russian.translate(Omarchy.I18n.language, "Close (Esc)")
+            text: overlay.vault.t("Close (Esc)")
             fontFamily: overlay.panel.fontFamily
             onClicked: overlay.vault.closeLargeType()
           }
@@ -244,7 +242,7 @@ PanelWindow {
         anchors.bottom: parent.bottom
         width: parent.width
         horizontalAlignment: Text.AlignRight
-        text: Russian.translate(Omarchy.I18n.language, "Closes in ") + overlay.vault.largeTypeSecondsLeft + "s"
+        text: overlay.vault.t("Closes in ") + overlay.vault.largeTypeSecondsLeft + "s"
         color: Commons.Color.popups.text
         opacity: 0.6
         font.family: overlay.panel.fontFamily

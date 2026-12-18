@@ -2,8 +2,6 @@ import QtQuick
 import qs.Commons
 import qs.Commons as Commons
 import qs.Ui
-import qs.Commons as Omarchy
-import "Russian.js" as Russian
 
 // The step before a qs-bitwarden-run card when the vault is locked: the
 // helper holds the request (vault.secretUnlockRequest) and the same request
@@ -159,7 +157,7 @@ Column {
     spacing: Style.space(8)
 
     Button {
-      text: Russian.translate(Omarchy.I18n.language, "Not now")
+      text: screen.vault.t("Not now")
       iconText: "󰅖"
       tooltipText: "Refuse every request waiting on this unlock (Esc)"
       fontFamily: screen.panel.fontFamily

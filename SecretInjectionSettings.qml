@@ -3,8 +3,6 @@ import qs.Commons
 import qs.Commons as Commons
 import qs.Ui
 import "BitwardenModel.js" as Model
-import qs.Commons as Omarchy
-import "Russian.js" as Russian
 
 // The end of the Secret Injection settings section: whether the socket is
 // open, the command to run, and the live grants (what the feature does not
@@ -23,7 +21,7 @@ Column {
 
   SshSectionHeader {
     panel: section.panel
-    text: Russian.translate(Omarchy.I18n.language, "SECRET INJECTION STATUS")
+    text: section.vault.t("SECRET INJECTION STATUS")
   }
 
   Row {
@@ -88,7 +86,7 @@ Column {
 
     Button {
       visible: section.vault.secretRunLink.removable
-      text: Russian.translate(Omarchy.I18n.language, "Remove from PATH")
+      text: section.vault.t("Remove from PATH")
       iconText: "󰩹"
       tooltipText: "Delete the " + Model.secretRunLinkDisplayPath() + " link"
       fontFamily: section.panel.fontFamily
@@ -98,7 +96,7 @@ Column {
     }
 
     Button {
-      text: Russian.translate(Omarchy.I18n.language, "Copy Path")
+      text: section.vault.t("Copy Path")
       iconText: "󰆏"
       fontFamily: section.panel.fontFamily
       fontSize: Style.font.bodySmall
@@ -139,13 +137,13 @@ Column {
 
     SshSectionHeader {
       panel: section.panel
-      text: Russian.translate(Omarchy.I18n.language, "CLI TOOL INTEGRATIONS")
+      text: section.vault.t("CLI TOOL INTEGRATIONS")
     }
 
     SshCaption {
       panel: section.panel
       visible: tools.plugins.bindings.length === 0
-      text: Russian.translate(Omarchy.I18n.language, "No tools yet. Add one and it asks Bitwarden for its key each time you run it.")
+      text: section.vault.t("No tools yet. Add one and it asks Bitwarden for its key each time you run it.")
     }
 
     Repeater {
@@ -169,7 +167,7 @@ Column {
         Button {
           id: unbind
           anchors.verticalCenter: parent.verticalCenter
-          text: Russian.translate(Omarchy.I18n.language, "Remove")
+          text: section.vault.t("Remove")
           fontFamily: section.panel.fontFamily
           fontSize: Style.font.caption
           onClicked: section.vault.unbindShellPlugin(bindingRow.modelData.command)
@@ -186,7 +184,7 @@ Column {
 
     Button {
       visible: tools.plugins.usable
-      text: tools.adding ? Russian.translate(Omarchy.I18n.language, "Cancel") : "+ Add CLI tool"
+      text: tools.adding ? section.vault.t("Cancel") : "+ Add CLI tool"
       fontFamily: section.panel.fontFamily
       fontSize: Style.font.bodySmall
       onClicked: section.vault.openShellPluginPicker(!tools.adding)
@@ -218,7 +216,7 @@ Column {
     LineField {
       visible: tools.adding && tools.custom
       width: parent.width
-      placeholderText: Russian.translate(Omarchy.I18n.language, "Command name, e.g. mytool")
+      placeholderText: section.vault.t("Command name, e.g. mytool")
       text: section.vault.shellPluginCommand
       onTextChanged: section.vault.shellPluginCommand = text
       submitsForm: false
@@ -228,7 +226,7 @@ Column {
     LineField {
       visible: tools.adding && tools.custom
       width: parent.width
-      placeholderText: Russian.translate(Omarchy.I18n.language, "Variable name, e.g. MYTOOL_TOKEN")
+      placeholderText: section.vault.t("Variable name, e.g. MYTOOL_TOKEN")
       text: section.vault.shellPluginVar
       onTextChanged: section.vault.shellPluginVar = text
       submitsForm: false
@@ -287,7 +285,7 @@ Column {
     Button {
       visible: tools.adding
       enabled: section.vault.shellPluginTool !== "" && Boolean(tools.picked)
-      text: Russian.translate(Omarchy.I18n.language, "Add")
+      text: section.vault.t("Add")
       iconText: "󰄬"
       fontFamily: section.panel.fontFamily
       fontSize: Style.font.bodySmall
@@ -357,7 +355,7 @@ Column {
   SshSectionHeader {
     panel: section.panel
     visible: section.vault.secretGrants.length > 0
-    text: Russian.translate(Omarchy.I18n.language, "ACTIVE SECRET APPROVALS")
+    text: section.vault.t("ACTIVE SECRET APPROVALS")
   }
 
   // A live grant answers without a card, so each is listed and revocable.
@@ -384,7 +382,7 @@ Column {
       Button {
         id: revoke
         anchors.verticalCenter: parent.verticalCenter
-        text: Russian.translate(Omarchy.I18n.language, "Revoke")
+        text: section.vault.t("Revoke")
         iconText: "󰩹"
         fontFamily: section.panel.fontFamily
         fontSize: Style.font.caption
@@ -395,7 +393,7 @@ Column {
 
   Button {
     visible: section.vault.secretGrants.length > 1
-    text: Russian.translate(Omarchy.I18n.language, "Revoke All Secret Approvals")
+    text: section.vault.t("Revoke All Secret Approvals")
     iconText: "󰩹"
     tooltipText: "Drop every live approval; the next request asks again"
     fontFamily: section.panel.fontFamily

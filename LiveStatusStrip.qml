@@ -3,8 +3,6 @@ import qs.Commons
 import qs.Commons as Commons
 import qs.Ui
 import "BitwardenModel.js" as Model
-import qs.Commons as Omarchy
-import "Russian.js" as Russian
 
 // What is still running while the vault is unlocked: an armed auto-type, a
 // secret waiting to be cleared from the clipboard, live SSH and secret
@@ -62,7 +60,7 @@ Column {
   Pill {
     visible: strip.vault.autoTypeItemId !== ""
     // The name is clipped so the countdown is never what gets elided.
-    label: Russian.translate(Omarchy.I18n.language, "Auto-type armed: ") + Model.plainLabel(Model.clipLabel(strip.vault.autoTypeArmedName || "login", 28))
+    label: strip.vault.t("Auto-type armed: ") + Model.plainLabel(Model.clipLabel(strip.vault.autoTypeArmedName || "login", 28))
       + " · " + strip.vault.autoTypeRemainingSec + "s"
     actionText: "Disarm"
     onTriggered: strip.vault.disarmAutoType()

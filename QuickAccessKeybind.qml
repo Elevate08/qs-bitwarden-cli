@@ -3,8 +3,6 @@ import qs.Commons
 import qs.Commons as Commons
 import qs.Ui
 import "BitwardenModel.js" as Model
-import qs.Commons as Omarchy
-import "Russian.js" as Russian
 
 // On the Settings > Quick Access & auto-type page: which key runs the quickAccess IPC,
 // registering one in ~/.config/hypr/bindings.lua (see "Auto-type keybinding"
@@ -29,7 +27,7 @@ Column {
 
   PanelSectionHeader {
     textFormat: Text.PlainText
-    text: Russian.translate(Omarchy.I18n.language, "QUICK ACCESS")
+    text: section.vault.t("QUICK ACCESS")
     foreground: section.panel.fg
     fontFamily: section.panel.fontFamily
   }
@@ -119,7 +117,7 @@ Column {
 
     Button {
       visible: section.vault.status === "unlocked"
-      text: Russian.translate(Omarchy.I18n.language, "Launch Quick Access")
+      text: section.vault.t("Launch Quick Access")
       iconText: "\u{F140B}"
       tooltipText: "Close the panel and open Quick Access"
       fontFamily: section.panel.fontFamily
@@ -129,7 +127,7 @@ Column {
 
     Button {
       visible: section.choosing && section.keybind.canRegister
-      text: Russian.translate(Omarchy.I18n.language, "Register Keybinding")
+      text: section.vault.t("Register Keybinding")
       iconText: "󰌌"
       tooltipText: "Add this key to " + Model.autoTypeBindingsDisplayPath() + " and reload Hyprland"
       fontFamily: section.panel.fontFamily
@@ -141,7 +139,7 @@ Column {
     // For bindings kept somewhere else; the line is not a secret.
     Button {
       visible: section.choosing
-      text: Russian.translate(Omarchy.I18n.language, "Copy Line")
+      text: section.vault.t("Copy Line")
       iconText: "󰆏"
       tooltipText: section.chordCheck.line !== "" ? section.chordCheck.line : "Type a valid key combination first"
       fontFamily: section.panel.fontFamily
@@ -153,7 +151,7 @@ Column {
     // Only the two lines this plugin wrote, exactly as it wrote them.
     Button {
       visible: section.keybind.bound && section.keybind.removable === true
-      text: Russian.translate(Omarchy.I18n.language, "Remove Keybinding")
+      text: section.vault.t("Remove Keybinding")
       iconText: "󰩹"
       tooltipText: "Delete the lines this plugin added to " + Model.autoTypeBindingsDisplayPath()
       fontFamily: section.panel.fontFamily

@@ -4,8 +4,6 @@ import Quickshell.Wayland
 import qs.Commons
 import qs.Commons as Commons
 import qs.Ui
-import qs.Commons as Omarchy
-import "Russian.js" as Russian
 
 // A centered card for a qs-bitwarden-run request (docs/secret-injection.md):
 // the program that asks, the command the values are for, and every item and
@@ -240,7 +238,7 @@ PanelWindow {
               Text {
                 textFormat: Text.PlainText
                 anchors.verticalCenter: parent.verticalCenter
-                text: Russian.translate(Omarchy.I18n.language, "Secret request")
+                text: popup.vault.t("Secret request")
                 color: popup.panel.fg
                 font.family: popup.panel.fontFamily
                 font.pixelSize: Style.font.body
@@ -274,7 +272,7 @@ PanelWindow {
 
             SshSectionHeader {
               panel: popup.panel
-              text: Russian.translate(Omarchy.I18n.language, "REQUEST")
+              text: popup.vault.t("REQUEST")
             }
 
             Text {
@@ -457,7 +455,7 @@ PanelWindow {
 
             SshSectionHeader {
               panel: popup.panel
-              text: Russian.translate(Omarchy.I18n.language, "REQUESTED BY")
+              text: popup.vault.t("REQUESTED BY")
             }
 
             Text {
@@ -498,7 +496,7 @@ PanelWindow {
                 panel: popup.panel
                 width: decisionRow.tileWidth
                 glyph: "󰅖"
-                label: Russian.translate(Omarchy.I18n.language, "Deny")
+                label: popup.vault.t("Deny")
                 tooltipText: "Refuse this request (Esc)"
                 focusable: true
                 Keys.forwardTo: [keyGuard]
@@ -509,7 +507,7 @@ PanelWindow {
                 panel: popup.panel
                 width: decisionRow.tileWidth
                 glyph: "󰄬"
-                label: Russian.translate(Omarchy.I18n.language, "Approve once")
+                label: popup.vault.t("Approve once")
                 tooltipText: decisionRow.picked ? "Give these values to this one request"
                   : "Pick an item for each name more than one item has"
                 enabled: popup.armed && decisionRow.picked

@@ -127,7 +127,7 @@ function qmlFiles(dir, out = []) {
 
 // Structural UI assertions can inspect the source text inside translated bindings.
 function sourceText(source) {
-  return source.replace(/Russian\.translate\(Omarchy\.I18n\.language, ("(?:[^"\\]|\\.)*")\)/g, "$1")
+  return source.replace(/\b[\w.]+\.t\(("(?:[^"\\]|\\.)*")\)/g, "$1")
 }
 
 module.exports = { sourceText, repoRoot, read, serviceFiles, qmlFiles, loadModule, readPluginSource, readView, viewFiles, functionBody, createSuite,

@@ -3,8 +3,6 @@ import qs.Commons
 import qs.Commons as Commons
 import qs.Ui
 import "BitwardenModel.js" as Model
-import qs.Commons as Omarchy
-import "Russian.js" as Russian
 
 // SCREEN: Watchtower, the vault health check (Alt+H, or the header's shield).
 // Lists the vault's findings by tab -- breached, reused and weak passwords,
@@ -31,7 +29,7 @@ Column {
   ScreenIntro {
     panel: screen.panel
     width: parent.width
-    title: Russian.translate(Omarchy.I18n.language, "Vault health")
+    title: screen.vault.t("Vault health")
     body: vault.watchtowerReport
       ? "Checked " + vault.watchtowerReport.scanned + " items on this machine. Reports name items, never their passwords."
       : "Checks your items on this machine for reused and weak passwords, expiring cards and websites without HTTPS."
@@ -42,7 +40,7 @@ Column {
     spacing: Style.space(8)
 
     Button {
-      text: Russian.translate(Omarchy.I18n.language, "Back (Esc)")
+      text: screen.vault.t("Back (Esc)")
       iconText: "󰁍"
       fontFamily: panel.fontFamily
       fontSize: Style.font.bodySmall
@@ -50,7 +48,7 @@ Column {
     }
 
     Button {
-      text: vault.watchtowerBusy ? Russian.translate(Omarchy.I18n.language, "Checking...") : "Check again"
+      text: vault.watchtowerBusy ? screen.vault.t("Checking...") : "Check again"
       iconText: "󰑐"
       fontFamily: panel.fontFamily
       fontSize: Style.font.bodySmall
@@ -128,7 +126,7 @@ Column {
       Button {
         id: breachCancel
         visible: vault.breachBusy
-        text: Russian.translate(Omarchy.I18n.language, "Cancel")
+        text: screen.vault.t("Cancel")
         iconText: "󰅖"
         fontFamily: panel.fontFamily
         fontSize: Style.font.bodySmall
@@ -266,7 +264,7 @@ Column {
             anchors.right: parent.right
             anchors.rightMargin: Style.space(4)
             anchors.verticalCenter: parent.verticalCenter
-            text: Russian.translate(Omarchy.I18n.language, "Rotate")
+            text: screen.vault.t("Rotate")
             iconText: "󰑓"
             fontFamily: panel.fontFamily
             fontSize: Style.font.caption

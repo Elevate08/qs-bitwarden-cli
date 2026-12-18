@@ -3,8 +3,6 @@ import qs.Commons
 import qs.Commons as Commons
 import qs.Ui
 import "BitwardenModel.js" as Model
-import qs.Commons as Omarchy
-import "Russian.js" as Russian
 
 // The SSH agent settings sections: what the agent is doing, then whether the
 // user's terminals reach it (routing). Neither gates the other. Stateless;
@@ -24,7 +22,7 @@ Column {
 
   SshSectionHeader {
     panel: section.panel
-    text: Russian.translate(Omarchy.I18n.language, "SSH AGENT STATUS")
+    text: section.vault.t("SSH AGENT STATUS")
   }
 
   Row {
@@ -56,7 +54,7 @@ Column {
   SshCaption {
     panel: section.panel
     visible: vault.sshAgentHelper.source !== ""
-    text: Russian.translate(Omarchy.I18n.language, "Using ") + Model.sshAgentHelperSourceLabel(vault.sshAgentHelper.source)
+    text: section.vault.t("Using ") + Model.sshAgentHelperSourceLabel(vault.sshAgentHelper.source)
       + (vault.sshAgentHelper.checksum === "match" ? " (checksum verified)" : "")
     color: vault.sshAgentHelper.source === "development" ? panel.urgent : panel.dim
   }
@@ -73,7 +71,7 @@ Column {
   SshCaption {
     panel: section.panel
     visible: vault.sshAgentVersion !== ""
-    text: Russian.translate(Omarchy.I18n.language, "Helper version ") + vault.sshAgentVersion
+    text: section.vault.t("Helper version ") + vault.sshAgentVersion
   }
 
   // The most likely reason a healthy agent goes unused. Judged by the routing
@@ -90,7 +88,7 @@ Column {
 
   SshSectionHeader {
     panel: section.panel
-    text: Russian.translate(Omarchy.I18n.language, "CLIENT ROUTING")
+    text: section.vault.t("CLIENT ROUTING")
   }
 
   SshCaption {
@@ -140,7 +138,7 @@ Column {
 
     Button {
       visible: !vault.uwsmConfirmPending && vault.uwsmFragment.state !== "managed"
-      text: Russian.translate(Omarchy.I18n.language, "Route SSH Clients Here")
+      text: section.vault.t("Route SSH Clients Here")
       iconText: "󰌘"
       tooltipText: "Write " + Model.uwsmFragmentDisplayPath() + " so the next login points SSH clients at this agent"
       fontFamily: panel.fontFamily
@@ -151,7 +149,7 @@ Column {
 
     Button {
       visible: vault.uwsmConfirmPending
-      text: Russian.translate(Omarchy.I18n.language, "Yes, Replace It")
+      text: section.vault.t("Yes, Replace It")
       iconText: "󰄬"
       fontFamily: panel.fontFamily
       fontSize: Style.font.bodySmall
@@ -161,7 +159,7 @@ Column {
 
     Button {
       visible: vault.uwsmConfirmPending
-      text: Russian.translate(Omarchy.I18n.language, "Cancel")
+      text: section.vault.t("Cancel")
       iconText: "󰅘"
       fontFamily: panel.fontFamily
       fontSize: Style.font.bodySmall
@@ -170,7 +168,7 @@ Column {
 
     Button {
       visible: !vault.uwsmConfirmPending && vault.uwsmFragment.removable
-      text: Russian.translate(Omarchy.I18n.language, "Remove Routing File")
+      text: section.vault.t("Remove Routing File")
       iconText: "󰩹"
       tooltipText: "Delete " + Model.uwsmFragmentDisplayPath()
       fontFamily: panel.fontFamily
@@ -188,7 +186,7 @@ Column {
   SshSectionHeader {
     panel: section.panel
     visible: vault.sshGrants.length > 0
-    text: Russian.translate(Omarchy.I18n.language, "ACTIVE APPROVALS")
+    text: section.vault.t("ACTIVE APPROVALS")
   }
 
   // Live grants sign without prompting, so each is listed and revocable.
@@ -212,7 +210,7 @@ Column {
 
       Button {
         anchors.verticalCenter: parent.verticalCenter
-        text: Russian.translate(Omarchy.I18n.language, "Revoke")
+        text: section.vault.t("Revoke")
         iconText: "󰩹"
         fontFamily: panel.fontFamily
         fontSize: Style.font.caption
@@ -223,7 +221,7 @@ Column {
 
   Button {
     visible: vault.sshGrants.length > 1
-    text: Russian.translate(Omarchy.I18n.language, "Revoke All Approvals")
+    text: section.vault.t("Revoke All Approvals")
     iconText: "󰩹"
     tooltipText: "Drop every live approval; the next signature asks again"
     fontFamily: panel.fontFamily

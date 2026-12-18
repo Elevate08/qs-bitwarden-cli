@@ -185,8 +185,8 @@ check("the pinned settings row is inset to match its rows",
 // Heading rows carry no description and no zeroLabel, and QML evaluates the
 // bindings of invisible items, so these ran for every heading in the list.
 check("bindings that also run for heading rows tolerate the missing fields",
-  /Russian\.translate\(Omarchy\.I18n\.language, modelData\.description \|\| ""\)/.test(panelSrc)
-    && /Russian\.translate\(Omarchy\.I18n\.language, modelData\.zeroLabel \|\| ""\)/.test(panelSrc),
+  /root\.t\(modelData\.description \|\| ""\)/.test(panelSrc)
+    && /root\.t\(modelData\.zeroLabel \|\| ""\)/.test(panelSrc),
   "undefined reaching a QString property is a warning on every frame")
 
 // A row is one short line; what else there is to know (`details`) is behind
@@ -194,7 +194,7 @@ check("bindings that also run for heading rows tolerate the missing fields",
 const wordy = require("./harness").loadModule().SETTINGS_SCHEMA
   .filter(e => e.description.length > 70 || e.label.length > 40).map(e => e.key)
 check("every setting is described in one short line, with the rest behind its info icon",
-  wordy.length === 0 && /details: Russian\.translate\(Omarchy\.I18n\.language, modelData\.details \|\| ""\)/.test(panelSrc), `too long: [${wordy}]`)
+  wordy.length === 0 && /details: root\.t\(modelData\.details \|\| ""\)/.test(panelSrc), `too long: [${wordy}]`)
 
 // --- the auto-type keybinding row -----------------------------------------------
 

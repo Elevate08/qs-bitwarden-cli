@@ -3,8 +3,6 @@ import qs.Commons
 import qs.Commons as Commons
 import qs.Ui
 import "BitwardenModel.js" as Model
-import qs.Commons as Omarchy
-import "Russian.js" as Russian
 
 // The first step of an SSH request when the vault is locked. Uses the shared
 // UnlockForm so the popup cannot drift from the panel lock screen.
@@ -158,7 +156,7 @@ Column {
   SshCaption {
     panel: screen.panel
     visible: screen.vault.status === "unauthenticated"
-    text: Russian.translate(Omarchy.I18n.language, "Sign in from the Bitwarden panel before using vault SSH keys.")
+    text: screen.vault.t("Sign in from the Bitwarden panel before using vault SSH keys.")
     color: screen.panel.urgent
     horizontalAlignment: Text.AlignHCenter
   }
@@ -168,7 +166,7 @@ Column {
     spacing: Style.space(8)
 
     Button {
-      text: Russian.translate(Omarchy.I18n.language, "Not now")
+      text: screen.vault.t("Not now")
       iconText: "󰅖"
       tooltipText: "Refuse this request (Esc)"
       fontFamily: screen.panel.fontFamily
@@ -179,7 +177,7 @@ Column {
 
     Button {
       visible: screen.vault.sshUnlockPendingCount > 1
-      text: Russian.translate(Omarchy.I18n.language, "Deny all (") + screen.vault.sshUnlockPendingCount + ")"
+      text: screen.vault.t("Deny all (") + screen.vault.sshUnlockPendingCount + ")"
       iconText: "󰅙"
       fontFamily: screen.panel.fontFamily
       fontSize: Style.font.bodySmall

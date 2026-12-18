@@ -1,8 +1,6 @@
 import QtQuick
 import qs.Commons
 import qs.Ui
-import qs.Commons as Omarchy
-import "Russian.js" as Russian
 
 // A form field for a secret that cannot be changed once it leaks (a card
 // number or code, an SSN, a passport or license number, a TOTP seed): masked
@@ -15,6 +13,9 @@ LineField {
 
   property bool revealed: false
   property string iconFontFamily: Style.font.family
+  // The eye's tooltips, translated by the parent.
+  property string hideText: "Hide"
+  property string showText: "Show"
 
   password: !revealed
   inputMethodHints: Qt.ImhSensitiveData | Qt.ImhNoPredictiveText | Qt.ImhNoAutoUppercase
@@ -31,7 +32,7 @@ LineField {
     anchors.rightMargin: Style.space(3)
     anchors.verticalCenter: parent.verticalCenter
     iconText: field.revealed ? "󰈉" : "󰈈"
-    tooltipText: field.revealed ? Russian.translate(Omarchy.I18n.language, "Hide") : Russian.translate(Omarchy.I18n.language, "Show")
+    tooltipText: field.revealed ? field.hideText : field.showText
     fontFamily: field.iconFontFamily
     onClicked: field.revealed = !field.revealed
   }

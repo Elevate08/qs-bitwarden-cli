@@ -23,6 +23,18 @@ Item {
   property bool privateHost: false
 
   // -------------------------------------------------------------------------
+  // Language
+  // -------------------------------------------------------------------------
+
+  // The plugin's strings in the language picked under Setup > Region >
+  // Language, from i18n/<code>.json. Keys are the English text, so a string a
+  // catalog lacks shows in English. Views call vault.t("...") inside bindings
+  // so a language switch re-renders them; tn() picks a plural form.
+  readonly property Translations strings: Translations { directory: Qt.resolvedUrl("i18n") }
+  function t(key, fallback) { return strings.t(key, fallback) }
+  function tn(key, count, fallback) { return strings.tn(key, count, fallback) }
+
+  // -------------------------------------------------------------------------
   // Views
   // -------------------------------------------------------------------------
 

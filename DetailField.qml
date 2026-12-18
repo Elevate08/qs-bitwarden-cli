@@ -27,6 +27,11 @@ Column {
   property string copyIcon: "󰈙"
   // Just copied: the field is tinted and says so.
   property bool copied: false
+  // Words the parent translates: the copied badge and the eye's tooltips,
+  // where %1 is the field's copy label.
+  property string copiedText: "Copied"
+  property string hideTemplate: "Hide %1"
+  property string revealTemplate: "Reveal %1"
 
   signal copyRequested()
   signal revealToggled()
@@ -81,14 +86,14 @@ Column {
 
         CopiedBadge {
           visible: root.copied
+          text: root.copiedText
           font.family: root.fontFamily
         }
 
         PanelActionButton {
           visible: root.sensitive
           iconText: root.revealed ? "󰈉" : "󰈈"
-          tooltipText: Model.plainLabel((root.revealed ? "Hide " : "Reveal ")
-            + root.copyLabel.toLowerCase()
+          tooltipText: Model.plainLabel((root.revealed ? root.hideTemplate : root.revealTemplate).arg(root.copyLabel.toLowerCase())
             + (root.revealHint === "" ? "" : " (" + root.revealHint + ")"))
           fontFamily: root.fontFamily
           onClicked: root.revealToggled()

@@ -3,8 +3,6 @@ import qs.Commons
 import qs.Commons as Commons
 import qs.Ui
 import "BitwardenModel.js" as Model
-import qs.Commons as Omarchy
-import "Russian.js" as Russian
 
 // Item-form custom fields. Bitwarden fixes a field's type when it is added;
 // the value control then follows that type (text, masked, checkbox, or linked
@@ -20,7 +18,7 @@ Column {
   spacing: Style.space(7)
 
   PanelSectionHeader {
-    text: Russian.translate(Omarchy.I18n.language, "CUSTOM FIELDS")
+    text: editor.vault.t("CUSTOM FIELDS")
     textFormat: Text.PlainText
     foreground: editor.panel.fg
     fontFamily: editor.panel.fontFamily
@@ -89,7 +87,7 @@ Column {
 
         Text {
           textFormat: Text.PlainText
-          text: Russian.translate(Omarchy.I18n.language, "EDIT FIELD LABEL")
+          text: editor.vault.t("EDIT FIELD LABEL")
           color: editor.panel.dim
           font.family: editor.panel.fontFamily
           font.pixelSize: Style.font.caption
@@ -98,7 +96,7 @@ Column {
 
         LineField {
           width: parent.width
-          placeholderText: Russian.translate(Omarchy.I18n.language, "Field label")
+          placeholderText: editor.vault.t("Field label")
           text: editor.vault.formCustomFieldLabelDraft
           onTextChanged: editor.vault.formCustomFieldLabelDraft = text
           submitsForm: false
@@ -110,7 +108,7 @@ Column {
           spacing: Style.space(5)
 
           Button {
-            text: Russian.translate(Omarchy.I18n.language, "Save label")
+            text: editor.vault.t("Save label")
             iconText: "󰄬"
             selected: true
             accent: Commons.Color.accent
@@ -121,7 +119,7 @@ Column {
           }
 
           Button {
-            text: Russian.translate(Omarchy.I18n.language, "Cancel")
+            text: editor.vault.t("Cancel")
             fontFamily: editor.panel.fontFamily
             fontSize: Style.font.caption
             onClicked: editor.vault.cancelCustomFieldLabelEdit()
@@ -144,7 +142,7 @@ Column {
         visible: !fieldRow.editingLabel
           && (Number(fieldRow.modelData.type) === 0 || Number(fieldRow.modelData.type) === 1)
         width: parent.width
-        placeholderText: Number(fieldRow.modelData.type) === 1 ? Russian.translate(Omarchy.I18n.language, "Hidden value") : Russian.translate(Omarchy.I18n.language, "Value")
+        placeholderText: Number(fieldRow.modelData.type) === 1 ? editor.vault.t("Hidden value") : editor.vault.t("Value")
         password: Number(fieldRow.modelData.type) === 1 && !fieldRow.hiddenRevealed
         // A hidden field is a secret: kept from input methods while shown too.
         inputMethodHints: Number(fieldRow.modelData.type) === 1
@@ -163,7 +161,7 @@ Column {
           anchors.rightMargin: Style.space(3)
           anchors.verticalCenter: parent.verticalCenter
           iconText: fieldRow.hiddenRevealed ? "󰈉" : "󰈈"
-          tooltipText: fieldRow.hiddenRevealed ? Russian.translate(Omarchy.I18n.language, "Hide value") : Russian.translate(Omarchy.I18n.language, "Show value")
+          tooltipText: fieldRow.hiddenRevealed ? editor.vault.t("Hide value") : editor.vault.t("Show value")
           fontFamily: editor.panel.fontFamily
           onClicked: {
             fieldRow.hiddenRevealed = !fieldRow.hiddenRevealed
@@ -175,7 +173,7 @@ Column {
       Button {
         visible: !fieldRow.editingLabel && Number(fieldRow.modelData.type) === 2
         width: parent.width
-        text: fieldRow.booleanValue ? Russian.translate(Omarchy.I18n.language, "Checked") : Russian.translate(Omarchy.I18n.language, "Unchecked")
+        text: fieldRow.booleanValue ? editor.vault.t("Checked") : editor.vault.t("Unchecked")
         iconText: fieldRow.booleanValue ? "󰄲" : "󰄱"
         selected: fieldRow.booleanValue
         accent: Commons.Color.accent
@@ -233,7 +231,7 @@ Column {
 
   Button {
     visible: editor.vault.formPicker !== "customAdd"
-    text: Russian.translate(Omarchy.I18n.language, "Add custom field")
+    text: editor.vault.t("Add custom field")
     iconText: "\u{F0415}"
     fontFamily: editor.panel.fontFamily
     fontSize: Style.font.bodySmall
@@ -247,7 +245,7 @@ Column {
 
     Text {
       textFormat: Text.PlainText
-      text: Russian.translate(Omarchy.I18n.language, "FIELD TYPE")
+      text: editor.vault.t("FIELD TYPE")
       color: editor.panel.dim
       font.family: editor.panel.fontFamily
       font.pixelSize: Style.font.caption
@@ -259,21 +257,21 @@ Column {
       spacing: Style.space(5)
 
       Button {
-        text: Russian.translate(Omarchy.I18n.language, "Text")
+        text: editor.vault.t("Text")
         selected: editor.vault.formNewCustomFieldType === 0
         fontFamily: editor.panel.fontFamily
         fontSize: Style.font.caption
         onClicked: editor.vault.formNewCustomFieldType = 0
       }
       Button {
-        text: Russian.translate(Omarchy.I18n.language, "Hidden")
+        text: editor.vault.t("Hidden")
         selected: editor.vault.formNewCustomFieldType === 1
         fontFamily: editor.panel.fontFamily
         fontSize: Style.font.caption
         onClicked: editor.vault.formNewCustomFieldType = 1
       }
       Button {
-        text: Russian.translate(Omarchy.I18n.language, "Boolean")
+        text: editor.vault.t("Boolean")
         selected: editor.vault.formNewCustomFieldType === 2
         fontFamily: editor.panel.fontFamily
         fontSize: Style.font.caption
@@ -281,7 +279,7 @@ Column {
       }
       Button {
         visible: editor.vault.customFieldLinkedOptions(editor.vault.formTypeCode).length > 0
-        text: Russian.translate(Omarchy.I18n.language, "Linked")
+        text: editor.vault.t("Linked")
         selected: editor.vault.formNewCustomFieldType === 3
         fontFamily: editor.panel.fontFamily
         fontSize: Style.font.caption
@@ -295,7 +293,7 @@ Column {
 
       LineField {
         width: parent.width - addButton.width - Style.space(6)
-        placeholderText: Russian.translate(Omarchy.I18n.language, "Field label")
+        placeholderText: editor.vault.t("Field label")
         text: editor.vault.formNewCustomFieldName
         onTextChanged: editor.vault.formNewCustomFieldName = text
         submitsForm: false
@@ -304,7 +302,7 @@ Column {
 
       Button {
         id: addButton
-        text: Russian.translate(Omarchy.I18n.language, "Add")
+        text: editor.vault.t("Add")
         iconText: "\u{F0415}"
         selected: true
         accent: Commons.Color.accent
@@ -316,7 +314,7 @@ Column {
     }
 
     Button {
-      text: Russian.translate(Omarchy.I18n.language, "Cancel")
+      text: editor.vault.t("Cancel")
       fontFamily: editor.panel.fontFamily
       fontSize: Style.font.caption
       onClicked: {

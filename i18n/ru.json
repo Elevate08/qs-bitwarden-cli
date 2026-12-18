@@ -1,6 +1,4 @@
-.pragma library
-
-var strings = {
+{
   "  (current)": "  (текущая)",
   "ACTIVE APPROVALS": "АКТИВНЫЕ РАЗРЕШЕНИЯ",
   "ACTIVE SECRET APPROVALS": "АКТИВНЫЕ РАЗРЕШЕНИЯ НА СЕКРЕТЫ",
@@ -371,10 +369,4 @@ var strings = {
   "optional": "необязательно",
   "required": "обязательно",
   "seconds": "сек."
-}
-
-function translate(language, text) {
-  return language === "ru" && Object.prototype.hasOwnProperty.call(strings, text)
-    ? strings[text]
-    : text
 }

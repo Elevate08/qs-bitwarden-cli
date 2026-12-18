@@ -229,8 +229,9 @@ const vaultMembers = new Set([
 check("the vault has its members", vaultMembers.size > 600, String(vaultMembers.size))
 
 // Names both halves legitimately share: the registry the view talks to, and the
-// widget's own members the vault mirrors.
-const shared = new Set(["root", "open", "close", "toggle", "opened", "settings", "setting", "shell", "presenter",
+// widget's own members the vault mirrors. t and tn, the vault's translation
+// calls, are also short names of the view's own locals.
+const shared = new Set(["t", "tn", "root", "open", "close", "toggle", "opened", "settings", "setting", "shell", "presenter",
   "privateHost", "views", "viewCount", "attachView", "detachView", "updateSettings", "live", "started",
   "focusedScreen", "eachView", "nullPresenter"])
 
