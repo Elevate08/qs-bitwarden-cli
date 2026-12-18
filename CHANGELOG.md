@@ -11,6 +11,9 @@
   the `nodejs-lts-jod` the CLI needs. The Dependencies table says how each one
   is installed, or that Omarchy ships it. The plugin's own setup screen is
   unchanged.
+- **serde_json 1.0.157.** All four helpers are rebuilt with serde_json 1.0.157
+  (from 1.0.154), which validates `RawValue` contents and avoids a stack
+  overflow on nested `RawValue` while deserializing.
 
 ### Fixed
 
