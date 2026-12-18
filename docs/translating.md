@@ -42,3 +42,9 @@ glued together, and put vault data in the highest-numbered placeholder.
 Counts use `tn("%1 items", n)` with the English forms added to
 `i18n/en.json`. `tests/localization.test.js` checks that every translation
 keeps its key's placeholders.
+
+`node tests/i18n-check.js` finds every key in the code and lists, per
+catalog, the keys it lacks, keys no code uses any more, lost placeholders and
+plural categories that differ from Omarchy's. Give it language codes to check
+only those, or `--keys` to print the full key set for a translator. It is not
+part of the test suite, because a missing key falls back to English.
