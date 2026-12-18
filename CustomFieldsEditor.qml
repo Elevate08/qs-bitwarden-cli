@@ -62,7 +62,10 @@ Column {
 
           Text {
             textFormat: Text.PlainText
-            text: editor.vault.customFieldTypeLabel(fieldRow.modelData.type) + " field"
+            text: Number(fieldRow.modelData.type) === 1 ? editor.vault.t("Hidden field")
+              : Number(fieldRow.modelData.type) === 2 ? editor.vault.t("Boolean field")
+              : Number(fieldRow.modelData.type) === 3 ? editor.vault.t("Linked field")
+              : editor.vault.t("Text field")
             color: editor.panel.dim
             font.family: editor.panel.fontFamily
             font.pixelSize: Style.font.caption
@@ -73,7 +76,9 @@ Column {
           id: editLabelButton
           anchors.verticalCenter: parent.verticalCenter
           iconText: "󰏫"
-          tooltipText: Model.plainLabel("Edit label for " + String(fieldRow.modelData.name || "custom field"))
+          tooltipText: Model.plainLabel(fieldRow.modelData.name
+            ? editor.vault.t("Edit label for %1").arg(String(fieldRow.modelData.name))
+            : editor.vault.t("Edit label for custom field"))
           fontFamily: editor.panel.fontFamily
           fontSize: Style.font.caption
           onClicked: editor.vault.beginCustomFieldLabelEdit(fieldRow.index)
@@ -129,7 +134,9 @@ Column {
 
           Button {
             iconText: "󰆴"
-            tooltipText: Model.plainLabel("Delete " + String(fieldRow.modelData.name || "custom field"))
+            tooltipText: Model.plainLabel(fieldRow.modelData.name
+              ? editor.vault.t("Delete %1").arg(String(fieldRow.modelData.name))
+              : editor.vault.t("Delete custom field"))
             fontFamily: editor.panel.fontFamily
             fontSize: Style.font.caption
             onClicked: editor.vault.removeFormCustomField(fieldRow.index)

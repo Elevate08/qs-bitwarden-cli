@@ -710,7 +710,7 @@ check("the popup moves from unlock to approval without changing windows",
   /SshUnlockScreen\s*\{/.test(popupSrc) && /SshApprovalScreen\s*\{/.test(popupSrc),
   "unlock and approval are not hosted by one popup")
 check("the popup unlock screen names who is asking and for what",
-  /is needed by " \+ request\.processName/.test(sshUnlockOnly)
+  /"%2 is needed by %1\."\.arg\(request\.processName\)\.arg\(request\.keyName\)/.test(sshUnlockOnly)
     && /is asking which SSH keys are available/.test(sshUnlockOnly),
   "the popup does not say what raised it")
 check("the popup can submit every configured unlock method",
@@ -869,7 +869,7 @@ check("deny all rejects active and queued requests",
   /function denyAllSshRequests\(\)[\s\S]{0,900}?sshPromptQueue[\s\S]{0,600}?sshUnlockQueue[\s\S]{0,600}?dismissSshApproval\(\)/.test(panelSrc),
   "denyAllSshRequests is missing or does not clear queues")
 check("approval screen displays 1 of N when multiple requests are queued",
-  /text:\s*"1 of "\s*\+\s*panel\.sshPendingCount/.test(approvalSrc),
+  /text:\s*"1 of %1"\.arg\(Commons\.I18n\.formatNumber\(panel\.sshPendingCount\)\)/.test(approvalSrc),
   "approval screen does not display queue counter")
 // The helper answers queued requests a new grant covers and withdraws their
 // prompts as "granted": answered, so it must never count toward the cooldown.
@@ -882,7 +882,7 @@ check("the approval decisions share one row, Deny first",
   /Row \{\s*id: decisionRow[\s\S]*?ChoiceTile \{\s*id: denyButton[\s\S]*?label: "Deny all[\s\S]*?label: "Approve once"[\s\S]*?grantShortLabel/.test(approvalSrc)
     && !/^\s*Button \{/m.test(approvalSrc), "")
 check("approval screen provides a Deny all button when multiple requests exist",
-  /label:\s*"Deny all \("\s*\+\s*panel\.sshPendingCount\s*\+\s*"\)"/.test(approvalSrc)
+  /label:\s*"Deny all \(%1\)"\.arg\(Commons\.I18n\.formatNumber\(panel\.sshPendingCount\)\)/.test(approvalSrc)
     && /onClicked: panel\.denyAllSshRequests\(\)/.test(approvalSrc),
   "approval screen is missing Deny all button")
 check("popup accepts Shift+Escape to deny all requests",

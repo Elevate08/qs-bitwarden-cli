@@ -31,6 +31,12 @@ TestCase {
 
   QtObject {
     id: fakeVault
+
+    // Translations: English, the catalog keys.
+
+    function t(key) { return key }
+
+    function tn(key, count) { return key }
     property string status: "locked"
     property string userEmail: "a@x"
     property bool isUnlocking: false

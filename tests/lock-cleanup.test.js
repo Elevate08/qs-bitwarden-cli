@@ -125,7 +125,7 @@ check("the ack is written to the monitor's stdin",
 // lockVault() against a stand-in: what it calls, and what it leaves the
 // status and screen as.
 function lockFixture(status) {
-  const v = { status, currentScreen: status === "unauthenticated" ? "login" : "main", sshAuthSurfaceActive: true,
+  const v = { t: s => s, status, currentScreen: status === "unauthenticated" ? "login" : "main", sshAuthSurfaceActive: true,
     fingerprintMessage: "stale", fingerprintError: "stale", flashed: [], calls: [] }
   for (const name of ["closeFilterGroup", "cancelAuthPrewarm", "clearClipboard", "requestBwLock",
     "requestSessionCredentialClear", "dropVaultState", "focusAppropriateField", "armPresenceUnlock"]) {

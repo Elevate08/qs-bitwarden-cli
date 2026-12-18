@@ -183,8 +183,8 @@ check("arming re-probes when the key is not known to be ready",
   /function armPresenceUnlock\(\)[\s\S]{0,500}?if \(fidoUnlock\) fidoUnlocker\.refresh\(\)/.test(rawService),
   "a key plugged in since the last probe must not be missed by the lock screen")
 check("a verified key says the vault is unlocking rather than asking again",
-  /message = "[^"]*Key verified"/.test(rawFidoUnlock)
-    && !/message = "[^"]*Key verified, unlocking/.test(rawFidoUnlock)
+  /message = "[^"]*"( \+ tr\(")?Key verified"/.test(rawFidoUnlock)
+    && !/message = "[^"]*"( \+ tr\(")?Key verified, unlocking/.test(rawFidoUnlock)
     && /readonly property bool fidoAuthorized: fidoUnlocker\.authorized/.test(rawService),
   "the button has to cover the gap between the touch and the unlock")
 // A key holds an abandoned request until its own presence timeout, so opening

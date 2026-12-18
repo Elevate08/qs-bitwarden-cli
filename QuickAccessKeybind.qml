@@ -107,7 +107,7 @@ Column {
 
   SshCaption {
     panel: section.panel
-    text: "A search box over the whole vault, centered on the focused monitor."
+    text: section.vault.t("A search box over the whole vault, centered on the focused monitor.")
   }
 
   // A Flow: which buttons show depends on the state.
@@ -119,7 +119,7 @@ Column {
       visible: section.vault.status === "unlocked"
       text: section.vault.t("Launch Quick Access")
       iconText: "\u{F140B}"
-      tooltipText: "Close the panel and open Quick Access"
+      tooltipText: section.vault.t("Close the panel and open Quick Access")
       fontFamily: section.panel.fontFamily
       fontSize: Style.font.bodySmall
       onClicked: section.vault.toggleQuickAccess()
@@ -129,7 +129,7 @@ Column {
       visible: section.choosing && section.keybind.canRegister
       text: section.vault.t("Register Keybinding")
       iconText: "󰌌"
-      tooltipText: "Add this key to " + Model.autoTypeBindingsDisplayPath() + " and reload Hyprland"
+      tooltipText: section.vault.t("Add this key to %1 and reload Hyprland").arg(Model.autoTypeBindingsDisplayPath())
       fontFamily: section.panel.fontFamily
       fontSize: Style.font.bodySmall
       enabled: section.chordCheck.ok && !section.vault.keybindBusy
@@ -141,7 +141,7 @@ Column {
       visible: section.choosing
       text: section.vault.t("Copy Line")
       iconText: "󰆏"
-      tooltipText: section.chordCheck.line !== "" ? section.chordCheck.line : "Type a valid key combination first"
+      tooltipText: section.chordCheck.line !== "" ? section.chordCheck.line : section.vault.t("Type a valid key combination first")
       fontFamily: section.panel.fontFamily
       fontSize: Style.font.bodySmall
       enabled: section.chordCheck.line !== ""
@@ -153,7 +153,7 @@ Column {
       visible: section.keybind.bound && section.keybind.removable === true
       text: section.vault.t("Remove Keybinding")
       iconText: "󰩹"
-      tooltipText: "Delete the lines this plugin added to " + Model.autoTypeBindingsDisplayPath()
+      tooltipText: section.vault.t("Delete the lines this plugin added to %1").arg(Model.autoTypeBindingsDisplayPath())
       fontFamily: section.panel.fontFamily
       fontSize: Style.font.bodySmall
       enabled: !section.vault.keybindBusy

@@ -110,7 +110,7 @@ function makePanel(items, detailItem) {
   const rec = name => (...args) => { calls.push([name, ...args]) }
   const vault = {
     items, detailItem: detailItem || null, selectedIndex: 0, showDeleteConfirm: false,
-    detailCard: null, detailIdentity: null,
+    detailCard: null, detailIdentity: null, t: s => s,
     copyPassword: rec("copyPassword"), copyUsername: rec("copyUsername"), copyTotpCode: rec("copyTotpCode"),
     openAndArm: rec("openAndArm"), toggleFavorite: rec("toggleFavorite"),
     openUrl: rec("openUrl"), openDetail: rec("openDetail"), copyToClipboard: rec("copyToClipboard"),

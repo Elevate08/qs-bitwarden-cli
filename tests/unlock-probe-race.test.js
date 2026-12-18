@@ -24,7 +24,7 @@ function bind(v, names) {
 function vault(extra) {
   const v = {}
   Object.assign(v, {
-    Model, Qt: { callLater: f => f() },
+    Model, t: s => s, Qt: { callLater: f => f() },
     status: "locked", sshAuthSurfaceActive: true, pinReady: true, isUnlocking: false,
     pinUnlockSubmitted: false, pinBusy: false, pinEntry: "123456", pinUnlockError: "",
     heldPinName: "", fingerprintAuthorized: false, fingerprintMessage: "", fingerprintError: "", secretTerminalRun: null,

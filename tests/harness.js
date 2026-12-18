@@ -5,6 +5,19 @@ const fs = require("fs")
 const path = require("path")
 
 const repoRoot = path.join(__dirname, "..")
+
+// QML's String.prototype.arg, for service code run here that fills a
+// translated message's lowest-numbered %N placeholder.
+if (!String.prototype.arg) {
+  Object.defineProperty(String.prototype, "arg", {
+    configurable: true, writable: true,
+    value: function(value) {
+      const nums = (String(this).match(/%\d+/g) || []).map(p => Number(p.slice(1)))
+      if (nums.length === 0) return String(this)
+      return String(this).replace(new RegExp("%" + Math.min(...nums) + "(?!\\d)", "g"), String(value))
+    }
+  })
+}
 const readFile = file => fs.readFileSync(path.join(repoRoot, file), "utf8")
 
 // Service.qml derives from ServiceCore.qml (the split keeps each file under the

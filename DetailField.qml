@@ -32,6 +32,11 @@ Column {
   property string copiedText: "Copied"
   property string hideTemplate: "Hide %1"
   property string revealTemplate: "Reveal %1"
+  property string largeTypeText: "Large Type"
+  // %1 is the shortcut hint and %2 the copy label, filled last because a
+  // custom field's label is vault data.
+  property string copyTemplate: "Copy %1"
+  property string copyHintTemplate: "Copy %2 (%1)"
 
   signal copyRequested()
   signal revealToggled()
@@ -102,15 +107,16 @@ Column {
         PanelActionButton {
           visible: root.sensitive
           iconText: "󰬴"
-          tooltipText: "Large Type"
+          tooltipText: root.largeTypeText
           fontFamily: root.fontFamily
           onClicked: root.largeTypeRequested()
         }
 
         PanelActionButton {
           iconText: root.copyIcon
-          tooltipText: Model.plainLabel("Copy " + root.copyLabel.toLowerCase()
-            + (root.shortcutHint === "" ? "" : " (" + root.shortcutHint + ")"))
+          tooltipText: Model.plainLabel(root.shortcutHint === ""
+            ? root.copyTemplate.arg(root.copyLabel.toLowerCase())
+            : root.copyHintTemplate.arg(root.shortcutHint).arg(root.copyLabel.toLowerCase()))
           fontFamily: root.fontFamily
           onClicked: root.copyRequested()
         }

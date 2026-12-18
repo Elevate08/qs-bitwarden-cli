@@ -24,9 +24,9 @@ Column {
   readonly property var bound: expanded ? Model.shellPluginCommandsFor(vault.shellPlugins.bindings, item.id) : []
   readonly property string suggested: expanded ? Model.shellPluginSuggest(item) : ""
   readonly property var snippets: !expanded ? [] : [
-    { title: ".ENV.SECRETS LINE", label: ".env line", text: Model.secretEnvLine(item, field, vault.items) },
+    { title: section.vault.t(".ENV.SECRETS LINE"), label: section.vault.t(".env line"), text: Model.secretEnvLine(item, field, vault.items) },
     { title: section.vault.t("MCP SERVER"), label: section.vault.t("MCP snippet"), text: Model.secretMcpSnippet(item, field, vault.items) },
-    { title: section.vault.t("BW:// REFERENCE"), label: "bw:// reference", text: Model.secretReferenceUri(item, field, vault.items) }
+    { title: section.vault.t("BW:// REFERENCE"), label: section.vault.t("bw:// reference"), text: Model.secretReferenceUri(item, field, vault.items) }
   ]
 
   visible: item !== null
@@ -34,7 +34,7 @@ Column {
   spacing: Style.space(6)
 
   Button {
-    text: section.vault.t("Use in CLI, .env & MCP ") + (section.expanded ? "▾" : "▸")
+    text: section.vault.t("Use in CLI, .env & MCP %1").arg(section.expanded ? "▾" : "▸")
     fontFamily: section.panel.fontFamily
     fontSize: Style.font.bodySmall
     onClicked: section.vault.toggleSecretSnippets(section.item.id)
@@ -59,7 +59,7 @@ Column {
         panel: section.panel
         anchors.verticalCenter: parent.verticalCenter
         width: parent.width - unbind.width - parent.spacing
-        text: section.vault.t("Bound to ") + boundRow.modelData
+        text: section.vault.t("Bound to %1").arg(boundRow.modelData)
         color: section.panel.fg
       }
 
@@ -76,7 +76,7 @@ Column {
 
   Button {
     visible: section.suggested !== "" && section.bound.indexOf(section.suggested) === -1
-    text: section.vault.t("Wrap ") + section.suggested + " with this item"
+    text: section.vault.t("Wrap %1 with this item").arg(section.suggested)
     iconText: "󰌘"
     bordered: true
     fontFamily: section.panel.fontFamily
@@ -95,7 +95,7 @@ Column {
       delegate: Button {
         required property var modelData
         text: modelData.id
-        tooltipText: section.vault.t("Wrap ") + modelData.command + " with this item"
+        tooltipText: section.vault.t("Wrap %1 with this item").arg(modelData.command)
         bordered: true
         selected: section.bound.indexOf(modelData.command) >= 0
         fontFamily: section.panel.fontFamily
@@ -129,7 +129,9 @@ Column {
 
       delegate: Button {
         required property var modelData
-        text: modelData.label
+        // Custom fields are named by the vault; the others are words.
+        text: modelData.field.indexOf("custom:") === 0
+          ? section.vault.t("field: %1").arg(modelData.field.slice(7)) : section.vault.t(modelData.label)
         bordered: true
         selected: section.field === modelData.field
         fontFamily: section.panel.fontFamily

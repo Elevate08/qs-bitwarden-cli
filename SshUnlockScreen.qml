@@ -111,9 +111,10 @@ Column {
           var request = screen.vault.sshUnlockRequest
           if (!request) return ""
           if (request.keyName !== "") {
-            return request.keyName + " is needed by " + request.processName + "."
+            // The key's name is vault data, so it fills the last placeholder.
+            return screen.vault.t("%2 is needed by %1.").arg(request.processName).arg(request.keyName)
           }
-          return request.processName + " is asking which SSH keys are available."
+          return screen.vault.t("%1 is asking which SSH keys are available.").arg(request.processName)
         }
         horizontalAlignment: Text.AlignHCenter
         color: screen.panel.fg
@@ -133,8 +134,8 @@ Column {
           anchors.centerIn: parent
           width: parent.width - Style.space(24)
           text: screen.vault.status === "checking"
-            ? "Checking vault status..."
-            : Model.sshAgentLoadingNote()
+            ? screen.vault.t("Checking vault status...")
+            : screen.vault.t(Model.sshAgentLoadingNote())
           color: screen.panel.fg
           font.family: screen.panel.fontFamily
           font.pixelSize: Style.font.bodySmall
@@ -168,7 +169,7 @@ Column {
     Button {
       text: screen.vault.t("Not now")
       iconText: "󰅖"
-      tooltipText: "Refuse this request (Esc)"
+      tooltipText: screen.vault.t("Refuse this request (Esc)")
       fontFamily: screen.panel.fontFamily
       fontSize: Style.font.bodySmall
       focusable: true
@@ -177,7 +178,7 @@ Column {
 
     Button {
       visible: screen.vault.sshUnlockPendingCount > 1
-      text: screen.vault.t("Deny all (") + screen.vault.sshUnlockPendingCount + ")"
+      text: screen.vault.t("Deny all (%1)").arg(Commons.I18n.formatNumber(screen.vault.sshUnlockPendingCount))
       iconText: "󰅙"
       fontFamily: screen.panel.fontFamily
       fontSize: Style.font.bodySmall
@@ -190,7 +191,7 @@ Column {
     Text {
       textFormat: Text.PlainText
       anchors.verticalCenter: parent.verticalCenter
-      text: screen.vault.sshPromptRemainingSec + "s left"
+      text: screen.vault.t("%1s left").arg(Commons.I18n.formatNumber(screen.vault.sshPromptRemainingSec))
       color: screen.vault.sshPromptRemainingSec <= 5
         ? screen.panel.urgent : screen.panel.dim
       font.family: screen.panel.fontFamily

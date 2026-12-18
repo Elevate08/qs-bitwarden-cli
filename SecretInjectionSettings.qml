@@ -53,10 +53,11 @@ Column {
     panel: section.panel
     visible: section.vault.secretInjectionEnabled && section.vault.secretRunPath !== ""
       && section.vault.secretRunLink.message !== ""
-    text: (section.vault.secretRunLink.state === "installed"
-        ? "Command: " + Model.secretRunLinkDisplayPath()
+    text: (section.vault.secretRunHelper.source === "development"
+        ? section.vault.t("%1 (a local build, not the shipped one)") : "%1")
+      .arg(section.vault.secretRunLink.state === "installed"
+        ? section.vault.t("Command: %1").arg(Model.secretRunLinkDisplayPath())
         : section.vault.secretRunLink.message)
-      + (section.vault.secretRunHelper.source === "development" ? " (a local build, not the shipped one)" : "")
     color: section.vault.secretRunLink.state === "conflict" ? section.panel.urgent : section.panel.dim
   }
 
@@ -75,9 +76,9 @@ Column {
 
     Button {
       visible: section.vault.secretRunLink.installable
-      text: section.vault.secretRunLink.state === "stale" ? "Update PATH Link" : "Install on PATH"
+      text: section.vault.secretRunLink.state === "stale" ? section.vault.t("Update PATH Link") : section.vault.t("Install on PATH")
       iconText: "󰌘"
-      tooltipText: "Link " + Model.secretRunLinkDisplayPath() + " to this command"
+      tooltipText: section.vault.t("Link %1 to this command").arg(Model.secretRunLinkDisplayPath())
       fontFamily: section.panel.fontFamily
       fontSize: Style.font.bodySmall
       enabled: !section.vault.secretLinkBusy
@@ -88,7 +89,7 @@ Column {
       visible: section.vault.secretRunLink.removable
       text: section.vault.t("Remove from PATH")
       iconText: "󰩹"
-      tooltipText: "Delete the " + Model.secretRunLinkDisplayPath() + " link"
+      tooltipText: section.vault.t("Delete the %1 link").arg(Model.secretRunLinkDisplayPath())
       fontFamily: section.panel.fontFamily
       fontSize: Style.font.bodySmall
       enabled: !section.vault.secretLinkBusy
@@ -100,7 +101,7 @@ Column {
       iconText: "󰆏"
       fontFamily: section.panel.fontFamily
       fontSize: Style.font.bodySmall
-      onClicked: section.vault.copySetupSnippet(section.vault.secretRunPath, "Command path")
+      onClicked: section.vault.copySetupSnippet(section.vault.secretRunPath, section.vault.t("Command path"))
     }
   }
 
@@ -184,7 +185,7 @@ Column {
 
     Button {
       visible: tools.plugins.usable
-      text: tools.adding ? section.vault.t("Cancel") : "+ Add CLI tool"
+      text: tools.adding ? section.vault.t("Cancel") : section.vault.t("+ Add CLI tool")
       fontFamily: section.panel.fontFamily
       fontSize: Style.font.bodySmall
       onClicked: section.vault.openShellPluginPicker(!tools.adding)
@@ -200,7 +201,8 @@ Column {
 
         delegate: Button {
           required property string modelData
-          text: modelData
+          // The presets are command names; only "custom" is a word.
+          text: modelData === "custom" ? section.vault.t("custom") : modelData
           bordered: true
           selected: section.vault.shellPluginTool === modelData
           fontFamily: section.panel.fontFamily
@@ -236,7 +238,7 @@ Column {
     LineField {
       visible: tools.adding
       width: parent.width
-      placeholderText: section.vault.status === "unlocked" ? "Find the item that holds the key" : "Unlock the vault to pick an item"
+      placeholderText: section.vault.status === "unlocked" ? section.vault.t("Find the item that holds the key") : section.vault.t("Unlock the vault to pick an item")
       text: section.vault.shellPluginQuery
       onTextChanged: section.vault.shellPluginQuery = text
       submitsForm: false
@@ -272,7 +274,9 @@ Column {
 
         delegate: Button {
           required property var modelData
-          text: modelData.label
+          // Custom fields are named by the vault; the others are words.
+          text: modelData.field.indexOf("custom:") === 0
+            ? section.vault.t("field: %1").arg(modelData.field.slice(7)) : section.vault.t(modelData.label)
           bordered: true
           selected: section.vault.shellPluginField === modelData.field
           fontFamily: section.panel.fontFamily
@@ -316,9 +320,9 @@ Column {
           panel: section.panel
           anchors.verticalCenter: parent.verticalCenter
           width: parent.width - (shellAction.visible ? shellAction.width + parent.spacing : 0)
-          text: "~/" + shellRow.modelData.file + (shellRow.connected ? ": connected"
-            : shellRow.modelData.state === "symlink" ? " is a symlink, so it is left alone: add the line yourself"
-            : ": not connected")
+          text: (shellRow.connected ? section.vault.t("%1: connected")
+            : shellRow.modelData.state === "symlink" ? section.vault.t("%1 is a symlink, so it is left alone: add the line yourself")
+            : section.vault.t("%1: not connected")).arg("~/" + shellRow.modelData.file)
         }
 
         Button {
@@ -326,8 +330,9 @@ Column {
           anchors.verticalCenter: parent.verticalCenter
           // Connected by a line the user wrote: nothing of ours to remove.
           visible: shellRow.modelData.state !== "connected"
-          text: shellRow.modelData.state === "ours" ? "Disconnect"
-            : shellRow.modelData.state === "available" ? "Connect to " + shellRow.modelData.shell : "Copy source line"
+          text: shellRow.modelData.state === "ours" ? section.vault.t("Disconnect")
+            : shellRow.modelData.state === "available" ? section.vault.t("Connect to %1").arg(shellRow.modelData.shell)
+            : section.vault.t("Copy source line")
           fontFamily: section.panel.fontFamily
           fontSize: Style.font.caption
           onClicked: {
@@ -341,8 +346,9 @@ Column {
 
     SshCaption {
       panel: section.panel
-      text: (tools.plugins.fish ? "fish loads the commands by itself. " : "")
-        + "Also adds bw-run <command>, which uses ./.env.secrets when there is one."
+      text: tools.plugins.fish
+        ? section.vault.t("fish loads the commands by itself. Also adds bw-run <command>, which uses ./.env.secrets when there is one.")
+        : section.vault.t("Also adds bw-run <command>, which uses ./.env.secrets when there is one.")
     }
   }
 
@@ -395,7 +401,7 @@ Column {
     visible: section.vault.secretGrants.length > 1
     text: section.vault.t("Revoke All Secret Approvals")
     iconText: "󰩹"
-    tooltipText: "Drop every live approval; the next request asks again"
+    tooltipText: section.vault.t("Drop every live approval; the next request asks again")
     fontFamily: section.panel.fontFamily
     fontSize: Style.font.bodySmall
     onClicked: section.vault.revokeSecretGrants()

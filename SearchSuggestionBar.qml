@@ -53,7 +53,8 @@ Flow {
         anchors.centerIn: parent
         width: Math.min(implicitWidth, pill.width - Style.space(16))
         elide: Text.ElideRight
-        text: pill.modelData.label
+        // Starters are the plugin's words; a completion can be a folder name.
+        text: pill.modelData.starter ? bar.vault.t(pill.modelData.label) : pill.modelData.label
         color: bar.panel.fg
         font.family: bar.panel.fontFamily
         font.pixelSize: Style.font.caption

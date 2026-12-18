@@ -48,7 +48,7 @@ const row = id => listed.find(i => i.id === id)
 
 function makeVault() {
   const v = {
-    Model, items: listed, status: "unlocked", vaultEpoch: 1, vaultHelperActive: true, currentScreen: "main",
+    Model, t: s => s, items: listed, status: "unlocked", vaultEpoch: 1, vaultHelperActive: true, currentScreen: "main",
     detailItem: null, revealedFields: {}, errorMessage: "", liveTotp: "", totpFollowupActive: false,
     totpCopyItemId: "", screenBeforeSshApproval: "main",
     repromptPending: false, repromptBusy: false, repromptItemId: "", repromptItemName: "", repromptError: "", repromptEpoch: -1, repromptVerifiedId: "", repromptActionId: "", repromptCallback: null,

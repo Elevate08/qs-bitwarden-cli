@@ -95,5 +95,7 @@ PanelWindow {
     panel: overlay.panel
     vault: overlay.vault
     active: overlay.open
+    LayoutMirroring.enabled: Commons.I18n.rightToLeft
+    LayoutMirroring.childrenInherit: true
   }
 }

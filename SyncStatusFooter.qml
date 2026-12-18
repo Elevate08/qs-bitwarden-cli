@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Layouts
 import qs.Commons
+import qs.Commons as Commons
 import qs.Ui
 
 // One line under the vault list and detail: the item count, when the vault last
@@ -37,7 +38,8 @@ Item {
       id: count
       // No "0 items" while the first list is still being read.
       visible: !(footer.vault.isLoading && footer.vault.items.length === 0)
-      text: footer.vault.items.length + (footer.vault.items.length === 1 ? " item" : " items")
+      text: footer.vault.tn("%1 items", footer.vault.items.length)
+        .arg(Commons.I18n.formatNumber(footer.vault.items.length))
         + (footer.vault.syncStatusText !== "" ? " · " : "")
     }
 
@@ -60,7 +62,7 @@ Item {
       PanelToolTip {
         visible: statusMouse.containsMouse
         // `r` syncs from the list only.
-        text: footer.vault.activeScreen === "main" ? "Click to sync now (r)" : "Click to sync now"
+        text: footer.vault.activeScreen === "main" ? footer.vault.t("Click to sync now (r)") : footer.vault.t("Click to sync now")
         fontFamily: footer.panel.fontFamily
       }
     }
@@ -74,7 +76,7 @@ Item {
       horizontalAlignment: Text.AlignRight
       elide: Text.ElideRight
       // `/` focuses the search box from the list only.
-      text: footer.vault.activeScreen === "main" ? "/ filter · Ctrl+K actions" : "Ctrl+K actions"
+      text: footer.vault.activeScreen === "main" ? footer.vault.t("/ filter · Ctrl+K actions") : footer.vault.t("Ctrl+K actions")
     }
   }
 }

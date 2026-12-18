@@ -28,6 +28,12 @@ TestCase {
 
   QtObject {
     id: fakeVault
+
+    // Translations: English, the catalog keys.
+
+    function t(key) { return key }
+
+    function tn(key, count) { return key }
     property string status: "unlocked"
     property var quickAccessKeybind: Model.quickAccessKeybindState(Model.parseAutoTypeKeybindInspection(
       "home=1\nbinds=[]\nrequires=1\nfile=present\n---\n"))

@@ -224,8 +224,8 @@ check("the plugin directory comes from the QML URL",
 const panel = sourceText(readPluginSource("Panel.qml"))
 check("the settings screen shows version, bw version and the notice",
   /text: "VERSION"/.test(panel) && /root\.pluginVersionLabel/.test(panel) && /dependencies\.bwVersion/.test(panel)
-    && /"Update available: " \+ root\.updateAvailableVersion/.test(panel) && /runPluginUpdate\(\)/.test(panel))
+    && /"Update available: %1"\.arg\(root\.updateAvailableVersion\)/.test(panel) && /runPluginUpdate\(\)/.test(panel))
 check("with no terminal helper the command is shown instead",
-  /!root\.pluginUpdateCanLaunch/.test(panel) && /"Run: " \+ root\.pluginUpdateCommandText/.test(panel))
+  /!root\.pluginUpdateCanLaunch/.test(panel) && /"Run: %1"\.arg\(root\.pluginUpdateCommandText\)/.test(panel))
 
 done()

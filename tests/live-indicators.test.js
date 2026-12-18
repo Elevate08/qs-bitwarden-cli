@@ -78,7 +78,7 @@ function vault(extra) {
     "revokeAllSshGrants", "revokeSshGrant"]
   let timer = null
   const v = Object.assign({
-    Model, clearClipboardSec: 30, liveNowMs: 0, sensitiveClipboardLabel: "", sensitiveClipboardDeadlineMs: 0,
+    Model, t: s => s, clearClipboardSec: 30, liveNowMs: 0, sensitiveClipboardLabel: "", sensitiveClipboardDeadlineMs: 0,
     sshGrantsAnnounced: [], sshGrantTick: 0, detached: [], flashes: [], sent: [],
     autoTypeItemId: "", autoTypeArmEpoch: -1, autoTypeArmReprompt: false, autoTypeArmDeadlineMs: 0,
     autoTypeArmTimer: { stop() {} },
@@ -141,7 +141,7 @@ check("and a lock disarms", /disarmAutoType\(\)/.test(body("dropVaultSecrets")),
 check("removing the public files forgets their names", /sshProjectedKeys = \(\{\}\)/.test(body("clearSshPublicKeys")), "")
 check("both helper copies are counted too",
   /noteSensitiveCopy\(label\)/.test(body("copyDetailFieldNow"))
-    && /noteSensitiveCopy\("Password"\)/.test(body("copyPasswordNow")), "")
+    && /noteSensitiveCopy\(root\.t\("Password"\)\)/.test(body("copyPasswordNow")), "")
 
 // --- timers ----------------------------------------------------------------------------------------------
 

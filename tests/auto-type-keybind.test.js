@@ -510,7 +510,7 @@ check("the row draws the model's text, not its own",
   }
   const proc = () => ({ running: false, command: [], chord: "" })
   const v = make({
-    Model, autoTypeKeybind: Model.autoTypeKeybindState(null), autoTypeChordText: "", autoTypeKeybindBusy: false,
+    Model, t: s => s, autoTypeKeybind: Model.autoTypeKeybindState(null), autoTypeChordText: "", autoTypeKeybindBusy: false,
     autoTypeKeybindResult: null, autoTypeKeybindRecheck: false, autoTypeChordCheck: null,
     autoTypeKeybindInspectProc: proc(), autoTypeKeybindActionProc: proc(), flashes: [], detached: [],
     quickAccessKeybind: Model.quickAccessKeybindState(null), quickAccessChordText: "",

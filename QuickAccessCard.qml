@@ -392,7 +392,7 @@ BorderSurface {
 
             QaText {
               width: parent.width
-              text: row.modelData.name || "Untitled"
+              text: row.modelData.name || qa.vault.t("Untitled")
               color: row.current ? qa.accent : qa.fg
               font.pixelSize: Style.font.bodySmall
               font.bold: row.current
@@ -400,7 +400,7 @@ BorderSurface {
 
             QaText {
               width: parent.width
-              text: row.modelData.subtitle || Model.itemTypeLabel(row.modelData.type)
+              text: row.modelData.subtitle || qa.vault.t(Model.itemTypeLabel(row.modelData.type))
               color: qa.dim
               font.pixelSize: Style.font.caption
             }
@@ -416,7 +416,7 @@ BorderSurface {
             QaText {
               visible: Boolean(row.modelData.isSuggested || row.modelData.isRecent)
               anchors.verticalCenter: parent.verticalCenter
-              text: row.modelData.isSuggested ? "Suggested" : "Recent"
+              text: row.modelData.isSuggested ? qa.vault.t("Suggested") : qa.vault.t("Recent")
               color: qa.accent
               font.pixelSize: Style.font.caption
             }
@@ -446,7 +446,7 @@ BorderSurface {
         visible: qa.active && qa.vault.filteredItems.length === 0
         horizontalAlignment: Text.AlignHCenter
         wrapMode: Text.Wrap
-        text: qa.vault.isLoading && qa.vault.items.length === 0 ? "Loading the vault..." : qa.vault.emptyListMessage()
+        text: qa.vault.isLoading && qa.vault.items.length === 0 ? qa.vault.t("Loading the vault...") : qa.vault.emptyListMessage()
         color: qa.dim
         font.pixelSize: Style.font.bodySmall
       }
@@ -506,15 +506,15 @@ BorderSurface {
 
               QaText {
                 width: parent.width
-                text: qa.selected ? (qa.selected.name || "Untitled") : ""
+                text: qa.selected ? (qa.selected.name || qa.vault.t("Untitled")) : ""
                 font.pixelSize: Style.font.title
                 font.bold: true
               }
 
               QaText {
                 width: parent.width
-                text: qa.selected ? Model.itemTypeLabel(qa.selected.type)
-                  + (qa.asksPassword ? "  ·  asks for your master password" : "") : ""
+                text: qa.selected ? qa.vault.t(Model.itemTypeLabel(qa.selected.type))
+                  + (qa.asksPassword ? "  ·  " + qa.vault.t("asks for your master password") : "") : ""
                 color: qa.dim
                 font.pixelSize: Style.font.caption
               }
@@ -523,31 +523,31 @@ BorderSurface {
 
           QaField {
             visible: Boolean(qa.selected && qa.selected.username)
-            caption: "USERNAME"
+            caption: qa.vault.t("USERNAME")
             value: qa.selected ? String(qa.selected.username || "") : ""
 
             QaButton {
               iconText: "\u{F018F}"
-              tooltipText: "Copy username (Alt+U)"
+              tooltipText: qa.vault.t("Copy username (Alt+U)")
               onClicked: qa.vault.copyUsername(qa.selected)
             }
           }
 
           QaField {
             visible: qa.selectedHasPassword
-            caption: "PASSWORD"
+            caption: qa.vault.t("PASSWORD")
             monospace: true
             value: qa.previewReady ? qa.vault.shownSecret("password", qa.mask) : qa.mask
 
             QaButton {
               iconText: qa.previewReady && qa.vault.isFieldRevealed("password") ? "\u{F0209}" : "\u{F0208}"
-              tooltipText: qa.previewReady && qa.vault.isFieldRevealed("password") ? qa.vault.t("Hide password") : "Reveal password"
+              tooltipText: qa.previewReady && qa.vault.isFieldRevealed("password") ? qa.vault.t("Hide password") : qa.vault.t("Reveal password")
               enabled: qa.previewReady
               onClicked: qa.vault.toggleFieldReveal("password")
             }
             QaButton {
               iconText: "\u{F018F}"
-              tooltipText: "Copy password (Enter)"
+              tooltipText: qa.vault.t("Copy password (Enter)")
               onClicked: qa.vault.copyPassword(qa.selected)
             }
           }
@@ -560,22 +560,22 @@ BorderSurface {
             spacing: Style.space(4)
 
             QaField {
-              caption: "VERIFICATION CODE  ·  " + qa.vault.totpSecRemaining + "s"
+              caption: qa.vault.t("VERIFICATION CODE  ·  %1s").arg(Commons.I18n.formatNumber(qa.vault.totpSecRemaining))
               monospace: true
               value: !qa.previewReady || (qa.asksPassword && !qa.vault.isFieldRevealed("totp"))
                 ? "••• •••"
-                : (qa.vault.liveTotp ? qa.formatTotp(qa.vault.liveTotp) : "Loading...")
+                : (qa.vault.liveTotp ? qa.formatTotp(qa.vault.liveTotp) : qa.vault.t("Loading..."))
 
               QaButton {
                 visible: qa.asksPassword
                 iconText: qa.previewReady && qa.vault.isFieldRevealed("totp") ? "\u{F0209}" : "\u{F0208}"
-                tooltipText: "Reveal code"
+                tooltipText: qa.vault.t("Reveal code")
                 enabled: qa.previewReady
                 onClicked: qa.vault.toggleFieldReveal("totp")
               }
               QaButton {
                 iconText: "󰥔"
-                tooltipText: "Copy code (Alt+M)"
+                tooltipText: qa.vault.t("Copy code (Alt+M)")
                 onClicked: qa.vault.copyTotpCode(qa.selected)
               }
             }
@@ -590,60 +590,60 @@ BorderSurface {
 
           QaField {
             visible: Boolean(qa.selected && Number(qa.selected.typeCode) === 3)
-            caption: "CARD NUMBER"
+            caption: qa.vault.t("CARD NUMBER")
             monospace: true
             value: qa.previewReady ? qa.vault.shownSecret("cardNumber", qa.mask) : qa.mask
 
             QaButton {
               iconText: qa.previewReady && qa.vault.isFieldRevealed("cardNumber") ? "\u{F0209}" : "\u{F0208}"
-              tooltipText: "Reveal card number"
+              tooltipText: qa.vault.t("Reveal card number")
               enabled: qa.previewReady
               onClicked: qa.vault.toggleFieldReveal("cardNumber")
             }
             QaButton {
               iconText: "\u{F018F}"
-              tooltipText: "Copy card number"
+              tooltipText: qa.vault.t("Copy card number")
               enabled: qa.previewReady
-              onClicked: qa.vault.copyDetailField("cardNumber", "Card number")
+              onClicked: qa.vault.copyDetailField("cardNumber", qa.vault.t("Card number"))
             }
           }
 
           QaField {
             visible: Boolean(qa.previewReady && Number(qa.selected.typeCode) === 3 && qa.vault.detailCardExpiry !== "")
-            caption: "EXPIRES"
+            caption: qa.vault.t("EXPIRES")
             value: qa.previewReady ? qa.vault.detailCardExpiry : ""
           }
 
           QaField {
             visible: Boolean(qa.previewReady && Number(qa.selected.typeCode) === 4 && qa.vault.detailIdentityName !== "")
-            caption: "NAME"
+            caption: qa.vault.t("NAME")
             value: qa.previewReady ? qa.vault.detailIdentityName : ""
           }
 
           QaField {
             visible: Boolean(qa.selected && Number(qa.selected.typeCode) === 5 && qa.selected.fingerprint)
-            caption: "FINGERPRINT"
+            caption: qa.vault.t("FINGERPRINT")
             value: qa.selected ? String(qa.selected.fingerprint || "") : ""
           }
 
           QaField {
             visible: Boolean(qa.selected && Number(qa.selected.typeCode) !== 5 && qa.selected.hasNotes)
-            caption: "NOTES"
+            caption: qa.vault.t("NOTES")
             value: !qa.previewReady || !qa.vault.isFieldRevealed("notes")
-              ? (qa.asksPassword ? "Hidden: asks for your master password first" : "Hidden")
+              ? (qa.asksPassword ? qa.vault.t("Hidden: asks for your master password first") : qa.vault.t("Hidden"))
               : qa.vault.shownSecret("notes", "")
 
             QaButton {
               iconText: qa.previewReady && qa.vault.isFieldRevealed("notes") ? "\u{F0209}" : "\u{F0208}"
-              tooltipText: "Show notes"
+              tooltipText: qa.vault.t("Show notes")
               enabled: qa.previewReady
               onClicked: qa.vault.toggleFieldReveal("notes")
             }
             QaButton {
               iconText: "\u{F018F}"
-              tooltipText: "Copy notes"
+              tooltipText: qa.vault.t("Copy notes")
               enabled: qa.previewReady
-              onClicked: qa.vault.copyDetailField("notes", "Notes")
+              onClicked: qa.vault.copyDetailField("notes", qa.vault.t("Notes"))
             }
           }
 
@@ -679,7 +679,7 @@ BorderSurface {
                   anchors.right: parent.right
                   anchors.verticalCenter: parent.verticalCenter
                   iconText: "\u{F03CC}"
-                  tooltipText: index === 0 ? "Open website (Alt+W)" : "Open website"
+                  tooltipText: index === 0 ? qa.vault.t("Open website (Alt+W)") : qa.vault.t("Open website")
                   onClicked: {
                     qa.vault.noteRecentItem(qa.selected)
                     qa.vault.openUrl(String(modelData))
@@ -718,9 +718,9 @@ BorderSurface {
 
       QaText {
         width: parent.width
-        text: qa.vault.t("Enter copy  ·  Alt+U username  ·  Alt+M code  ·  Alt+W website")
-          + (qa.vault.autoTypeEnabled ? "  ·  Ctrl+C auto-type" : "")
-          + "  ·  Ctrl+K actions  ·  Esc close"
+        text: qa.vault.autoTypeEnabled
+          ? qa.vault.t("Enter copy  ·  Alt+U username  ·  Alt+M code  ·  Alt+W website  ·  Ctrl+C auto-type  ·  Ctrl+K actions  ·  Esc close")
+          : qa.vault.t("Enter copy  ·  Alt+U username  ·  Alt+M code  ·  Alt+W website  ·  Ctrl+K actions  ·  Esc close")
         color: qa.dim
         font.pixelSize: Style.font.caption
       }
@@ -764,7 +764,7 @@ BorderSurface {
 
           QaText {
             width: parent.width
-            text: "\u{F0AE7}  Actions"
+            text: "\u{F0AE7}  " + qa.vault.t("Actions")
             color: qa.accent
             font.pixelSize: Style.font.body
             font.bold: true
@@ -790,7 +790,7 @@ BorderSurface {
           QaText {
             visible: qa.paletteActions.length === 0
             width: parent.width
-            text: qa.paletteAll.length === 0 ? "This item has no actions." : "No matching action."
+            text: qa.paletteAll.length === 0 ? qa.vault.t("This item has no actions.") : qa.vault.t("No matching action.")
             color: qa.dim
             font.pixelSize: Style.font.bodySmall
           }
@@ -832,7 +832,7 @@ BorderSurface {
                 anchors.leftMargin: Style.space(10)
                 anchors.right: parent.right
                 anchors.rightMargin: Style.space(10)
-                text: modelData.label
+                text: qa.vault.t(modelData.label)
                 color: cursored ? qa.accent : qa.fg
                 font.pixelSize: Style.font.bodySmall
                 font.bold: cursored

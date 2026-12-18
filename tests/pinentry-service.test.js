@@ -20,7 +20,7 @@ const names = ["requestPinentry", "onPinentryExited", "beginPinentry", "hideForP
 
 function makeVault(extra) {
   const v = {
-    Model, Qt: { callLater: f => f() },
+    Model, t: s => s, tn: s => s, Qt: { callLater: f => f() },
     usePinentry: true, pinentryMissing: false, pinentryDeclined: false, vaultHelperActive: true,
     // As Service.qml binds them.
     get vaultHelperState() { return this.vaultHelperActive ? "active" : "stopped" },

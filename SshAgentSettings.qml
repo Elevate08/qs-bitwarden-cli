@@ -54,8 +54,9 @@ Column {
   SshCaption {
     panel: section.panel
     visible: vault.sshAgentHelper.source !== ""
-    text: section.vault.t("Using ") + Model.sshAgentHelperSourceLabel(vault.sshAgentHelper.source)
-      + (vault.sshAgentHelper.checksum === "match" ? " (checksum verified)" : "")
+    text: (vault.sshAgentHelper.checksum === "match"
+        ? section.vault.t("Using %1 (checksum verified)") : section.vault.t("Using %1"))
+      .arg(section.vault.t(Model.sshAgentHelperSourceLabel(vault.sshAgentHelper.source)))
     color: vault.sshAgentHelper.source === "development" ? panel.urgent : panel.dim
   }
 
@@ -71,7 +72,7 @@ Column {
   SshCaption {
     panel: section.panel
     visible: vault.sshAgentVersion !== ""
-    text: section.vault.t("Helper version ") + vault.sshAgentVersion
+    text: section.vault.t("Helper version %1").arg(vault.sshAgentVersion)
   }
 
   // The most likely reason a healthy agent goes unused. Judged by the routing
@@ -117,9 +118,10 @@ Column {
   SshCaption {
     panel: section.panel
     visible: vault.uwsmConfirmPending
-    text: "This will make Bitwarden your session's SSH agent at the next login, replacing "
-      + (vault.sshRouting.owner !== "" ? vault.sshRouting.owner : "the one you have now")
-      + ". Continue?"
+    text: vault.sshRouting.owner !== ""
+      ? section.vault.t("This will make Bitwarden your session's SSH agent at the next login, replacing %1. Continue?")
+        .arg(vault.sshRouting.owner)
+      : section.vault.t("This will make Bitwarden your session's SSH agent at the next login, replacing the one you have now. Continue?")
     color: panel.urgent
   }
 
@@ -140,7 +142,7 @@ Column {
       visible: !vault.uwsmConfirmPending && vault.uwsmFragment.state !== "managed"
       text: section.vault.t("Route SSH Clients Here")
       iconText: "󰌘"
-      tooltipText: "Write " + Model.uwsmFragmentDisplayPath() + " so the next login points SSH clients at this agent"
+      tooltipText: section.vault.t("Write %1 so the next login points SSH clients at this agent").arg(Model.uwsmFragmentDisplayPath())
       fontFamily: panel.fontFamily
       fontSize: Style.font.bodySmall
       enabled: !vault.uwsmBusy
@@ -170,7 +172,7 @@ Column {
       visible: !vault.uwsmConfirmPending && vault.uwsmFragment.removable
       text: section.vault.t("Remove Routing File")
       iconText: "󰩹"
-      tooltipText: "Delete " + Model.uwsmFragmentDisplayPath()
+      tooltipText: section.vault.t("Delete %1").arg(Model.uwsmFragmentDisplayPath())
       fontFamily: panel.fontFamily
       fontSize: Style.font.bodySmall
       enabled: !vault.uwsmBusy
@@ -223,7 +225,7 @@ Column {
     visible: vault.sshGrants.length > 1
     text: section.vault.t("Revoke All Approvals")
     iconText: "󰩹"
-    tooltipText: "Drop every live approval; the next signature asks again"
+    tooltipText: section.vault.t("Drop every live approval; the next signature asks again")
     fontFamily: panel.fontFamily
     fontSize: Style.font.bodySmall
     onClicked: vault.revokeAllSshGrants()

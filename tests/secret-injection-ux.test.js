@@ -298,7 +298,7 @@ eq("several", Model.secretGrantsSummary([{ remainingSec: 24 }, { remainingSec: 2
 eq("the bar tooltip counts them", Model.liveStatusSummary(false, false, 0, 1), "1 secret approval")
 check("a grant makes something live", /liveGrantsActive \|\| secretGrants\.length > 0/.test(service), "")
 check("the strip shows them with Revoke all",
-  /label: Model\.secretGrantsSummary\(strip\.vault\.secretGrants\)\s+actionText: "Revoke all"\s+onTriggered: strip\.vault\.revokeSecretGrants\(\)/
+  /label: strip\.grantsSummary\(strip\.vault\.secretGrants, "%1 secret injection approvals · %2 left"\)\s+actionText: strip\.vault\.t\("Revoke all"\)\s+onTriggered: strip\.vault\.revokeSecretGrants\(\)/
     .test(read("LiveStatusStrip.qml")), "")
 
 done()

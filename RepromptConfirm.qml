@@ -112,7 +112,7 @@ Item {
       Text {
         textFormat: Text.PlainText
         width: parent.width
-        text: "\u{F033E}  Master password required"
+        text: "\u{F033E}  " + confirm.vault.t("Master password required")
         color: Commons.Color.accent
         font.family: confirm.panel.fontFamily
         font.pixelSize: Style.font.body
@@ -122,8 +122,9 @@ Item {
       Text {
         textFormat: Text.PlainText
         width: parent.width
-        text: (confirm.vault.repromptItemName ? confirm.vault.repromptItemName : "This item")
-          + " asks for your master password before its secrets are shown, copied or edited."
+        text: confirm.vault.repromptItemName
+          ? confirm.vault.t("%1 asks for your master password before its secrets are shown, copied or edited.").arg(confirm.vault.repromptItemName)
+          : confirm.vault.t("This item asks for your master password before its secrets are shown, copied or edited.")
         color: confirm.panel.fg
         font.family: confirm.panel.fontFamily
         font.pixelSize: Style.font.bodySmall

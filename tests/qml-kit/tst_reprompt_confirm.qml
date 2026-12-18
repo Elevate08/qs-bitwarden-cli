@@ -28,6 +28,12 @@ TestCase {
 
   QtObject {
     id: fakeVault
+
+    // Translations: English, the catalog keys.
+
+    function t(key) { return key }
+
+    function tn(key, count) { return key }
     property bool repromptPending: false
     property string repromptItemName: ""
     property string repromptError: ""

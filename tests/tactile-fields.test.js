@@ -95,7 +95,7 @@ for (const [what, key] of [["password", '"password"'], ["public key", '"publicKe
   check(`the ${what} box is clickable and marked`,
     view.includes(`copied: root.vault.isCopied(${key})`) && view.includes(`visible: root.vault.isCopied(${key})`))
 }
-check("URL rows copy as well as open", /tooltipText: "Copy URL"[\s\S]*?tooltipText: "Open in browser \(w\)"/.test(readView()))
+check("URL rows copy as well as open", /tooltipText: (?:root\.vault\.t\()?"Copy URL"[\s\S]*?tooltipText: (?:root\.vault\.t\()?"Open in browser \(w\)"/.test(readView()))
 check("SSH keys offer both copies",
   Model.itemActions({ typeCode: 5, publicKey: "k", fingerprint: "f" }, { screen: "detail" }).map(a => a.id).join()
     === "copyPublicKey,copyFingerprint,share")

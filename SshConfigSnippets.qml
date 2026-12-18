@@ -64,8 +64,8 @@ Column {
     visible: section.vault.sshAgentEnabled && section.pubPath === ""
     text: section.vault.sshExportError !== "" ? section.vault.sshExportError
       : section.item && section.vault.sshProjectedKeys[section.item.id]
-      ? "No setup snippet: this key's file path cannot be written into one safely."
-      : "Setup snippets appear once the SSH agent has loaded this key."
+      ? section.vault.t("No setup snippet: this key's file path cannot be written into one safely.")
+      : section.vault.t("Setup snippets appear once the SSH agent has loaded this key.")
   }
 
   Repeater {

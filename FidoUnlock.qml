@@ -70,8 +70,12 @@ Item {
   // The key's own timeout for an unanswered request is ~28.6 s.
   readonly property int noTouchMs: 20000
 
-  readonly property string touchMessage: "󰟵  Touch your FIDO2 key..."
-  readonly property string busyMessage: "󰟵  Your key is finishing an earlier request -- touch it to clear it, or wait a moment..."
+  readonly property string touchMessage: "󰟵  " + tr("Touch your FIDO2 key...")
+  readonly property string busyMessage: "󰟵  " + tr("Your key is finishing an earlier request -- touch it to clear it, or wait a moment...")
+
+  // The vault's translation of a message this shows. A message set when
+  // something happens keeps its language until the next one replaces it.
+  function tr(text) { return vault && typeof vault.t === "function" ? vault.t(text) : text }
 
   // After a touch and a successful read; the vault decides what to do.
   signal unlocked(string password)
@@ -147,11 +151,10 @@ Item {
 
   function unavailableReason() {
     if (probe.pinOnly) {
-      return "Your key's registration asks for its PIN as well as a touch, which vault unlock "
-        + "cannot collect yet. Use your master password."
+      return tr("Your key's registration asks for its PIN as well as a touch, which vault unlock cannot collect yet. Use your master password.")
     }
-    if (!probe.usable || probe.usable.length === 0) return "No registered FIDO2 key is plugged in."
-    return "This key is not set up for vault unlock. Set up FIDO2 unlock again."
+    if (!probe.usable || probe.usable.length === 0) return tr("No registered FIDO2 key is plugged in.")
+    return tr("This key is not set up for vault unlock. Set up FIDO2 unlock again.")
   }
 
   // -------------------------------------------------------------------------
@@ -273,13 +276,13 @@ Item {
       abandonedAtMs = 0
       authorized = false
       // The button shows "Unlocking..." by itself.
-      message = "󰟵  Key verified"
+      message = "󰟵  " + tr("Key verified")
       if (exitCode === codes.legacyUsed) {
         console.log("qs-bitwarden envelope: FIDO2 unlocked from the legacy entry; migration did not finish")
       }
       if (!out) {
         message = ""
-        failure = "The key answered but no password came back. Use your master password."
+        failure = tr("The key answered but no password came back. Use your master password.")
         return
       }
       vault.fidoFromEnvelope = exitCode === 0
@@ -294,8 +297,8 @@ Item {
       }
       message = ""
       failure = (Date.now() - startedAtMs) > noTouchMs
-        ? "No touch received. Touch your key again or use your master password."
-        : "Key not recognized. Touch it again or use your master password."
+        ? tr("No touch received. Touch your key again or use your master password.")
+        : tr("Key not recognized. Touch it again or use your master password.")
       return
     }
     if (exitCode === Model.legacyMigrationExitCodes().none) {
@@ -305,7 +308,7 @@ Item {
       return
     }
     message = ""
-    failure = "Could not read the stored password. Use your master password."
+    failure = tr("Could not read the stored password. Use your master password.")
     if (vault) vault.refreshEnvelope()
   }
 
@@ -339,7 +342,7 @@ Item {
     message = ""
     failure = String(reasonMessage === undefined || reasonMessage === null ? "" : reasonMessage)
     requestClear()
-    if (notify !== false && vault) vault.flashNotification("FIDO2 unlock forgotten")
+    if (notify !== false && vault) vault.flashNotification(tr("FIDO2 unlock forgotten"))
   }
 
   // State only: logout already cleared the keyring.
@@ -370,7 +373,7 @@ Item {
       // setting is shared (purgeQuickUnlockMethod() in Service.qml).
       legacyStored = false
       vault.purgeQuickUnlockMethod("fido")
-      vault.flashNotification("FIDO2 unlock forgotten")
+      vault.flashNotification(tr("FIDO2 unlock forgotten"))
     } else {
       refresh()
     }
@@ -393,7 +396,7 @@ Item {
   // Omarchy's enrollment, in a floating terminal (it prompts for sudo and a touch).
   function runOmarchySetup() {
     Quickshell.execDetached(Fido.fidoSetupCommand())
-    if (vault) vault.flashNotification("FIDO2 setup opened -- this screen updates itself")
+    if (vault) vault.flashNotification(tr("FIDO2 setup opened -- this screen updates itself"))
   }
 
   function abandonSetup() {
@@ -413,7 +416,7 @@ Item {
       return
     }
     if (!setupMaster) {
-      error = "Confirm your master password to enable FIDO2 unlock"
+      error = tr("Confirm your master password to enable FIDO2 unlock")
       return
     }
     var usable = probe.usable || []
@@ -427,7 +430,7 @@ Item {
     error = ""
     busy = true
     setupActive = true
-    message = "󰟵  Touch your FIDO2 key to finish..."
+    message = "󰟵  " + tr("Touch your FIDO2 key to finish...")
     startedAtMs = Date.now()
     vault.beginEpochOperation("fidoAdd")
     vault.addQuickUnlockMethodWith(typed, function(tool, account) {
@@ -446,8 +449,8 @@ Item {
       if (!ok) {
         var codes = Model.fidoExitCodes()
         if (why === "wrong-password" || why === "stale") error = vault.quickUnlockErrorText(why, "")
-        else if (code === codes.assert || code === codes.noSecret) error = "No touch received. Try again."
-        else error = "Could not enable FIDO2 unlock. Is the OS keyring available?"
+        else if (code === codes.assert || code === codes.noSecret) error = tr("No touch received. Try again.")
+        else error = tr("Could not enable FIDO2 unlock. Is the OS keyring available?")
         setupActive = true
         return
       }
@@ -456,7 +459,7 @@ Item {
       legacyStored = false
       requestClear()
       vault.writeSetting("fidoUnlock", true, "bool")
-      vault.flashNotification("FIDO2 unlock enabled")
+      vault.flashNotification(tr("FIDO2 unlock enabled"))
       vault.currentScreen = "settings"
     })
   }

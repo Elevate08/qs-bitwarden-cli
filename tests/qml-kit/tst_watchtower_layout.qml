@@ -26,6 +26,12 @@ TestCase {
 
   QtObject {
     id: fakeVault
+
+    // Translations: English, the catalog keys.
+
+    function t(key) { return key }
+
+    function tn(key, count) { return key }
     property string activeScreen: "watchtower"
     property string currentScreen: "watchtower"
     property var watchtowerReport: ({ scanned: 243 })

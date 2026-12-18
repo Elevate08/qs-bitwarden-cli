@@ -29,7 +29,7 @@ function fixture() {
     rotationSaving: false, lastSyncAt: 0,
     statusRefreshAfterItems: false, loadCalls: [], flashes: [], closedFilters: 0,
     dependencies: deps, listReadEarly: false, listReadMode: "", listReads: 0,
-    Model, authAttemptInFlight: () => false,
+    Model, t: s => s, authAttemptInFlight: () => false,
     beginInitialVaultLoad: (spinner, metadata) => c.loadCalls.push([spinner, metadata]),
     startVaultListRead: () => { c.listReads += 1; c.listProc.running = true },
     closeFilterGroup: () => c.closedFilters++,
@@ -464,7 +464,7 @@ const panel = sourceText(read("Panel.qml"))
 check("the panel shows only a user's sync",
   /readonly property bool userSyncing: root\.vault\.isSyncing && !root\.vault\.backgroundSync/.test(panel)
     && /if \(root\.userSyncing\) return "Syncing\.\.\."/.test(panel)
-    && /tooltipText: root\.userSyncing \? "Syncing\.\.\." : "Sync vault \(r\)"/.test(panel)
+    && /tooltipText: root\.userSyncing \? "Syncing\.\.\."\s+: [^\n]*"Sync vault \(r\)/.test(panel)
     && /enabled: !root\.userSyncing/.test(panel),
   "header text, tooltip and enabled must go through userSyncing")
 check("and reaches isSyncing nowhere else",

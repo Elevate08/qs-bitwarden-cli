@@ -310,7 +310,7 @@ ServiceCore {
     shellPluginFlash = made.message
     if (!made.ok) return false
     setShellPluginBindings(Model.shellPluginAdd(shellPlugins.bindings, made.binding))
-    shellPluginFlash = made.binding.command + " is wrapped. Open a new shell to use it."
+    shellPluginFlash = t("%1 is wrapped. Open a new shell to use it.").arg(made.binding.command)
     return true
   }
 
@@ -353,7 +353,7 @@ ServiceCore {
   // The file the line sources goes with it.
   function copyShellSourceLine() {
     if (secretInjectionEnabled && shellPlugins.usable) writeShellPlugins(false)
-    copySetupSnippet(Model.shellPluginSourceLine(), "Source line")
+    copySetupSnippet(Model.shellPluginSourceLine(), t("Source line"))
   }
 
   function onShellRcFinished(exitCode, stdout) {
@@ -1269,10 +1269,9 @@ ServiceCore {
   }
 
   function quickUnlockErrorText(why, fallback) {
-    if (why === "wrong-password") return "That is not your master password."
+    if (why === "wrong-password") return t("That is not your master password.")
     if (why === "stale") {
-      return "Your master password was changed and the stored copy has not caught up yet. "
-        + "Unlock once with a PIN, fingerprint or key you already have set up, then with your new password."
+      return t("Your master password was changed and the stored copy has not caught up yet. Unlock once with a PIN, fingerprint or key you already have set up, then with your new password.")
     }
     return fallback
   }
@@ -1451,7 +1450,7 @@ ServiceCore {
     saveAccountRegistry()
     for (var i = 0; i < noted.retired.length; i++) retireAccountSlot(noted.retired[i], true)
     if (noted.retired.length > 0) {
-      flashNotification("This account was already added; its older sign-in was replaced")
+      flashNotification(t("This account was already added; its older sign-in was replaced"))
     }
   }
 
@@ -1579,7 +1578,7 @@ ServiceCore {
   function beginAddAccount() {
     if (!canChangeAccount()) return
     if (accountsFull) {
-      errorMessage = "The panel keeps up to " + Model.maxAccounts() + " accounts. Log out of one to add another."
+      errorMessage = tn("The panel keeps up to %1 accounts. Log out of one to add another.", Model.maxAccounts()).arg(Model.maxAccounts())
       return
     }
     var slot = Model.slotForNewAccount(accountRegistry)
@@ -2078,7 +2077,7 @@ ServiceCore {
       var env = secret[1] === "Env"
       var text = env ? Model.secretEnvLine(item, secret[2], items) : Model.secretReferenceUri(item, secret[2], items)
       if (!text) return
-      copySetupSnippet(text, env ? ".env line" : "bw:// reference")
+      copySetupSnippet(text, env ? t(".env line") : t("bw:// reference"))
       if (closeOnCopy) closeQuickAccess()
       return
     }
@@ -2190,11 +2189,11 @@ ServiceCore {
     if (!item || !item.id || !detectedContext || !Model.isLoginItem(item)) return
     if (Model.isAssociated(associations, detectedContext, item.id)) {
       saveAssociations(Model.forgetAssociation(associations, detectedContext, item.id))
-      flashNotification("No longer suggested for " + detectedContext.displayName)
+      flashNotification(t("No longer suggested for %1").arg(detectedContext.displayName))
     } else {
       // Pinned: the one way a title's words are learned (Model.recordAssociation()).
       saveAssociations(Model.recordAssociation(associations, detectedContext, item.id, new Date().toISOString(), true))
-      flashNotification("Always suggested for " + detectedContext.displayName)
+      flashNotification(t("Always suggested for %1").arg(detectedContext.displayName))
     }
     if (activeWindowData) handleActiveWindowDetected(activeWindowData)
   }
@@ -2438,7 +2437,7 @@ ServiceCore {
       beginInitialVaultLoad(true, false)
       resetAutoLockTimer()
       focusAppropriateField()
-      flashNotification("Signed in from the terminal")
+      flashNotification(t("Signed in from the terminal"))
       return
     }
 
@@ -2713,12 +2712,12 @@ ServiceCore {
     if (loginSubmitted) return
     var code = String(loginDeviceCode || "").trim()
     if (!code) {
-      errorMessage = "Enter the code Bitwarden emailed you."
+      errorMessage = t("Enter the code Bitwarden emailed you.")
       Qt.callLater(function() { presenter.focusField("deviceCode") })
       return
     }
     if (!String(loginPassword || "")) {
-      errorMessage = "Your master password is needed again for this step."
+      errorMessage = t("Your master password is needed again for this step.")
       resetEmailLoginSecondFactor()
       Qt.callLater(function() { presenter.focusField("loginPass") })
       return
@@ -2804,10 +2803,10 @@ ServiceCore {
   }
 
   function emailLoginButtonText() {
-    if (logoutCleanupFailed) return "Retry Logout Cleanup"
-    if (logoutPending) return "Finishing logout..."
-    if (isLoading) return show2faField ? "Verifying..." : "Logging in..."
-    return show2faField ? "Verify & Unlock" : "Log In & Unlock"
+    if (logoutCleanupFailed) return t("Retry Logout Cleanup")
+    if (logoutPending) return t("Finishing logout...")
+    if (isLoading) return show2faField ? t("Verifying...") : t("Logging in...")
+    return show2faField ? t("Verify & Unlock") : t("Log In & Unlock")
   }
 
   function prepareEmailLogin() {
@@ -2929,7 +2928,7 @@ ServiceCore {
       if (unlockProc.running) unlockProc.running = false
       if (terminalRun) finishSecretTerminalRun(terminalRun, "failed")
       if (pendingUnlockFrom === "terminal") pendingUnlockFrom = ""
-      errorMessage = "Could not deliver the password to Bitwarden. Please try again."
+      errorMessage = t("Could not deliver the password to Bitwarden. Please try again.")
       Qt.callLater(prepareUnlock)
     } else if (target === "login") {
       loginSubmitted = false
@@ -2944,7 +2943,7 @@ ServiceCore {
         Qt.callLater(retryDevice ? submitDeviceVerification : submitLogin)
         return
       }
-      errorMessage = "Could not deliver the password to Bitwarden. Please try again."
+      errorMessage = t("Could not deliver the password to Bitwarden. Please try again.")
     }
   }
 
@@ -2952,7 +2951,7 @@ ServiceCore {
     if (loginSubmitted) return
     errorMessage = ""
     if (logoutPending) {
-      errorMessage = "Finishing logout. Please wait a moment."
+      errorMessage = t("Finishing logout. Please wait a moment.")
       return
     }
 
@@ -2968,19 +2967,19 @@ ServiceCore {
       var email = String(loginEmail || "").trim()
       var pass = String(loginPassword === undefined || loginPassword === null ? "" : loginPassword)
       if (!email) {
-        errorMessage = "Email address is required"
+        errorMessage = t("Email address is required")
         return
       }
       if (!pass) {
-        errorMessage = "Master password is required"
+        errorMessage = t("Master password is required")
         return
       }
       if (show2faMethodPicker) {
-        errorMessage = "Choose a two-step method to continue."
+        errorMessage = t("Choose a two-step method to continue.")
         return
       }
       if (show2faField && !String(login2faCode || "").trim()) {
-        errorMessage = "Two-step verification code is required"
+        errorMessage = t("Two-step verification code is required")
         Qt.callLater(function() { presenter.focusField("code2fa") })
         return
       }
@@ -3010,15 +3009,15 @@ ServiceCore {
       var pass2 = String(loginPassword === undefined || loginPassword === null ? "" : loginPassword)
 
       if (!id) {
-        errorMessage = "API Client ID is required"
+        errorMessage = t("API Client ID is required")
         return
       }
       if (!secret) {
-        errorMessage = "API Client Secret is required"
+        errorMessage = t("API Client Secret is required")
         return
       }
       if (!pass2) {
-        errorMessage = "Master password is required to unlock vault"
+        errorMessage = t("Master password is required to unlock vault")
         return
       }
 
@@ -3063,16 +3062,15 @@ ServiceCore {
       if (exitCode === 124 || Model.loginPromptRanOutOfInput(out, err)) {
         showDeviceCodeField = false
         logLogin("device-unanswerable", out, err, exitCode)
-        errorMessage = "This login asked for something the panel could not answer. "
-          + "Finish it in a terminal instead."
+        errorMessage = t("This login asked for something the panel could not answer. Finish it in a terminal instead.")
         return
       }
       logLogin("device-code-rejected", out, err, exitCode)
       showDeviceCodeField = true
       markSecondFactorStage()
       errorMessage = detail
-        ? "Device verification failed: " + detail
-        : "That verification code was not accepted. Use the newest email and try again."
+        ? t("Device verification failed: %1").arg(detail)
+        : t("That verification code was not accepted. Use the newest email and try again.")
       Qt.callLater(function() { presenter.focusField("deviceCode") })
       return
     }
@@ -3089,8 +3087,7 @@ ServiceCore {
       login2faCode = ""
       syncLoginFieldsToState()
       logLogin("code-channel-missing", out, err, exitCode)
-      errorMessage = "This Bitwarden CLI cannot take the two-step code privately "
-        + "(a standalone bw ignores the panel's preload). Use the terminal login."
+      errorMessage = t("This Bitwarden CLI cannot take the two-step code privately (a standalone bw ignores the panel's preload). Use the terminal login.")
       return
     }
 
@@ -3102,7 +3099,7 @@ ServiceCore {
       loginDeviceVerification = true
       showDeviceCodeField = true
       markSecondFactorStage()
-      errorMessage = "Bitwarden needs to verify this device. Enter the code it emailed you."
+      errorMessage = t("Bitwarden needs to verify this device. Enter the code it emailed you.")
       logLogin("device-verification", out, err, exitCode)
       Qt.callLater(function() { presenter.focusField("deviceCode") })
       return
@@ -3112,8 +3109,7 @@ ServiceCore {
     if (Model.loginHasNoUsableProvider(out, err)) {
       resetEmailLoginSecondFactor()
       logLogin("no-usable-provider", out, err, exitCode)
-      errorMessage = "This account's two-step method is one the Bitwarden CLI cannot use, "
-        + "such as a passkey or Duo. Log in with an API key instead."
+      errorMessage = t("This account's two-step method is one the Bitwarden CLI cannot use, such as a passkey or Duo. Log in with an API key instead.")
       return
     }
 
@@ -3138,9 +3134,8 @@ ServiceCore {
       show2faMethodPicker = true
       markSecondFactorStage()
       errorMessage = rejectedMethod
-        ? "Bitwarden does not have " + rejectedMethod + " set up for this account. "
-          + "Choose another method."
-        : "This account has more than one two-step method. Choose the one you use."
+        ? t("Bitwarden does not have %1 set up for this account. Choose another method.").arg(rejectedMethod)
+        : t("This account has more than one two-step method. Choose the one you use.")
         logLogin("method-choice", out, err, exitCode)
       return
     }
@@ -3156,7 +3151,7 @@ ServiceCore {
         show2faMethodPicker = true
         markSecondFactorStage()
         syncLoginFieldsToState()
-        errorMessage = "Two-step verification is required. Choose the method this account uses."
+        errorMessage = t("Two-step verification is required. Choose the method this account uses.")
         logLogin("second-factor-needs-method", out, err, exitCode)
         return
       }
@@ -3166,8 +3161,8 @@ ServiceCore {
       markSecondFactorStage()
       logLogin("second-factor", out, err, exitCode)
       errorMessage = secondFactorWasVisible
-        ? "That two-step verification code was not accepted. Please try again."
-        : "Two-step verification is required. Enter your code to continue."
+        ? t("That two-step verification code was not accepted. Please try again.")
+        : t("Two-step verification is required. Enter your code to continue.")
       Qt.callLater(function() { presenter.focusField("code2fa") })
       return
     }
@@ -3187,21 +3182,20 @@ ServiceCore {
 
     if (err) {
       logLogin("bw-error", out, err, exitCode)
-      errorMessage = Model.sanitizeInteractiveStderr(err, "") || "Login failed. Please check your credentials."
+      errorMessage = Model.sanitizeInteractiveStderr(err, "") || t("Login failed. Please check your credentials.")
     } else if (exitCode !== 0) {
       logLogin("failed-no-stderr", out, err, exitCode)
-      errorMessage = "Login failed. Please check your credentials."
+      errorMessage = t("Login failed. Please check your credentials.")
     } else {
       // A clean exit with no output: say so rather than fail silently later.
       logLogin("clean-exit-no-session", out, err, exitCode)
-      errorMessage = "Bitwarden reported no error but returned no session. "
-        + "Please try again, or use the terminal login."
+      errorMessage = t("Bitwarden reported no error but returned no session. Please try again, or use the terminal login.")
     }
   }
 
   function launchTerminalLogin() {
     if (logoutPending) {
-      errorMessage = "Finishing logout. Please wait a moment."
+      errorMessage = t("Finishing logout. Please wait a moment.")
       return
     }
     // The panel knows login vs unlock, sparing the terminal a `bw status`.
@@ -3261,7 +3255,7 @@ ServiceCore {
   function finishLogoutIfReady() {
     if (!logoutPending || !logoutCliDone || !logoutCredentialsDone) return
     if (logoutCredentialsExitCode !== 0) {
-      errorMessage = "Could not clear stored credentials. Retry logout cleanup before signing in."
+      errorMessage = t("Could not clear stored credentials. Retry logout cleanup before signing in.")
       return
     }
     logoutPending = false
@@ -3270,8 +3264,8 @@ ServiceCore {
     var email = String(Model.registryAccount(accountRegistry, activeSlot)
       ? Model.registryAccount(accountRegistry, activeSlot).email : "")
     var movedOn = moveOffRemovedAccount(activeSlot)
-    if (logoutExitCode === 0) flashNotification(movedOn && email ? "Logged out of " + email : "Logged out")
-    else errorMessage = "Bitwarden logout did not complete cleanly. Please try again."
+    if (logoutExitCode === 0) flashNotification(movedOn && email ? t("Logged out of %1").arg(email) : t("Logged out"))
+    else errorMessage = t("Bitwarden logout did not complete cleanly. Please try again.")
     focusAppropriateField()
   }
 
@@ -3365,8 +3359,7 @@ ServiceCore {
     if (run && exitCode !== 0) {
       console.warn("qs-bitwarden-cli: the remembered session is still in the keyring after two clears (exit "
         + exitCode + ")")
-      errorMessage = "Could not remove the remembered session from the OS keyring. "
-        + "Lock again to retry; after a reboot it is refused either way."
+      errorMessage = t("Could not remove the remembered session from the OS keyring. Lock again to retry; after a reboot it is refused either way.")
     }
     maybeAckSleep()
   }
@@ -3671,7 +3664,7 @@ ServiceCore {
     var item = detailItem
     if (!item || String(item.id) !== share.id) { cancelShareViaSend(); return }
     if (sendBusy || vaultProcBusy(createSendProc)) {
-      errorMessage = "Still creating the last Send -- one moment"
+      errorMessage = t("Still creating the last Send -- one moment")
       return
     }
     cancelShareViaSend()
@@ -3691,7 +3684,7 @@ ServiceCore {
     if (!shareStillWanted(id, token, epoch)) return
     var secrets = ({})
     var held = helperRow(id) !== null
-    var failed = function() { root.errorMessage = "Could not read this value" }
+    var failed = function() { root.errorMessage = root.t("Could not read this value") }
     var next = function(i) {
       if (i >= option.keys.length) {
         root.openShareDraft(Model.buildItemSendDraft(root.detailItem, secrets, option.id))
@@ -3717,7 +3710,7 @@ ServiceCore {
   // The Send form, filled in for review. Nothing is sent until Create.
   function openShareDraft(draft) {
     if (!draft) {
-      errorMessage = "Nothing to share from this item"
+      errorMessage = t("Nothing to share from this item")
       return
     }
     openSends()
@@ -3760,13 +3753,13 @@ ServiceCore {
 
   function submitCreateSend() {
     if (!String(sendFormText || "").trim()) {
-      sendError = "Nothing to send -- enter some text"
+      sendError = t("Nothing to send -- enter some text")
       return
     }
     // One from before a lock may still hold the process; its exit would
     // answer for this one (as for a save, saveItemForm()).
     if (vaultProcBusy(createSendProc)) {
-      sendError = "Still creating the last Send -- one moment"
+      sendError = t("Still creating the last Send -- one moment")
       return
     }
     sendError = ""
@@ -3784,7 +3777,7 @@ ServiceCore {
     sendPayloadJson = ""
     if (vaultReadIsStale("sendCreate")) return
     if (exitCode !== 0) {
-      sendError = String(stderrText || "").trim() || "Could not create the Send"
+      sendError = String(stderrText || "").trim() || t("Could not create the Send")
       return
     }
     // Copy the new Send's link straight away.
@@ -3792,9 +3785,9 @@ ServiceCore {
     try { created = JSON.parse(stdoutText) } catch (e) { created = null }
     var url = created && created.accessUrl ? String(created.accessUrl) : String(stdoutText || "").trim()
     if (url) {
-      copyToClipboard(url, "Send link")
+      copyToClipboard(url, t("Send link"))
     } else {
-      flashNotification("Send created")
+      flashNotification(t("Send created"))
     }
     sendFormText = ""
     sendFormPassword = ""
@@ -3804,13 +3797,13 @@ ServiceCore {
 
   function copySendLink(send) {
     if (!send || !send.accessUrl) return
-    copyToClipboard(send.accessUrl, "Send link")
+    copyToClipboard(send.accessUrl, t("Send link"))
   }
 
   function deleteSend(send) {
     if (!send || !send.id) return
     if (vaultProcBusy(deleteSendProc)) {
-      sendError = "Still deleting the last Send -- one moment"
+      sendError = t("Still deleting the last Send -- one moment")
       return
     }
     sendError = ""
@@ -3824,10 +3817,10 @@ ServiceCore {
     sendBusy = false
     if (vaultReadIsStale("sendDelete")) return
     if (exitCode !== 0) {
-      sendError = "Could not delete the Send"
+      sendError = t("Could not delete the Send")
       return
     }
-    flashNotification("Send deleted")
+    flashNotification(t("Send deleted"))
     loadSends()
   }
 
@@ -3872,7 +3865,7 @@ ServiceCore {
     // Shown, since it goes into a form still being filled in.
     formPasswordRevealed = true
     closeGenerator()
-    flashNotification("Generated password filled in")
+    flashNotification(t("Generated password filled in"))
   }
 
   // `bw serve` (~2 ms per request) is started on first use; `bw generate`
@@ -4054,7 +4047,7 @@ ServiceCore {
     genBusy = false
     var v = String(text || "").trim()
     if (exitCode !== 0 || !v) {
-      errorMessage = "Could not generate with these options"
+      errorMessage = t("Could not generate with these options")
       return
     }
     genValue = v
@@ -4101,7 +4094,7 @@ ServiceCore {
       acceptRotationPassword(false)
       return
     }
-    copyToClipboard(genValue, genOpts.type === "passphrase" ? "Passphrase" : "Password")
+    copyToClipboard(genValue, genOpts.type === "passphrase" ? t("Passphrase") : t("Password"))
   }
 
   // -------------------------------------------------------------------------
@@ -4172,7 +4165,7 @@ ServiceCore {
     var err = Model.validatePin(pinSetupPin, pinSetupConfirm)
     if (err) { pinError = err; return }
     if (!quickUnlockAvailable) { pinError = quickUnlockUnavailableReason; return }
-    if (!pinSetupMaster) { pinError = "Confirm your master password to set a PIN"; return }
+    if (!pinSetupMaster) { pinError = t("Confirm your master password to set a PIN"); return }
 
     pinError = ""
     pinUnlockError = ""
@@ -4192,7 +4185,7 @@ ServiceCore {
         return
       }
       if (!ok) {
-        root.pinError = root.quickUnlockErrorText(why, "Could not save the PIN. Is the OS keyring available?")
+        root.pinError = root.quickUnlockErrorText(why, root.t("Could not save the PIN. Is the OS keyring available?"))
         return
       }
       root.noteQuickUnlockEnabled("pin")
@@ -4204,7 +4197,7 @@ ServiceCore {
       root.pinAttempts = 0
       root.recomputePinConfigured()
       root.writeSetting("pinUnlock", true, "bool")
-      root.flashNotification("PIN unlock enabled")
+      root.flashNotification(root.t("PIN unlock enabled"))
       root.currentScreen = "settings"
     })
   }
@@ -4217,13 +4210,13 @@ ServiceCore {
     if (!sshAuthSurfaceActive || !pinReady || isUnlocking || pinBusy) return
     // As for the password: the PIN's result is discarded unless locked.
     if (status !== "locked") {
-      pinUnlockError = "Still checking the vault. Try again in a moment."
+      pinUnlockError = t("Still checking the vault. Try again in a moment.")
       return
     }
     // The unlock floor, not the setup one: a PIN set before the floor was
     // raised still has to work.
     if (!held && String(pinEntry || "").length < Model.pinUnlockMinLength()) {
-      pinUnlockError = "PIN must be at least " + Model.pinUnlockMinLength() + " digits"
+      pinUnlockError = tn("PIN must be at least %1 digits", Model.pinUnlockMinLength()).arg(Model.pinUnlockMinLength())
       return
     }
     pinUnlockError = ""
@@ -4258,7 +4251,7 @@ ServiceCore {
     if (!pinUnlockSubmitted && !pinBusy) return
     pinUnlockSubmitted = false
     pinBusy = false
-    if (status === "locked") pinUnlockError = "PIN unlock was interrupted. Enter your PIN again."
+    if (status === "locked") pinUnlockError = t("PIN unlock was interrupted. Enter your PIN again.")
     recheckStatusAfterUnlock()
   }
 
@@ -4296,10 +4289,10 @@ ServiceCore {
     if (run) finishSecretTerminalRun(run, "failed")
     pinEntry = ""
     if (envelopeProc.refused) {
-      pinUnlockError = vaultRunRefusedMessage
+      pinUnlockError = t(vaultRunRefusedMessage)
       return
     }
-    pinUnlockError = "Could not read the stored password. Unlock with your master password."
+    pinUnlockError = t("Could not read the stored password. Unlock with your master password.")
     refreshEnvelope()
   }
 
@@ -4310,9 +4303,9 @@ ServiceCore {
       // Stop taking guesses and remove the PIN's way in (a UI limit; Argon2
       // is the real cost).
       clearPin()
-      pinUnlockError = "Too many incorrect PINs. PIN unlock has been removed -- use your master password."
+      pinUnlockError = t("Too many incorrect PINs. PIN unlock has been removed -- use your master password.")
     } else {
-      pinUnlockError = "Incorrect PIN (" + pinAttempts + " of " + pinMaxAttempts + ")"
+      pinUnlockError = t("Incorrect PIN (%1 of %2)").arg(pinAttempts).arg(pinMaxAttempts)
     }
   }
 
@@ -4333,7 +4326,7 @@ ServiceCore {
     if (pinUnlockProc.refused) {
       releaseHeldPin()
       pinEntry = ""
-      pinUnlockError = vaultRunRefusedMessage
+      pinUnlockError = t(vaultRunRefusedMessage)
       recheckStatusAfterUnlock()
       return
     }
@@ -4373,7 +4366,7 @@ ServiceCore {
     clearPin()
     pinError = ""
     pinUnlockError = ""
-    flashNotification("PIN unlock removed")
+    flashNotification(t("PIN unlock removed"))
   }
 
   onPinUnlockChanged: {
@@ -4484,8 +4477,8 @@ ServiceCore {
     if (!cmd) return
     Quickshell.execDetached(cmd)
     flashNotification(Model.installNeedsConfirmation(dependencies, pkgs)
-      ? "Answer pacman in the installer -- this screen updates itself"
-      : "Installing -- this screen updates itself")
+      ? t("Answer pacman in the installer -- this screen updates itself")
+      : t("Installing -- this screen updates itself"))
   }
 
   // The Install buttons' tooltips: what they will run.
@@ -4504,8 +4497,8 @@ ServiceCore {
     if (!cmd) return
     Quickshell.execDetached(cmd)
     flashNotification(Model.installNeedsConfirmation(dependencies, [dep.pkg])
-      ? "Answer pacman in the installer -- this screen updates itself"
-      : "Installing " + dep.pkg + " -- this screen updates itself")
+      ? t("Answer pacman in the installer -- this screen updates itself")
+      : t("Installing %1 -- this screen updates itself").arg(dep.pkg))
   }
 
   // Skip setup, releasing the status probe it was holding back.
@@ -4518,7 +4511,7 @@ ServiceCore {
 
   function runFingerprintSetup() {
     Quickshell.execDetached(Model.fingerprintSetupCommand())
-    flashNotification("Fingerprint setup opened -- this screen updates itself")
+    flashNotification(t("Fingerprint setup opened -- this screen updates itself"))
   }
 
   // The button a blocked setting row offers, so its reason is not a dead end.
@@ -4575,27 +4568,27 @@ ServiceCore {
   function settingNote(entry) {
     if (entry && entry.confirm && settingConfirmKey === entry.key) return entry.confirm
     if (entry && entry.key === "autoSyncMinutes") {
-      return lastSyncLabel !== "" ? "Last synced " + lastSyncLabel : ""
+      return lastSyncLabel !== "" ? t("Last synced %1").arg(lastSyncLabel) : ""
     }
     if (entry && entry.key === "bwCompileCache") {
       return Model.bwCompileCacheNote(bwCompileCache, bwCompileCacheHome, bwCompileCacheState)
     }
     if (entry && entry.key === "autoTypeEnabled" && autoTypeEnabled && depsChecked
         && !Model.dependencyInstalled(dependencies, "wtype")) {
-      return "wtype is not installed, so nothing can be typed yet: install it from Dependencies below."
+      return t("wtype is not installed, so nothing can be typed yet: install it from Dependencies below.")
     }
     if (!entry || (entry.key !== "pinUnlock" && entry.key !== "fidoUnlock")) return ""
     if (!settingValue(entry) || !fingerprintUnlock || !fingerprintStored) return ""
-    return "Fingerprint unlock is also on, so the stored password is only as protected as "
-      + "fingerprint unlock: a program running as you can open it without the "
-      + (entry.key === "pinUnlock" ? "PIN." : "key.")
+    return entry.key === "pinUnlock"
+      ? t("Fingerprint unlock is also on, so the stored password is only as protected as fingerprint unlock: a program running as you can open it without the PIN.")
+      : t("Fingerprint unlock is also on, so the stored password is only as protected as fingerprint unlock: a program running as you can open it without the key.")
   }
 
   // Shown instead of the description, so an inert control says why.
   function settingBlockedReason(entry) {
-    if (settingDependencyMissing(entry)) return "Needs fingerprint setup -- see Dependencies below."
+    if (settingDependencyMissing(entry)) return t("Needs fingerprint setup -- see Dependencies below.")
     if (quickUnlockToolMissing(entry)) {
-      return quickUnlockUnavailableReason + " Your master password still unlocks the vault."
+      return t("%1 Your master password still unlocks the vault.").arg(quickUnlockUnavailableReason)
     }
     return ""
   }
@@ -4744,7 +4737,7 @@ ServiceCore {
   function writeSetting(key, value, type) {
     settingWriteProc.command = Model.settingWriteCommand(key, value, type)
     settingWriteProc.running = true
-    settingsFlash = "Saved"
+    settingsFlash = t("Saved")
     settingsFlashTimer.restart()
   }
 
@@ -4874,7 +4867,7 @@ ServiceCore {
     // Release, not cancel: a return to the key can adopt its request.
     fidoUnlocker.releaseSurface()
     if (!userName) {
-      fingerprintError = "Cannot determine current user for fingerprint verification"
+      fingerprintError = t("Cannot determine current user for fingerprint verification")
       return
     }
 
@@ -4882,11 +4875,11 @@ ServiceCore {
     fingerprintError = ""
     fingerprintAuthorized = false
     fingerprintScanning = true
-    fingerprintMessage = "󰈷  Touch the fingerprint reader..."
+    fingerprintMessage = "󰈷  " + t("Touch the fingerprint reader...")
     if (!fingerprintPam.start()) {
       fingerprintScanning = false
       fingerprintMessage = ""
-      fingerprintError = "Could not start fingerprint verification"
+      fingerprintError = t("Could not start fingerprint verification")
     }
   }
 
@@ -4904,7 +4897,7 @@ ServiceCore {
     if (result === PamResult.Success) {
       fingerprintAuthorized = true
       // The button under this says "Unlocking..." on its own now.
-      fingerprintMessage = "󰈷  Fingerprint verified"
+      fingerprintMessage = "󰈷  " + t("Fingerprint verified")
       if (quickUnlockAvailable && accountId && envelopeSummary && envelopeSummary.fingerprint) {
         openEnvelopeForFingerprint()
         return
@@ -4916,10 +4909,10 @@ ServiceCore {
       }
     } else if (result === PamResult.MaxTries) {
       fingerprintMessage = ""
-      fingerprintError = "Too many fingerprint attempts. Use your master password."
+      fingerprintError = t("Too many fingerprint attempts. Use your master password.")
     } else {
       fingerprintMessage = ""
-      fingerprintError = "Fingerprint not recognized. Try again or use your master password."
+      fingerprintError = t("Fingerprint not recognized. Try again or use your master password.")
     }
   }
 
@@ -4945,7 +4938,7 @@ ServiceCore {
         }
         root.fingerprintAuthorized = false
         root.fingerprintMessage = ""
-        root.fingerprintError = "Could not read the stored password. Unlock with your master password."
+        root.fingerprintError = root.t("Could not read the stored password. Unlock with your master password.")
         root.refreshEnvelope()
       },
       // Discarded without an answer: not left "Unlocking..." for nothing.
@@ -4953,7 +4946,7 @@ ServiceCore {
         if (cancelled || root.envelopeUnlockJobPending("fingerprint")) return
         root.fingerprintAuthorized = false
         root.fingerprintMessage = ""
-        if (root.status === "locked") root.fingerprintError = "Fingerprint unlock was interrupted. Try again."
+        if (root.status === "locked") root.fingerprintError = root.t("Fingerprint unlock was interrupted. Try again.")
         root.recheckStatusAfterUnlock()
       }
     })
@@ -4973,7 +4966,7 @@ ServiceCore {
     if (!pw) {
       fingerprintStored = false
       fingerprintMessage = ""
-      fingerprintError = "No stored master password. Unlock with your password once to enable this."
+      fingerprintError = t("No stored master password. Unlock with your password once to enable this.")
       return
     }
     pendingUnlockFrom = "fingerprint"
@@ -5005,7 +4998,7 @@ ServiceCore {
       return
     }
     if (!fpSetupMaster) {
-      fpError = "Confirm your master password to enable fingerprint unlock"
+      fpError = t("Confirm your master password to enable fingerprint unlock")
       return
     }
     fpError = ""
@@ -5025,7 +5018,7 @@ ServiceCore {
       }
       root.fpSetupActive = false
       if (!ok) {
-        root.fpError = root.quickUnlockErrorText(why, "Could not enable fingerprint unlock. Is the OS keyring available?")
+        root.fpError = root.quickUnlockErrorText(why, root.t("Could not enable fingerprint unlock. Is the OS keyring available?"))
         return
       }
       root.noteQuickUnlockEnabled("fingerprint")
@@ -5034,7 +5027,7 @@ ServiceCore {
       root.requestMasterCredentialClear()
       root.recomputeFingerprintStored()
       root.writeSetting("fingerprintUnlock", true, "bool")
-      root.flashNotification("Fingerprint unlock enabled")
+      root.flashNotification(root.t("Fingerprint unlock enabled"))
       root.currentScreen = "settings"
     })
   }
@@ -5063,8 +5056,8 @@ ServiceCore {
     var s = envelopeSummary
     var others = Boolean(s && s.fingerprint && (s.pin || (Array.isArray(s.fido) && s.fido.length > 0)))
     return others
-      ? "Fingerprint unlock forgotten; the stored password was deleted, so set up PIN or security-key unlock again"
-      : "Fingerprint unlock forgotten"
+      ? t("Fingerprint unlock forgotten; the stored password was deleted, so set up PIN or security-key unlock again")
+      : t("Fingerprint unlock forgotten")
   }
 
   onFingerprintUnlockChanged: {
@@ -5098,7 +5091,7 @@ ServiceCore {
     // No `bw unlock` is waiting until status says locked (it is "checking"
     // for a few seconds after a start); the typed text is kept.
     if (status !== "locked") {
-      errorMessage = "Still checking the vault. Try again in a moment."
+      errorMessage = t("Still checking the vault. Try again in a moment.")
       return
     }
     pendingUnlockFrom = ""
@@ -5108,7 +5101,7 @@ ServiceCore {
   function unlockVaultWithPassword(pass) {
     var p = String(pass === undefined || pass === null ? "" : pass)
     if (!p) {
-      errorMessage = "Master password required"
+      errorMessage = t("Master password required")
       return
     }
     cancelFingerprintUnlock()
@@ -5156,8 +5149,8 @@ ServiceCore {
       fingerprintFromEnvelope = false
       pinFromEnvelope = false
       fidoFromEnvelope = false
-      errorMessage = keyDropped ? "Unlock was interrupted. Try again."
-        : "Could not deliver the password to Bitwarden. Please try again."
+      errorMessage = keyDropped ? t("Unlock was interrupted. Try again.")
+        : t("Could not deliver the password to Bitwarden. Please try again.")
       Qt.callLater(prepareUnlock)
     } else {
       // A master password typed into pinentry that `bw` refused: forgotten,
@@ -5192,7 +5185,7 @@ ServiceCore {
       pendingPinForMigration = ""
       if (askAgain && pendingUnlockFrom === "") {
         Qt.callLater(prepareUnlock)
-        unlockWithPinentry("That is not your master password.")
+        unlockWithPinentry(t("That is not your master password."))
         return
       }
       // A stored secret the vault rejects: say which method went stale.
@@ -5204,33 +5197,33 @@ ServiceCore {
           fingerprintFromEnvelope = false
           rotationOldPassword = pendingUnlockPassword
           pendingUnlockPassword = ""
-          fingerprintMessage = "Your master password was changed. Unlock with the new one once; fingerprint unlock will follow it."
+          fingerprintMessage = t("Your master password was changed. Unlock with the new one once; fingerprint unlock will follow it.")
         } else if (pendingUnlockFrom === "fingerprint") {
           pendingUnlockFrom = ""
           requestMasterCredentialClear()
           fingerprintStored = false
-          fingerprintMessage = "Stored password no longer valid. Unlock with your master password to re-enable fingerprint unlock."
+          fingerprintMessage = t("Stored password no longer valid. Unlock with your master password to re-enable fingerprint unlock.")
         } else if (pendingUnlockFrom === "fido" && fidoFromEnvelope) {
           // Changed elsewhere, as for fingerprint.
           pendingUnlockFrom = ""
           fidoFromEnvelope = false
           rotationOldPassword = pendingUnlockPassword
           pendingUnlockPassword = ""
-          fidoUnlocker.failure = "Your master password was changed. Unlock with the new one once; FIDO2 unlock will follow it."
+          fidoUnlocker.failure = t("Your master password was changed. Unlock with the new one once; FIDO2 unlock will follow it.")
         } else if (pendingUnlockFrom === "fido") {
           pendingUnlockFrom = ""
-          fidoUnlocker.forget("Stored password no longer valid. Unlock with your master password to re-enable FIDO2 unlock.", false)
+          fidoUnlocker.forget(t("Stored password no longer valid. Unlock with your master password to re-enable FIDO2 unlock."), false)
         } else if (pendingUnlockFrom === "pin" && pinFromEnvelope) {
           // Changed elsewhere, as for fingerprint.
           pendingUnlockFrom = ""
           pinFromEnvelope = false
           rotationOldPassword = pendingUnlockPassword
           pendingUnlockPassword = ""
-          pinUnlockError = "Your master password was changed. Unlock with the new one once; PIN unlock will follow it."
+          pinUnlockError = t("Your master password was changed. Unlock with the new one once; PIN unlock will follow it.")
         } else if (pendingUnlockFrom === "pin") {
           pendingUnlockFrom = ""
           clearPin()
-          pinUnlockError = "Your master password changed, so the PIN no longer works. Unlock with your password and set a new PIN."
+          pinUnlockError = t("Your master password changed, so the PIN no longer works. Unlock with your password and set a new PIN.")
         }
         errorMessage = ""
         focusAppropriateField()
@@ -5241,10 +5234,10 @@ ServiceCore {
         followVaultClosedInSshAgent("unauthenticated")
         status = "unauthenticated"
         currentScreen = "login"
-        errorMessage = "You are not logged in. Please log in below."
+        errorMessage = t("You are not logged in. Please log in below.")
       } else {
-        errorMessage = Model.isWrongMasterPassword(err) ? "That is not your master password."
-          : (Model.bwErrorText(err) || "Unlock failed: invalid master password")
+        errorMessage = Model.isWrongMasterPassword(err) ? t("That is not your master password.")
+          : (Model.bwErrorText(err) || t("Unlock failed: invalid master password"))
         Qt.callLater(prepareUnlock)
       }
     }
@@ -5265,7 +5258,7 @@ ServiceCore {
     if (!s) {
       forgetHeldPassword(pendingUnlockPassword)
       forgetHeldPassword(pendingPinForMigration)
-      errorMessage = "Unlock did not return a session key"
+      errorMessage = t("Unlock did not return a session key")
       return
     }
 
@@ -5273,7 +5266,7 @@ ServiceCore {
     vaultEpoch += 1
     status = "unlocked"
     currentScreen = "main"
-    flashNotification("Vault unlocked successfully!")
+    flashNotification(t("Vault unlocked successfully!"))
     // A sign-in the account list does not know yet: `bw status` names it
     // once the list has painted (noteActiveAccount()).
     if (!accountId || !Model.registryHasAccount(accountRegistry, activeSlot)) statusRefreshAfterItems = true
@@ -5337,7 +5330,7 @@ ServiceCore {
     currentScreen = "locked"
     fingerprintMessage = ""
     fingerprintError = ""
-    flashNotification("Vault locked")
+    flashNotification(t("Vault locked"))
     focusAppropriateField()
     // Arm whichever method the lock screen offers.
     if (sshAuthSurfaceActive) armPresenceUnlock()
@@ -5408,7 +5401,7 @@ ServiceCore {
       var st = exitCode === 0 ? Model.parseStatus(stdout) : null
       if (st && st.unlocked) {
         console.warn("qs-bitwarden-cli: bw lock failed twice and bw status still reports the vault unlocked")
-        errorMessage = "Bitwarden did not lock: its session key still works. Run `bw lock` in a terminal."
+        errorMessage = t("Bitwarden did not lock: its session key still works. Run `bw lock` in a terminal.")
       } else if (!st) {
         console.warn("qs-bitwarden-cli: bw lock failed twice and bw status could not confirm the lock")
       }
@@ -5872,7 +5865,7 @@ ServiceCore {
     if (syncReloadPending) {
       syncReloadPending = false
       isSyncing = false
-      if (!backgroundSync) flashNotification("Vault synced with Bitwarden")
+      if (!backgroundSync) flashNotification(t("Vault synced with Bitwarden"))
       backgroundSync = false
     }
     if (metadataLoadPending || statusRefreshAfterItems) deferredMetadataTimer.restart()
@@ -6093,25 +6086,25 @@ ServiceCore {
 
   // Labels for the collapsed filter buttons.
   function folderFilterLabel() {
-    if (selectedFolder === "all") return "All"
-    if (selectedFolder === "none") return "Unfiled"
-    return Model.folderName(folders, selectedFolder) || "Folder"
+    if (selectedFolder === "all") return t("All")
+    if (selectedFolder === "none") return t("Unfiled")
+    return Model.folderName(folders, selectedFolder) || t("Folder")
   }
 
   function organizationFilterLabel() {
-    if (selectedOrg === "all") return "All"
-    if (selectedOrg === "personal") return "Personal"
+    if (selectedOrg === "all") return t("All")
+    if (selectedOrg === "personal") return t("Personal")
     for (var i = 0; i < organizations.length; i++) {
       if (organizations[i].id === selectedOrg) return organizations[i].name
     }
-    return "Vault"
+    return t("Vault")
   }
 
   function typeFilterLabel() {
     for (var i = 0; i < categories.length; i++) {
       if (categories[i].id === selectedCategory) return categories[i].label
     }
-    return "All"
+    return t("All")
   }
 
   // Option rows for the open group, in one shape for all three lists.
@@ -6119,14 +6112,14 @@ ServiceCore {
     var out = []
     var i
     if (group === "folders") {
-      out.push({ id: "all", label: "All Folders", icon: "󰉋", active: selectedFolder === "all" })
-      out.push({ id: "none", label: "No Folder", icon: "󰉖", active: selectedFolder === "none" })
+      out.push({ id: "all", label: t("All Folders"), icon: "󰉋", active: selectedFolder === "all" })
+      out.push({ id: "none", label: t("No Folder"), icon: "󰉖", active: selectedFolder === "none" })
       for (i = 0; i < folders.length; i++) {
         out.push({ id: folders[i].id, label: folders[i].name, icon: "󰉋", active: selectedFolder === folders[i].id })
       }
     } else if (group === "organizations") {
-      out.push({ id: "all", label: "All Organizations", icon: "󰦑", active: selectedOrg === "all" })
-      out.push({ id: "personal", label: "My Vault", icon: "", active: selectedOrg === "personal" })
+      out.push({ id: "all", label: t("All Organizations"), icon: "󰦑", active: selectedOrg === "all" })
+      out.push({ id: "personal", label: t("My Vault"), icon: "", active: selectedOrg === "personal" })
       for (i = 0; i < organizations.length; i++) {
         out.push({ id: organizations[i].id, label: organizations[i].name, icon: "󰓹", active: selectedOrg === organizations[i].id })
       }
@@ -6333,16 +6326,16 @@ ServiceCore {
   }
 
   function formFolderLabel() {
-    if (!formFolderId) return "No Folder"
-    return Model.folderName(folders, formFolderId) || "No Folder"
+    if (!formFolderId) return t("No Folder")
+    return Model.folderName(folders, formFolderId) || t("No Folder")
   }
 
   function formOrgLabel() {
-    if (!formOrgId || formOrgId === "personal") return "My Vault"
+    if (!formOrgId || formOrgId === "personal") return t("My Vault")
     for (var i = 0; i < organizations.length; i++) {
       if (organizations[i].id === formOrgId) return organizations[i].name
     }
-    return "My Vault"
+    return t("My Vault")
   }
 
   function submitNewFolder() {
@@ -6358,7 +6351,7 @@ ServiceCore {
     creatingFolder = false
     if (vaultReadIsStale("folderCreate")) return
     if (exitCode !== 0) {
-      errorMessage = "Could not create folder"
+      errorMessage = t("Could not create folder")
       return
     }
     var created = null
@@ -6366,7 +6359,7 @@ ServiceCore {
     newFolderName = ""
     // Created from the item form, so file the item in it.
     if (created && created.id) formFolderId = String(created.id)
-    flashNotification("Folder created")
+    flashNotification(t("Folder created"))
     loadFolders(true)
   }
 
@@ -6466,8 +6459,8 @@ ServiceCore {
       // A list read that failed keeps its message: the list on screen is
       // not known to be current, and that outlasts a sync that failed too.
       if (!backgroundSync) {
-        if (listReadError !== "" && errorMessage === listReadError) flashNotification("Sync failed")
-        else errorMessage = "Sync failed"
+        if (listReadError !== "" && errorMessage === listReadError) flashNotification(t("Sync failed"))
+        else errorMessage = t("Sync failed")
       }
       else if (!errorMessage || errorMessage === autoSyncError) errorMessage = autoSyncError
       backgroundSync = false
@@ -6508,7 +6501,7 @@ ServiceCore {
     } else {
       if (item.typeCode === 5) {
         isLoading = false
-        errorMessage = "SSH keys are read-only public records"
+        errorMessage = t("SSH keys are read-only public records")
         currentScreen = "main"
         return
       }
@@ -6577,7 +6570,7 @@ ServiceCore {
       // too), and nothing of it is kept.
       currentScreen = "main"
       detailItem = null
-      flashNotification("That item is no longer in the vault")
+      flashNotification(t("That item is no longer in the vault"))
     }
   }
 
@@ -6589,7 +6582,7 @@ ServiceCore {
       detailItem = parsed
       detailPassword = parsed.password
     } else {
-      errorMessage = "Could not load item details"
+      errorMessage = t("Could not load item details")
     }
   }
 
@@ -6633,7 +6626,7 @@ ServiceCore {
     if (attachmentBusyId !== "" || attachmentQueue.length === 0) return
     if (!session) {
       attachmentQueue = []
-      errorMessage = "Vault is locked or session expired. Please unlock your vault."
+      errorMessage = t("Vault is locked or session expired. Please unlock your vault.")
       return
     }
     // A canceled download still holds the process until its exit arrives:
@@ -6666,8 +6659,8 @@ ServiceCore {
     if (exitCode !== 0 || !path) {
       // bw's own message is the useful one ("Not found.", permissions).
       var err = String(stderrText || "").trim().split("\n")[0]
-      errorMessage = err ? ("Could not save the attachment: " + err)
-                         : "Could not save the attachment"
+      errorMessage = err ? t("Could not save the attachment: %1").arg(err)
+                         : t("Could not save the attachment")
       attachmentQueue = []
       return
     }
@@ -6676,7 +6669,7 @@ ServiceCore {
     for (var k in attachmentSaved) saved[k] = attachmentSaved[k]
     saved[id] = path
     attachmentSaved = saved
-    flashNotification("Saved " + Model.baseName(path))
+    flashNotification(t("Saved %1").arg(Model.baseName(path)))
     pumpAttachmentQueue()
   }
 
@@ -6760,11 +6753,11 @@ ServiceCore {
     else {
       if (largeTypeFieldKey === "totp" && largeTypeItemId === itemId) {
         closeLargeType()
-        errorMessage = "Could not read this TOTP code"
+        errorMessage = t("Could not read this TOTP code")
       }
       if (totpCopyItemId === itemId) {
         totpCopyItemId = ""
-        errorMessage = "Could not read this TOTP code"
+        errorMessage = t("Could not read this TOTP code")
       }
     }
 
@@ -6831,8 +6824,8 @@ ServiceCore {
     }
     if (totpCopyItemId === itemId) {
       totpCopyItemId = ""
-      if (c) copyToClipboard(c, "TOTP code")
-      else errorMessage = "Could not read this TOTP code"
+      if (c) copyToClipboard(c, t("TOTP code"))
+      else errorMessage = t("Could not read this TOTP code")
     }
   }
 
@@ -6842,10 +6835,10 @@ ServiceCore {
 
   function customFieldTypeLabel(type) {
     switch (Number(type)) {
-      case 1: return "Hidden"
-      case 2: return "Boolean"
-      case 3: return "Linked"
-      default: return "Text"
+      case 1: return t("Hidden")
+      case 2: return t("Boolean")
+      case 3: return t("Linked")
+      default: return t("Text")
     }
   }
 
@@ -6857,24 +6850,24 @@ ServiceCore {
   // extension.
   function customFieldLinkedOptions(typeCode) {
     if (Number(typeCode) === 1) return [
-      { id: 100, label: "Username" }, { id: 101, label: "Password" }
+      { id: 100, label: t("Username") }, { id: 101, label: t("Password") }
     ]
     if (Number(typeCode) === 3) return [
-      { id: 300, label: "Cardholder name" }, { id: 304, label: "Brand" },
-      { id: 305, label: "Number" }, { id: 301, label: "Expiry month" },
-      { id: 302, label: "Expiry year" }, { id: 303, label: "Security code" }
+      { id: 300, label: t("Cardholder name") }, { id: 304, label: t("Brand") },
+      { id: 305, label: t("Number") }, { id: 301, label: t("Expiry month") },
+      { id: 302, label: t("Expiry year") }, { id: 303, label: t("Security code") }
     ]
     if (Number(typeCode) === 4) return [
-      { id: 400, label: "Title" }, { id: 416, label: "First name" },
-      { id: 401, label: "Middle name" }, { id: 417, label: "Last name" },
-      { id: 418, label: "Full name" }, { id: 413, label: "Username" },
-      { id: 409, label: "Company" }, { id: 410, label: "Email" },
-      { id: 411, label: "Phone" }, { id: 412, label: "Social security number" },
-      { id: 414, label: "Passport number" }, { id: 415, label: "License number" },
-      { id: 402, label: "Address line 1" }, { id: 403, label: "Address line 2" },
-      { id: 404, label: "Address line 3" }, { id: 405, label: "City / town" },
-      { id: 406, label: "State / county" }, { id: 407, label: "Postal code" },
-      { id: 408, label: "Country" }
+      { id: 400, label: t("Title") }, { id: 416, label: t("First name") },
+      { id: 401, label: t("Middle name") }, { id: 417, label: t("Last name") },
+      { id: 418, label: t("Full name") }, { id: 413, label: t("Username") },
+      { id: 409, label: t("Company") }, { id: 410, label: t("Email") },
+      { id: 411, label: t("Phone") }, { id: 412, label: t("Social security number") },
+      { id: 414, label: t("Passport number") }, { id: 415, label: t("License number") },
+      { id: 402, label: t("Address line 1") }, { id: 403, label: t("Address line 2") },
+      { id: 404, label: t("Address line 3") }, { id: 405, label: t("City / town") },
+      { id: 406, label: t("State / county") }, { id: 407, label: t("Postal code") },
+      { id: 408, label: t("Country") }
     ]
     return []
   }
@@ -6884,7 +6877,7 @@ ServiceCore {
     for (var i = 0; i < options.length; i++) {
       if (Number(options[i].id) === Number(linkedId)) return options[i].label
     }
-    return "Choose a field"
+    return t("Choose a field")
   }
 
   function copyCustomFieldsForForm(fields) {
@@ -7160,7 +7153,7 @@ ServiceCore {
     if (f && f.isEditing && !row) {
       failedSave = null
       errorMessage = ""
-      flashNotification("That item is no longer in the vault")
+      flashNotification(t("That item is no longer in the vault"))
       return
     }
     var reopen = function() {
@@ -7169,7 +7162,7 @@ ServiceCore {
       root.errorMessage = ""
       // Gone while the prompt was up: the draft goes with it.
       if (row && !Model.findItemById(root.items, String(f.itemId))) {
-        root.flashNotification("That item is no longer in the vault")
+        root.flashNotification(t("That item is no longer in the vault"))
         return
       }
       root.restoreItemForm(f)
@@ -7180,12 +7173,12 @@ ServiceCore {
 
   function startEditItem(item) {
     if (!item || item.typeCode === 5) {
-      if (item && item.typeCode === 5) errorMessage = "SSH keys are read-only public records"
+      if (item && item.typeCode === 5) errorMessage = t("SSH keys are read-only public records")
       return
     }
     // Not saved yet (a create has no id): editing would race the save.
     if (item.pending) {
-      errorMessage = "Still saving this item -- one moment"
+      errorMessage = t("Still saving this item -- one moment")
       return
     }
     // The form shows the password and TOTP secret, from the whole item.
@@ -7235,20 +7228,20 @@ ServiceCore {
   // process); another is refused with a reason.
   function saveItemForm() {
     if (pendingSave) {
-      errorMessage = "Still saving " + pendingSave.name + " -- one moment"
+      errorMessage = t("Still saving %1 -- one moment").arg(pendingSave.name)
       itemChangeError = errorMessage
       return
     }
     // A save from before a lock has dropped its note (dropVaultState()) but
     // may still hold its process, whose exit would answer for this one.
     if (vaultProcBusy(editItemProc) || vaultProcBusy(createItemProc)) {
-      errorMessage = "Still saving -- one moment"
+      errorMessage = t("Still saving -- one moment")
       return
     }
 
     // The public view of a re-prompt item has no raw item to write back.
     if (formIsEditing && detailItem && detailItem.secretsWithheld) {
-      errorMessage = "Open the item again to save it"
+      errorMessage = t("Open the item again to save it")
       return
     }
 
@@ -7264,7 +7257,7 @@ ServiceCore {
       ? Model.buildEditPayload(detailItem, formName, formUsername, formPassword, formTotp, formUri, formNotes, formFavorite, formOrgId, formFolderId, formCollectionIds, formTypeFields(), formCustomFields)
       : Model.buildCreatePayload(formTypeCode, formName, formUsername, formPassword, formTotp, formUri, formNotes, formFavorite, formOrgId, formFolderId, formCollectionIds, formTypeFields(), formCustomFields)
     if (!payload) {
-      errorMessage = editing ? "This item is read-only" : "This item type is read-only"
+      errorMessage = editing ? t("This item is read-only") : t("This item type is read-only")
       return
     }
 
@@ -7316,11 +7309,11 @@ ServiceCore {
     var row = Model.findItemById(items, id)
     if (!row || row.typeCode === 5) return
     if (row.pending || Model.isPendingItemId(id)) {
-      errorMessage = "Still saving this item -- one moment"
+      errorMessage = t("Still saving this item -- one moment")
       return
     }
     if (pendingSave || vaultProcBusy(editItemProc) || vaultProcBusy(createItemProc)) {
-      errorMessage = "Still saving -- one moment"
+      errorMessage = t("Still saving -- one moment")
       return
     }
     var value = !row.favorite
@@ -7380,21 +7373,21 @@ ServiceCore {
         if (save.form) failedSave = { name: save.name, form: save.form }
         // A detail open on the row just removed has no item (the draft stays).
         if (save.isCreate) leaveProvisionalDetail(save.id)
-        errorMessage = "Could not save " + save.name + ". " + (stderrText || "")
+        errorMessage = t("Could not save %1. %2").arg(save.name).arg(stderrText || "")
         if (save.rotation) finishRotationSave(save, false, stderrText)
       } else {
-        errorMessage = stderrText || "Failed to save item"
+        errorMessage = stderrText || t("Failed to save item")
       }
       itemChangeError = errorMessage
       return
     }
 
     if (save && save.favorite !== undefined) {
-      flashNotification(save.favorite ? "Added to favorites" : "Removed from favorites")
+      flashNotification(save.favorite ? t("Added to favorites") : t("Removed from favorites"))
       keepSelection()
     } else {
-      flashNotification(save && save.rotation ? "Saved to vault -- the old password for " + save.name + " is kept in its history"
-        : save && save.isCreate ? "Item created successfully!" : "Item updated successfully!")
+      flashNotification(save && save.rotation ? t("Saved to vault -- the old password for %1 is kept in its history").arg(save.name)
+        : save && save.isCreate ? t("Item created successfully!") : t("Item updated successfully!"))
       if (save && save.rotation) finishRotationSave(save, true)
     }
 
@@ -7475,24 +7468,24 @@ ServiceCore {
   function deleteCurrentItemNow() {
     if (!detailItem || !detailItem.id || detailItem.typeCode === 5) return
     if (detailItem.pending || Model.isPendingItemId(detailItem.id)) {
-      errorMessage = "Still saving this item -- one moment"
+      errorMessage = t("Still saving this item -- one moment")
       return
     }
     if (pendingDelete) {
-      errorMessage = "Still deleting " + pendingDelete.name + " -- one moment"
+      errorMessage = t("Still deleting %1 -- one moment").arg(pendingDelete.name)
       itemChangeError = errorMessage
       return
     }
     // As for a save (saveItemForm()): one from before a lock.
     if (vaultProcBusy(deleteItemProc)) {
-      errorMessage = "Still deleting -- one moment"
+      errorMessage = t("Still deleting -- one moment")
       return
     }
 
     var id = detailItem.id
     pendingDelete = {
       id: id,
-      name: String(detailItem.name || "this item"),
+      name: String(detailItem.name || t("this item")),
       // The row as the list holds it, so a refusal can put it back exactly.
       previous: Model.findItemById(items, id)
     }
@@ -7526,7 +7519,7 @@ ServiceCore {
     if (exitCode === 0) {
       // Nothing else changed; no reload needed, unless a list snapshot was
       // held back for this delete (settleOwedListRead()).
-      flashNotification("Item deleted")
+      flashNotification(t("Item deleted"))
       return
     }
 
@@ -7535,9 +7528,9 @@ ServiceCore {
       items = Model.replaceItemById(items, removal.id, removal.previous)
       itemsLoadedAt = Date.now()
       refreshDerivedFromItems()
-      errorMessage = "Could not delete " + removal.name + ". " + (stderrText || "")
+      errorMessage = t("Could not delete %1. %2").arg(removal.name).arg(stderrText || "")
     } else {
-      errorMessage = stderrText || "Failed to delete item"
+      errorMessage = stderrText || t("Failed to delete item")
     }
     itemChangeError = errorMessage
   }
@@ -7701,8 +7694,8 @@ ServiceCore {
         && sshCapability.state === "unconfirmed") {
       return sshCapability.message
     }
-    if (items.length === 0) return "Vault is empty"
-    return "No items match '" + searchQuery + "'"
+    if (items.length === 0) return t("Vault is empty")
+    return t("No items match '%1'").arg(searchQuery)
   }
 
   function selectCategory(catId) {
@@ -7832,7 +7825,7 @@ ServiceCore {
     env = null
     noteSensitiveCopy(label)
     if (field && detailItem) markCopied(detailItem.id, field)
-    flashNotification(notice || (label + " copied!"))
+    flashNotification(notice || t("%1 copied!").arg(label))
   }
 
   // Only a copy marked sensitive is cleared: something the user copied
@@ -7876,7 +7869,7 @@ ServiceCore {
       return
     }
     liveNowMs = Date.now()
-    sensitiveClipboardLabel = String(label || "Secret")
+    sensitiveClipboardLabel = String(label || t("Secret"))
     sensitiveClipboardDeadlineMs = liveNowMs + sec * 1000
     scheduleLiveExpiry()
   }
@@ -7888,7 +7881,7 @@ ServiceCore {
 
   function clearSensitiveClipboardNow() {
     clearClipboard()
-    flashNotification("Clipboard cleared")
+    flashNotification(t("Clipboard cleared"))
   }
 
   function liveTick() {
@@ -7935,7 +7928,7 @@ ServiceCore {
   function requestPasswordCopy(itemId, typeCode, notice) {
     if (!session || !itemId) return
     if (copyPasswordProc.running) {
-      errorMessage = "Another password copy is still loading"
+      errorMessage = t("Another password copy is still loading")
       return
     }
     passwordCopyItemId = String(itemId)
@@ -7955,11 +7948,11 @@ ServiceCore {
     if (vaultReadIsStale("passwordCopy")) return
     var password = String(text || "")
     if (exitCode === 0 && requested && password) {
-      copyToClipboard(password, "Password", notice)
+      copyToClipboard(password, t("Password"), notice)
       markCopied(requested, "password")
       return
     }
-    errorMessage = "Could not read this password"
+    errorMessage = t("Could not read this password")
   }
 
   // -------------------------------------------------------------------------
@@ -8090,7 +8083,7 @@ ServiceCore {
     env[Model.clipboardEnvVar()] = line
     Quickshell.execDetached({ command: Model.clipboardCopyPlainCommand(), environment: env })
     forgetSensitiveCopy()
-    flashNotification("Keybinding line copied")
+    flashNotification(t("Keybinding line copied"))
   }
 
   function autoTypeArmed() {
@@ -8168,8 +8161,7 @@ ServiceCore {
       // The poll runs while armed; a reading now is normally in before the
       // key can be pressed, so the first type is not refused as stale.
       if (!screenLockStateProc.running) screenLockStateProc.running = true
-      root.copyPasswordNow(item, "Password copied; auto-type armed for "
-        + Math.round(Model.autoTypeArmMs() / 1000) + " s")
+      root.copyPasswordNow(item, root.t("Password copied; auto-type armed for %1 s").arg(Math.round(Model.autoTypeArmMs() / 1000)))
       root.armTotpFollowup(item)
       if (root.closeOnCopy) root.close()
     })
@@ -8188,7 +8180,7 @@ ServiceCore {
     // Quick Access too: its search box would get the text. And the secret
     // approval card: the Tab and a space would approve its request.
     if (opened || sshPrompt !== null || secretPrompt !== null || pinentryActive || root.quickAccessOpen) {
-      if (opened) errorMessage = "Close the panel first: auto-type types into the window it returns to"
+      if (opened) errorMessage = t("Close the panel first: auto-type types into the window it returns to")
       return "panel-open"
     }
     // A stale or missing reading counts as locked; the arm is kept for the
@@ -8284,7 +8276,7 @@ ServiceCore {
     autoTypeTypedEpoch = -1
     if (ok) {
       resetAutoLockTimer()
-      flashNotification("Auto-typed")
+      flashNotification(t("Auto-typed"))
       copyTotpAfterAutoType(typedId)
       return
     }
@@ -8388,7 +8380,7 @@ ServiceCore {
   function copyPasswordNow(item, notice) {
     closeFilterGroup()
     if (!item || !Model.isLoginItem(item)) return
-    var copied = notice || "Password copied!"
+    var copied = notice || t("Password copied!")
     learnFromPick(item)
     if (item.secretsHeld && vaultHelperActive) {
       // The helper hands the password to wl-copy; it never comes here.
@@ -8398,25 +8390,25 @@ ServiceCore {
           if (epoch !== root.vaultEpoch) return
           if (ok) {
             root.resetAutoLockTimer()
-            root.noteSensitiveCopy("Password")
+            root.noteSensitiveCopy(root.t("Password"))
             root.markCopied(item.id, "password")
             root.flashNotification(copied)
           } else {
-            root.errorMessage = "Could not read this password"
+            root.errorMessage = root.t("Could not read this password")
           }
         })
       return
     }
     var pass = (detailItem && detailItem.id === item.id && detailPassword) ? detailPassword : (item.password || "")
     if (pass) {
-      copyToClipboard(pass, "Password", copied)
+      copyToClipboard(pass, t("Password"), copied)
       markCopied(item.id, "password")
       return
     }
     if (session) {
       requestPasswordCopy(item.id, item.typeCode, copied)
     } else {
-      errorMessage = "Vault is locked or session expired. Please unlock your vault."
+      errorMessage = t("Vault is locked or session expired. Please unlock your vault.")
     }
   }
 
@@ -8424,7 +8416,7 @@ ServiceCore {
     closeFilterGroup()
     if (!item || !item.username) return
     noteRecentItem(item)
-    copyToClipboard(item.username, "Username")
+    copyToClipboard(item.username, t("Username"))
     if (closeAfter && closeOnCopy) close()
   }
 
@@ -8456,11 +8448,11 @@ ServiceCore {
     closeFilterGroup()
     if (!item || !Model.isLoginItem(item)) return
     if (liveTotp && item.id === (detailItem ? detailItem.id : "")) {
-      copyToClipboard(liveTotp, "TOTP code")
+      copyToClipboard(liveTotp, t("TOTP code"))
       return
     }
     if (totpFollowupActive && totpFollowupItem && totpFollowupItem.id === item.id && totpFollowupCode) {
-      copyToClipboard(totpFollowupCode, "TOTP code")
+      copyToClipboard(totpFollowupCode, t("TOTP code"))
       return
     }
     fetchTotp(item.id, true)
@@ -8493,14 +8485,14 @@ ServiceCore {
     var resolved = Model.normalizeOpenableUrl(url)
     if (!resolved.ok) {
       errorMessage = resolved.reason === "ambiguous"
-        ? "Refusing to open an ambiguous link (backslash, space or control character)"
+        ? t("Refusing to open an ambiguous link (backslash, space or control character)")
         : resolved.scheme
-        ? ("Refusing to open a " + resolved.scheme + ": link -- only http and https are opened")
-        : "That item has no link to open"
+        ? t("Refusing to open a %1: link -- only http and https are opened").arg(resolved.scheme)
+        : t("That item has no link to open")
       return
     }
     Quickshell.execDetached(["xdg-open", resolved.url])
-    flashNotification("Opening " + resolved.url)
+    flashNotification(t("Opening %1").arg(resolved.url))
   }
 
   function flashNotification(msg) {
@@ -9161,7 +9153,7 @@ ServiceCore {
     onExited: function(exitCode) {
       if (exitCode !== 0) {
         root.settingsFlash = ""
-        root.errorMessage = (settingWriteStderr.text || "").trim() || "Could not save setting to shell.json"
+        root.errorMessage = (settingWriteStderr.text || "").trim() || root.t("Could not save setting to shell.json")
       }
     }
   }
@@ -9219,7 +9211,7 @@ ServiceCore {
       } else {
         root.fingerprintAuthorized = false
         root.fingerprintStored = false
-        root.fingerprintMessage = "Stored master password unavailable. Use your password."
+        root.fingerprintMessage = root.t("Stored master password unavailable. Use your password.")
       }
     }
   }
@@ -9363,7 +9355,7 @@ ServiceCore {
     onError: function(error) {
       root.fingerprintScanning = false
       root.fingerprintAuthorized = false
-      root.fingerprintMessage = "Fingerprint verification unavailable"
+      root.fingerprintMessage = root.t("Fingerprint verification unavailable")
     }
   }
 
@@ -9466,7 +9458,7 @@ ServiceCore {
       } else {
         root.isLoading = false
         if (!root.vaultReadIsStale("detail")) {
-          root.errorMessage = String(getItemStderr.text || "").trim() || "Could not load item details"
+          root.errorMessage = String(getItemStderr.text || "").trim() || root.t("Could not load item details")
         }
       }
     }

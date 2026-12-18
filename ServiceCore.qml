@@ -488,7 +488,7 @@ Item {
       if (epoch !== root.vaultEpoch || (root.currentScreen !== "detail" && root.currentScreen !== "history")
           || !root.detailItem || String(root.detailItem.id) !== id || !root.repromptSatisfied(root.detailItem)) return
       if (!ok) {
-        root.errorMessage = "Could not read this value"
+        root.errorMessage = root.t("Could not read this value")
         return
       }
       callback(String(value))
@@ -530,9 +530,9 @@ Item {
             root.resetAutoLockTimer()
             root.noteSensitiveCopy(label)
             root.markCopied(id, key)
-            root.flashNotification(label + " copied!")
+            root.flashNotification(root.t("%1 copied!").arg(label))
           } else {
-            root.errorMessage = "Could not read this value"
+            root.errorMessage = root.t("Could not read this value")
           }
         })
       return
@@ -651,7 +651,7 @@ Item {
     }
     if (!value) {
       closeLargeType()
-      errorMessage = "Could not read this value"
+      errorMessage = t("Could not read this value")
       return
     }
     largeTypeText = value
@@ -678,7 +678,7 @@ Item {
 
   function copyLargeType() {
     if (!largeTypeActive) return
-    copyToClipboard(largeTypeText, largeTypeFieldKey === "totp" ? "TOTP code" : largeTypeLabel)
+    copyToClipboard(largeTypeText, largeTypeFieldKey === "totp" ? t("TOTP code") : largeTypeLabel)
   }
 
   function closeLargeType() {
@@ -771,7 +771,7 @@ Item {
     // A newer request replaces one still waiting.
     repromptCallback = callback
     repromptItemId = String(item.id || "")
-    repromptItemName = String(item.name || "this item")
+    repromptItemName = String(item.name || t("this item"))
     repromptError = ""
     repromptBusy = false
     repromptEpoch = vaultEpoch
@@ -785,7 +785,7 @@ Item {
     if (!repromptPending || repromptBusy) return
     var pw = String(password === undefined || password === null ? "" : password)
     if (!pw) {
-      repromptError = "Enter your master password."
+      repromptError = t("Enter your master password.")
       return
     }
     repromptBusy = true
@@ -802,7 +802,7 @@ Item {
       }
       root.repromptBusy = false
       if (!ok) {
-        root.repromptError = refused ? root.vaultRunRefusedMessage : "That is not your master password."
+        root.repromptError = refused ? root.t(root.vaultRunRefusedMessage) : root.t("That is not your master password.")
         if (after) after(refused ? "unchecked" : "wrong")
         return
       }
@@ -870,7 +870,7 @@ Item {
       return
     }
     if (!vaultHelperActive) {
-      errorMessage = "Could not load item details"
+      errorMessage = t("Could not load item details")
       return
     }
     var epoch = vaultEpoch
@@ -880,7 +880,7 @@ Item {
       if (root.detailItem.secretsWithheld) {
         var parsed = ok ? Model.parseItemDetail(String(full)) : null
         if (!parsed) {
-          root.errorMessage = "Could not load item details"
+          root.errorMessage = root.t("Could not load item details")
           return
         }
         root.detailItem = parsed
@@ -1309,13 +1309,13 @@ Item {
   }
 
   readonly property var categories: [
-    { id: "all", label: "All", icon: "󰞀" },
-    { id: "login", label: "Logins", icon: "󰌋" },
-    { id: "secureNote", label: "Notes", icon: "󰈙" },
-    { id: "card", label: "Cards", icon: "󰿯" },
-    { id: "identity", label: "Identities", icon: "" },
-    { id: "sshKey", label: "SSH Keys", icon: "󰣀" },
-    { id: "favorite", label: "Favorites", icon: "󰓒" }
+    { id: "all", label: t("All"), icon: "󰞀" },
+    { id: "login", label: t("Logins"), icon: "󰌋" },
+    { id: "secureNote", label: t("Notes"), icon: "󰈙" },
+    { id: "card", label: t("Cards"), icon: "󰿯" },
+    { id: "identity", label: t("Identities"), icon: "" },
+    { id: "sshKey", label: t("SSH Keys"), icon: "󰣀" },
+    { id: "favorite", label: t("Favorites"), icon: "󰓒" }
   ]
 
   // No SSH type filter until the probe confirms an SSH-capable CLI.
@@ -1485,7 +1485,7 @@ Item {
   // vault stays locked, runs wait, and the banner offers to try again.
   function stopVaultHelper() {
     vaultHelperState = "stopped"
-    vaultHelperWarning = "The vault helper keeps stopping, so the vault stays locked. Click here to try again."
+    vaultHelperWarning = t("The vault helper keeps stopping, so the vault stays locked. Click here to try again.")
     console.warn("qs-bitwarden: the vault helper kept stopping; the vault stays locked")
   }
 
@@ -1517,7 +1517,7 @@ Item {
     if (vaultHelperState !== "starting") return
     vaultHelperReadyTimedOut = vaultHelperProc.running
     vaultHelperState = "stopped"
-    vaultHelperWarning = "The vault helper did not answer hello in time, so the vault stays locked. Click here to try again."
+    vaultHelperWarning = t("The vault helper did not answer hello in time, so the vault stays locked. Click here to try again.")
     vaultHelperProc.running = false
   }
 
@@ -2033,7 +2033,7 @@ Item {
     var status = Model.sshAgentCooldownStatus(root.sshCooldown, Date.now())
     if (status.active && !root.sshCooldownAnnounced) {
       root.sshCooldownAnnounced = true
-      flashNotification("SSH signing paused: too many unanswered prompts")
+      flashNotification(t("SSH signing paused: too many unanswered prompts"))
     } else if (!status.active) {
       root.sshCooldownAnnounced = false
     }
@@ -2288,7 +2288,7 @@ Item {
     env[Model.clipboardEnvVar()] = String(text)
     Quickshell.execDetached({ command: Model.clipboardCopyPlainCommand(), environment: env })
     forgetSensitiveCopy()
-    flashNotification(label + " copied!")
+    flashNotification(t("%1 copied!").arg(label))
   }
 
   function revokeSshGrant(grantId) {
@@ -2985,7 +2985,7 @@ Item {
   // A helper that does not say it audits answers an `audit` with an error
   // that names no request, so it is not asked.
   readonly property string watchtowerHelperTooOld:
-    "This vault helper cannot run the health check. Update or rebuild the plugin's helper, then restart the shell."
+    t("This vault helper cannot run the health check. Update or rebuild the plugin's helper, then restart the shell.")
 
   function runAudit() {
     if (status !== "unlocked") return
@@ -3003,7 +3003,7 @@ Item {
         root.watchtowerBusy = false
         var report = ok ? Model.parseAuditReport(value) : null
         if (report) root.watchtowerReport = report
-        else root.watchtowerError = "The vault health check failed. Try again."
+        else root.watchtowerError = root.t("The vault health check failed. Try again.")
       })
       return
     }
@@ -3055,7 +3055,7 @@ Item {
         if (run !== root.breachRunSeq || epoch !== root.vaultEpoch) return
         if (!ok || !Array.isArray(value)) {
           root.breachBusy = false
-          root.breachError = "The breach check could not start. Try again."
+          root.breachError = root.t("The breach check could not start. Try again.")
           return
         }
         root.fetchBreachRanges(value.filter(Model.isBreachPrefix))
@@ -3079,9 +3079,9 @@ Item {
       breachRan = true
       var found = Object.keys(watchtowerBreached).length
       flashNotification(breachFailed > 0
-        ? "Breach check incomplete: " + breachFailed + " of " + breachTotal + " lookups failed"
-        : found > 0 ? found + (found === 1 ? " password was" : " passwords were") + " found in known breaches"
-        : "No password was found in known breaches")
+        ? t("Breach check incomplete: %1 of %2 lookups failed").arg(breachFailed).arg(breachTotal)
+        : found > 0 ? tn("%1 passwords were found in known breaches", found).arg(found)
+        : t("No password was found in known breaches"))
       return
     }
     var batch = breachPending.slice(0, Model.breachBatchSize())
@@ -3184,19 +3184,19 @@ Item {
   function startRotation(item) {
     if (!item || Number(item.typeCode) !== 1 || status !== "unlocked") return
     if (rotationSaving) {
-      errorMessage = "Still saving " + rotationItemName + " -- one moment"
+      errorMessage = t("Still saving %1 -- one moment").arg(rotationItemName)
       return
     }
     // A password already copied may be the website's now: never dropped
     // for another row's Rotate.
     if (rotationItemId !== String(item.id) && (rotationStaged || rotationStagingName !== "")) {
-      errorMessage = "The new password for " + rotationItemName + " is not saved: Retry save or Discard first"
+      errorMessage = t("The new password for %1 is not saved: Retry save or Discard first").arg(rotationItemName)
       return
     }
     if (rotationItemId !== String(item.id)) discardRotation()
     rotationSaved = null
     rotationItemId = String(item.id)
-    rotationItemName = String(item.name || "Untitled")
+    rotationItemName = String(item.name || t("Untitled"))
     genValue = ""
     openGenerator()
   }
@@ -3207,12 +3207,12 @@ Item {
   function acceptRotationPassword(openSite) {
     if (!rotationActive || genBusy || !genValue || rotationSaving || rotationStageProc.running) return
     if (rotationStaged) {
-      errorMessage = "The new password for " + rotationItemName + " is not saved: Retry save or Discard first"
+      errorMessage = t("The new password for %1 is not saved: Retry save or Discard first").arg(rotationItemName)
       return
     }
     var item = Model.findItemById(items, rotationItemId)
     if (!item) {
-      errorMessage = rotationItemName + " is no longer in the vault"
+      errorMessage = t("%1 is no longer in the vault").arg(rotationItemName)
       return
     }
     var id = String(item.id)
@@ -3224,7 +3224,7 @@ Item {
     if (rotationItemId !== id || status !== "unlocked" || rotationStaged) return
     // One staging at a time: its exit reads the name from the capture.
     if (genBusy || !genValue || rotationSaving || rotationStageProc.running) return
-    copyToClipboard(genValue, "Password", "New password copied -- saving it to the vault")
+    copyToClipboard(genValue, t("Password"), t("New password copied -- saving it to the vault"))
     stageRotationPassword(genValue)
     rotationAutoSaveName = rotationStagingName
     rotationOpenSite = openSite === true
@@ -3255,8 +3255,7 @@ Item {
     if (exitCode !== 0 || !rotationStageProc.outputHeld) {
       forgetVaultSecret(name)
       // The generator still shows it, and no website was opened.
-      rotationNotSaved("Could not hold the new password for " + rotationItemName
-        + ", so it was not saved. Accept it again.")
+      rotationNotSaved("Could not hold the new password for %1, so it was not saved. Accept it again.", [rotationItemName])
       return
     }
     if (rotationSecretName !== "") forgetVaultSecret(rotationSecretName)
@@ -3281,7 +3280,7 @@ Item {
     if (!rotationActive || rotationSaving || !rotationStaged) return
     var item = Model.findItemById(items, rotationItemId)
     if (!item) {
-      errorMessage = rotationItemName + " is no longer in the vault"
+      errorMessage = t("%1 is no longer in the vault").arg(rotationItemName)
       return
     }
     var id = String(item.id)
@@ -3295,13 +3294,13 @@ Item {
   function saveRotationNow(id) {
     if (rotationItemId !== id || !rotationStaged || rotationSaving || status !== "unlocked") return
     if (pendingSave) {
-      rotationNotSaved("Still saving " + pendingSave.name + ": the new password for " + rotationItemName
-        + " is not saved yet. Retry save in a moment.")
+      rotationNotSaved("Still saving %1: the new password for %2 is not saved yet. Retry save in a moment.",
+        [pendingSave.name, rotationItemName])
       itemChangeError = errorMessage
       return
     }
     if (vaultProcBusy(editItemProc) || vaultProcBusy(createItemProc)) {
-      rotationNotSaved("Still saving: the new password for " + rotationItemName + " is not saved yet. Retry save in a moment.")
+      rotationNotSaved("Still saving: the new password for %1 is not saved yet. Retry save in a moment.", [rotationItemName])
       return
     }
     errorMessage = ""
@@ -3330,9 +3329,9 @@ Item {
     rotationSaving = false
     rotationSaveRef = ""
     if (!ok) {
-      rotationNotSaved("Could not save the new password for " + save.name
-        + (reason ? " (" + String(reason).trim() + ")" : "")
-        + ". It is still in the clipboard and held: Retry save, or Discard.")
+      if (reason) rotationNotSaved("Could not save the new password for %1 (%2). It is still in the clipboard and held: Retry save, or Discard.",
+        [save.name, String(reason).trim()])
+      else rotationNotSaved("Could not save the new password for %1. It is still in the clipboard and held: Retry save, or Discard.", [save.name])
       return
     }
     var item = Model.findItemById(items, save.id)
@@ -3352,9 +3351,17 @@ Item {
 
   // A rotation's password that is not saved: shown, and a desktop notice
   // too, since the website may have the focus. Names only, no password.
-  function rotationNotSaved(message) {
-    errorMessage = message
-    notifyRotation(message)
+  // `message` is an English template with %1... filled from `args`; the panel
+  // shows it translated, the desktop notice in English.
+  function rotationNotSaved(message, args) {
+    var shown = t(message)
+    var notice = message
+    for (var i = 0; i < args.length; i++) {
+      shown = shown.arg(args[i])
+      notice = notice.arg(args[i])
+    }
+    errorMessage = shown
+    notifyRotation(notice)
   }
 
   // The outcome of a save when the panel may be out of sight (closed, or
@@ -3497,7 +3504,7 @@ Item {
   function declinePinentry() {
     if (pinentryActive) return
     pinentryDeclined = true
-    pinentryNotice = "Typed here, it stays in the shell's memory until the shell restarts."
+    pinentryNotice = t("Typed here, it stays in the shell's memory until the shell restarts.")
   }
 
   function probePinentry() {
@@ -3625,7 +3632,7 @@ Item {
   // The unlock screen's action: the master password, typed into pinentry.
   function unlockWithPinentry(error) {
     if (status !== "locked") {
-      errorMessage = "Still checking the vault. Try again in a moment."
+      errorMessage = t("Still checking the vault. Try again in a moment.")
       return
     }
     if (isUnlocking || pinentryActive) return
@@ -3635,7 +3642,7 @@ Item {
         pinentryMasterName = r.name
         root.unlockVaultWithPassword(Model.heldSecretRef(r.name))
       } else if (r.state === "empty") {
-        root.errorMessage = "Master password required"
+        root.errorMessage = root.t("Master password required")
       }
     })
   }
@@ -3646,7 +3653,7 @@ Item {
     // inside an answer (a short PIN), while the panel is still hidden.
     if (!sshAuthSurfaceActive || !pinReady || isUnlocking || pinBusy) return
     if (status !== "locked") {
-      pinUnlockError = "Still checking the vault. Try again in a moment."
+      pinUnlockError = t("Still checking the vault. Try again in a moment.")
       return
     }
     requestPinentry("pin", error || "", function(r) {
@@ -3655,9 +3662,9 @@ Item {
         // Not taken up (the vault stopped being locked meanwhile).
         if (!root.pinUnlockSubmitted) root.forgetVaultSecret(r.name)
       } else if (r.state === "empty") {
-        root.pinUnlockError = "Enter your PIN."
+        root.pinUnlockError = root.t("Enter your PIN.")
       } else if (r.state === "short") {
-        root.pinUnlockError = "PIN must be at least " + Model.pinUnlockMinLength() + " digits"
+        root.pinUnlockError = root.tn("PIN must be at least %1 digits", Model.pinUnlockMinLength()).arg(Model.pinUnlockMinLength())
         root.unlockPinWithPinentry(root.pinUnlockError)
       }
     })
@@ -3691,7 +3698,7 @@ Item {
       if (current) root.repromptBusy = false
       if (r.state !== "ok") {
         if (current && r.state === "failed") root.repromptError = Model.pinentryFailedNotice()
-        else if (current && r.state === "empty") root.repromptError = "Enter your master password."
+        else if (current && r.state === "empty") root.repromptError = root.t("Enter your master password.")
         return
       }
       if (!current) {
@@ -3700,7 +3707,7 @@ Item {
       }
       root.submitReprompt(Model.heldSecretRef(r.name), function(outcome) {
         root.forgetVaultSecret(r.name)
-        if (outcome === "wrong") root.submitRepromptWithPinentry("That is not your master password.")
+        if (outcome === "wrong") root.submitRepromptWithPinentry(root.t("That is not your master password."))
       })
     })
   }

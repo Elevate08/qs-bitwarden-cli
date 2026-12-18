@@ -70,7 +70,7 @@ const READERS = [
 function fixture() {
   const runs = []
   const c = {
-    Model, runs, console,
+    Model, t: s => s, runs, console,
     session: "session-a", status: "unlocked", vaultEpoch: 1, readEpochs: {}, queuedReads: {},
     vaultChanges: 0, listReadChanges: 0, listRereadOwed: false, listCommitRetried: false, listCommitText: "", createdItemHandoff: null,
     pendingSave: null, pendingDelete: null, recheckArmedAutoType() {}, recheckTotpFollowup() {}, recheckLargeType() {}, sshTotalPendingCount: 0, secretPendingCount: 0,
@@ -140,6 +140,8 @@ function fixture() {
   c.rowIds = rowIds
   c.root = c
   vm.createContext(c)
+  // The context has its own String: give it harness.js's QML .arg() too.
+  vm.runInContext("String.prototype.arg = " + String.prototype.arg, c)
   vm.runInContext(functions.map(n => functionBody(source, n)).join("\n"), c)
   for (const id of ["listProc", "listOrgsProc", "listFoldersProc", "orgCollectionsProc", "listSendsProc", "getItemProc",
     "attachmentProc"])

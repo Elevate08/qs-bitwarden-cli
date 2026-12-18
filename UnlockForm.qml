@@ -127,6 +127,14 @@ Column {
     return "Password"
   }
 
+  // English; the tile translates it.
+  function methodTooltip(name) {
+    if (name === "password") return "Unlock with your master password"
+    if (name === "fido") return "Unlock with your FIDO2 key"
+    if (name === "fingerprint") return "Unlock with fingerprint"
+    return "Unlock with PIN"
+  }
+
   function methodIcon(name) {
     if (name === "fido") return "󰟵"
     if (name === "fingerprint") return "󰈷"
@@ -262,7 +270,7 @@ Column {
   FormNote {
     visible: form.method === "password" && form.vault.fingerprintUnlock
       && form.vault.fingerprintAvailable && !form.vault.fingerprintStored
-    text: "󰈷  Unlock once with your master password to enable fingerprint unlock."
+    text: "󰈷  " + form.vault.t("Unlock once with your master password to enable fingerprint unlock.")
     color: form.panel.dim
     font.pixelSize: Style.font.caption
   }
@@ -280,8 +288,8 @@ Column {
     visible: form.fieldsOffered && form.method === "fingerprint"
     width: parent.width
     text: form.vault.isUnlocking
-      ? "Unlocking..."
-      : (form.vault.fingerprintScanning ? "Waiting for fingerprint..." : "Unlock with Fingerprint")
+      ? form.vault.t("Unlocking...")
+      : (form.vault.fingerprintScanning ? form.vault.t("Waiting for fingerprint...") : form.vault.t("Unlock with Fingerprint"))
     iconText: form.vault.isUnlocking ? "󰑐" : "󰈷"
     iconSpinning: form.vault.isUnlocking
     selected: true
@@ -296,8 +304,8 @@ Column {
     visible: form.fieldsOffered && form.method === "fido"
     width: parent.width
     text: (form.vault.fidoAuthorized || form.vault.isUnlocking)
-      ? "Unlocking..."
-      : (form.vault.fidoScanning ? "Waiting for your key..." : "Unlock with FIDO2 Key")
+      ? form.vault.t("Unlocking...")
+      : (form.vault.fidoScanning ? form.vault.t("Waiting for your key...") : form.vault.t("Unlock with FIDO2 Key"))
     iconText: (form.vault.fidoAuthorized || form.vault.isUnlocking) ? "󰑐" : "󰟵"
     iconSpinning: form.vault.fidoAuthorized || form.vault.isUnlocking
     selected: true
@@ -384,8 +392,9 @@ Column {
   // Where the typing happens, on the two typed methods.
   FormNote {
     visible: form.fieldsOffered && form.pinentryOffered && String(form.vault.pinentryNotice || "") === ""
-    text: "Your " + (form.method === "pin" ? "PIN" : "master password")
-      + " is typed in a separate window, not in this panel."
+    text: form.method === "pin"
+      ? form.vault.t("Your PIN is typed in a separate window, not in this panel.")
+      : form.vault.t("Your master password is typed in a separate window, not in this panel.")
     color: form.panel.dim
     font.pixelSize: Style.font.caption
   }
@@ -393,8 +402,9 @@ Column {
   // The same window, once the vault helper it runs under is up.
   FormNote {
     visible: form.fieldsOffered && form.waitingForHelper
-    text: "Your " + (form.method === "pin" ? "PIN" : "master password")
-      + " is typed in a separate window once the vault helper is running."
+    text: form.method === "pin"
+      ? form.vault.t("Your PIN is typed in a separate window once the vault helper is running.")
+      : form.vault.t("Your master password is typed in a separate window once the vault helper is running.")
     color: form.panel.dim
     font.pixelSize: Style.font.caption
   }
@@ -458,10 +468,9 @@ Column {
         width: (methodRow.width - methodRow.spacing * (form.availableMethods.length - 1))
           / Math.max(1, form.availableMethods.length)
         glyph: form.methodIcon(modelData)
-        label: form.methodLabel(modelData)
+        label: form.vault.t(form.methodLabel(modelData))
         selected: form.method === modelData
-        tooltipText: "Unlock with " + (modelData === "password" ? "your master password"
-          : (modelData === "fido" ? "your FIDO2 key" : form.methodLabel(modelData).toLowerCase()))
+        tooltipText: form.vault.t(form.methodTooltip(modelData))
         focusable: form.buttonsFocusable
         onClicked: form.useMethod(modelData)
       }

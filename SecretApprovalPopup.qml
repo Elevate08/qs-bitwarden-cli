@@ -161,6 +161,8 @@ PanelWindow {
     borderSpec: Border.surfaceSpec("popups", "border", Commons.Color.popups.border,
       Math.max(1, Style.space(2)))
     padding: Style.spacing.panelPadding
+    LayoutMirroring.enabled: Commons.I18n.rightToLeft
+    LayoutMirroring.childrenInherit: true
 
     // Clicks on the card itself are not a denial.
     MouseArea { anchors.fill: parent; onClicked: {} }
@@ -253,7 +255,7 @@ PanelWindow {
                 textFormat: Text.PlainText
                 visible: popup.vault.secretPendingCount > 1
                 anchors.verticalCenter: parent.verticalCenter
-                text: "1 of " + popup.vault.secretPendingCount
+                text: popup.vault.t("1 of %1").arg(Commons.I18n.formatNumber(popup.vault.secretPendingCount))
                 color: Commons.Color.accent
                 font.family: popup.panel.fontFamily
                 font.pixelSize: Style.font.caption
@@ -263,7 +265,7 @@ PanelWindow {
               Text {
                 textFormat: Text.PlainText
                 anchors.verticalCenter: parent.verticalCenter
-                text: popup.vault.secretPromptRemainingSec + "s left"
+                text: popup.vault.t("%1s left").arg(Commons.I18n.formatNumber(popup.vault.secretPromptRemainingSec))
                 color: popup.vault.secretPromptRemainingSec <= 5 ? popup.panel.urgent : popup.panel.dim
                 font.family: popup.panel.fontFamily
                 font.pixelSize: Style.font.caption
@@ -278,7 +280,7 @@ PanelWindow {
             Text {
               textFormat: Text.PlainText
               width: parent.width
-              text: popup.prompt ? popup.prompt.modeLabel : ""
+              text: popup.prompt ? popup.vault.t(popup.prompt.modeLabel) : ""
               color: popup.panel.fg
               font.family: popup.panel.fontFamily
               font.pixelSize: Style.font.body
@@ -290,13 +292,13 @@ PanelWindow {
             SshCaption {
               panel: popup.panel
               visible: popup.prompt !== null && popup.prompt.command !== ""
-              text: popup.prompt ? "Command: " + popup.prompt.command : ""
+              text: popup.prompt ? popup.vault.t("Command: %1").arg(popup.prompt.command) : ""
               wrapMode: Text.WrapAnywhere
             }
 
             SshSectionHeader {
               panel: popup.panel
-              text: popup.prompt && popup.prompt.items.length === 1 ? "ITEM" : "ITEMS"
+              text: popup.prompt && popup.prompt.items.length === 1 ? popup.vault.t("ITEM") : popup.vault.t("ITEMS")
             }
 
             // Names and fields only; a missing item is said here and refused
@@ -345,8 +347,8 @@ PanelWindow {
                   panel: popup.panel
                   readonly property bool picking: itemEntry.modelData.ambiguous
                   visible: picking || itemEntry.modelData.problem !== "" || itemEntry.modelData.reprompt
-                  text: picking ? "More than one item has this name: pick the one to give"
-                    : (itemEntry.modelData.problem !== "" ? itemEntry.modelData.problem : "Master password re-prompt")
+                  text: picking ? popup.vault.t("More than one item has this name: pick the one to give")
+                    : (itemEntry.modelData.problem !== "" ? itemEntry.modelData.problem : popup.vault.t("Master password re-prompt"))
                   color: picking ? Commons.Color.accent : (itemEntry.modelData.problem !== "" ? popup.panel.urgent : Commons.Color.accent)
                 }
 
@@ -449,7 +451,7 @@ PanelWindow {
             SshCaption {
               panel: popup.panel
               visible: popup.prompt !== null && popup.prompt.repromptNote !== ""
-              text: popup.prompt ? popup.prompt.repromptNote : ""
+              text: popup.prompt ? popup.vault.t(popup.prompt.repromptNote) : ""
               color: popup.panel.urgent
             }
 
@@ -476,7 +478,7 @@ PanelWindow {
 
             SshCaption {
               panel: popup.panel
-              text: popup.prompt ? popup.prompt.provenanceNote : ""
+              text: popup.prompt ? popup.vault.t(popup.prompt.provenanceNote) : ""
             }
 
             // Deny first and focused; the approvals wait for the arming delay.
@@ -497,7 +499,7 @@ PanelWindow {
                 width: decisionRow.tileWidth
                 glyph: "󰅖"
                 label: popup.vault.t("Deny")
-                tooltipText: "Refuse this request (Esc)"
+                tooltipText: popup.vault.t("Refuse this request (Esc)")
                 focusable: true
                 Keys.forwardTo: [keyGuard]
                 onClicked: popup.vault.denySecretRequest()
@@ -508,8 +510,8 @@ PanelWindow {
                 width: decisionRow.tileWidth
                 glyph: "󰄬"
                 label: popup.vault.t("Approve once")
-                tooltipText: decisionRow.picked ? "Give these values to this one request"
-                  : "Pick an item for each name more than one item has"
+                tooltipText: decisionRow.picked ? popup.vault.t("Give these values to this one request")
+                  : popup.vault.t("Pick an item for each name more than one item has")
                 enabled: popup.armed && decisionRow.picked
                 focusable: popup.armed && decisionRow.picked
                 opacity: popup.armed && decisionRow.picked ? 1 : 0.45
@@ -523,8 +525,9 @@ PanelWindow {
                 width: decisionRow.tileWidth
                 glyph: "󰔟"
                 label: popup.prompt ? popup.prompt.grantShortLabel : ""
-                tooltipText: (popup.prompt ? popup.prompt.grantLabel + ": give" : "Give")
-                  + " these same values to this same program and command again, without asking, until the window ends"
+                tooltipText: popup.prompt
+                  ? popup.vault.t("%1: give these same values to this same program and command again, without asking, until the window ends").arg(popup.prompt.grantLabel)
+                  : popup.vault.t("Give these same values to this same program and command again, without asking, until the window ends")
                 enabled: popup.armed && decisionRow.picked
                 focusable: popup.armed && decisionRow.picked
                 opacity: popup.armed && decisionRow.picked ? 1 : 0.45
