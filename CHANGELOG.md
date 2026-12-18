@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [2.0.1] - 2026-12-17
+
 ### Changed
 
 - **The install instructions say what has to be installed first.** The
