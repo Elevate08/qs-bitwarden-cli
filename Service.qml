@@ -86,7 +86,7 @@ ServiceCore {
   property double secretGrantTick: 0
   readonly property var secretGrants: Model.secretGrantsAt(secretGrantsAnnounced, secretGrantTick, root.tr)
   readonly property var secretSocketStatus: Model.secretSocketStatus(secretInjectionEnabled, secretSocket,
-    status === "unlocked" || status === "locked", vaultHelperActive)
+    status === "unlocked" || status === "locked", vaultHelperActive, root.tr)
   // The command to run, for the settings screen to name; inspected once the
   // setting is on.
   property var secretRunHelper: Model.uninspectedHelper()
@@ -208,7 +208,7 @@ ServiceCore {
   }
 
   function onSecretLinkActionFinished(exitCode, stdout) {
-    var result = Model.parseSecretRunLinkResult(exitCode, stdout)
+    var result = Model.parseSecretRunLinkResult(exitCode, stdout, root.tr)
     secretLinkBusy = false
     // Nothing to say when turning it off found no link.
     secretLinkFlash = !secretInjectionEnabled && result.code === "ABSENT" ? "" : result.message

@@ -42,7 +42,7 @@ Column {
     SshCaption {
       panel: section.panel
       width: parent.width - Style.space(30)
-      text: section.vault.secretSocketStatus.text
+      text: section.vault.t(section.vault.secretSocketStatus.text)
       color: section.vault.secretSocketStatus.tone === "error" ? section.panel.urgent : section.panel.dim
       wrapMode: Text.WrapAnywhere
     }
@@ -299,7 +299,7 @@ Column {
     SshCaption {
       panel: section.panel
       visible: section.vault.shellPluginFlash !== ""
-      text: section.vault.shellPluginFlash
+      text: section.vault.t(section.vault.shellPluginFlash)
       color: section.panel.fg
     }
 

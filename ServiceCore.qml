@@ -2824,7 +2824,7 @@ Item {
   // session's SSH_AUTH_SOCK is visible here, so this is phrased as a hint with
   // a command to check in the user's own terminal.
   readonly property string sshAuthSock: Quickshell.env("SSH_AUTH_SOCK") || ""
-  readonly property var sshRouting: Model.sshAuthSockDiagnostic(sshAuthSock, sshAgentRuntimeDir)
+  readonly property var sshRouting: Model.sshAuthSockDiagnostic(sshAuthSock, sshAgentRuntimeDir, root.tr)
 
   property var uwsmFragment: ({ state: "unknown", removable: false, message: "" })
   readonly property var sshRoutingNotice: Model.sshAgentRoutingNotice(uwsmFragment, sshRouting)
@@ -2873,7 +2873,7 @@ Item {
   }
 
   function onPluginDataRemoved(exitCode, stdout) {
-    var result = Model.parsePluginDataRemoval(exitCode, stdout)
+    var result = Model.parsePluginDataRemoval(exitCode, stdout, root.tr)
     root.pluginDataBusy = false
     root.pluginDataFlash = result.message
     if (!result.ok) return
@@ -2908,7 +2908,7 @@ Item {
   }
 
   function onUwsmActionFinished(exitCode, stdout) {
-    var result = Model.parseUwsmActionResult(exitCode, stdout)
+    var result = Model.parseUwsmActionResult(exitCode, stdout, root.tr)
     root.uwsmBusy = false
     root.uwsmFlash = result.message
     root.inspectUwsmFragment()

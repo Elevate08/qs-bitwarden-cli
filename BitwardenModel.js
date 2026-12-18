@@ -6724,13 +6724,13 @@ function pluginDataRemoveCommand() {
 
 var PLUGIN_DATA_EXIT_NO_HOME = 3
 
-function parsePluginDataRemoval(exitCode, stdout) {
+function parsePluginDataRemoval(exitCode, stdout, tr) {
   var code = Math.floor(Number(exitCode))
   if (code === PLUGIN_DATA_EXIT_NO_HOME) {
-    return { ok: false, message: "No HOME is set, so there is nothing to clear." }
+    return { ok: false, message: fill(tr, "No HOME is set, so there is nothing to clear.") }
   }
   if (code !== 0) {
-    return { ok: false, message: "Could not remove the plugin's stored data." }
+    return { ok: false, message: fill(tr, "Could not remove the plugin's stored data.") }
   }
   var line = String(stdout === undefined || stdout === null ? "" : stdout).trim()
   var cleared = []
@@ -6739,11 +6739,11 @@ function parsePluginDataRemoval(exitCode, stdout) {
   if (line.indexOf("data") >= 0) cleared.push("exported public keys")
   if (line.indexOf("accounts") >= 0) cleared.push("the sign-ins of accounts added in the panel")
   if (cleared.length === 0) {
-    return { ok: true, message: "Nothing was left to remove." }
+    return { ok: true, message: fill(tr, "Nothing was left to remove.") }
   }
   return { ok: true,
-    message: "Removed " + cleared.join(", ")
-      + ". Your vault is untouched; run `bw logout` separately if you want that too." }
+    message: fill(tr, "Removed %1. Your vault is untouched; run `bw logout` separately if you want that too.",
+      [cleared.map(function(c) { return fill(tr, c) }).join(", ")]) }
 }
 
 function uwsmRemoveCommand() {
@@ -6811,32 +6811,34 @@ function sshAgentRoutingNotice(fragment, routing) {
   return { text: "", urgent: false }
 }
 
-function parseUwsmActionResult(exitCode, stdout) {
+function parseUwsmActionResult(exitCode, stdout, tr) {
+  var where = uwsmFragmentDisplayPath()
+  var say = function(text) { return fill(tr, text, [where]) }
   var failures = {}
   failures[UWSM_EXIT_NO_HOME] = { code: "NO_HOME",
-    message: "No HOME is set, so there is nowhere to put a routing file." }
+    message: say("No HOME is set, so there is nowhere to put a routing file.") }
   failures[UWSM_EXIT_PARENT] = { code: "PARENT",
-    message: "Could not create " + uwsmFragmentDisplayPath() + "'s parent directory." }
+    message: say("Could not create the folder that holds %1.") }
   failures[UWSM_EXIT_SYMLINK] = { code: "SYMLINK",
-    message: uwsmFragmentDisplayPath() + " is a symlink. This plugin will not write through it "
-      + "or delete it; sort that path out yourself first." }
+    message: say("%1 is a symlink. This plugin will not write through it "
+      + "or delete it; sort that path out yourself first.") }
   failures[UWSM_EXIT_FOREIGN] = { code: "FOREIGN",
-    message: uwsmFragmentDisplayPath() + " already exists and is not this plugin's file, so it was "
-      + "left untouched. Remove or edit it yourself to change routing." }
+    message: say("%1 already exists and is not this plugin's file, so it was "
+      + "left untouched. Remove or edit it yourself to change routing.") }
 
   return parseExitCodeResult(exitCode, stdout, function(out) {
     if (out === "written") {
       return { ok: true, code: "WRITTEN",
-        message: "Routing file written to " + uwsmFragmentDisplayPath() + ". " + UWSM_LOGIN_NOTE }
+        message: say("Routing file written to %1.") + " " + fill(tr, UWSM_LOGIN_NOTE) }
     }
     if (out === "removed" || out === "absent") {
       return { ok: true, code: out === "removed" ? "REMOVED" : "ABSENT",
         message: out === "removed"
-          ? "Routing file removed. Programs already running keep the old value until you log out and back in."
-          : "There was no routing file to remove." }
+          ? say("Routing file removed. Programs already running keep the old value until you log out and back in.")
+          : say("There was no routing file to remove.") }
     }
     return null
-  }, failures, "Could not update " + uwsmFragmentDisplayPath() + ".")
+  }, failures, say("Could not update %1."))
 }
 
 // Most specific first: this plugin's socket also contains "bitwarden".
@@ -6853,7 +6855,7 @@ function sshAuthSockTerminalCheck() {
 }
 
 // Descriptive only; never a prerequisite.
-function sshAuthSockDiagnostic(sock, runtimeDir) {
+function sshAuthSockDiagnostic(sock, runtimeDir, tr) {
   var value = (sock === undefined || sock === null) ? "" : String(sock)
   var ours = sshAgentSocketPath(runtimeDir)
   var check = sshAuthSockTerminalCheck()
@@ -6874,8 +6876,8 @@ function sshAuthSockDiagnostic(sock, runtimeDir) {
     if (SSH_AUTH_SOCK_OWNERS[i].re.test(value)) { owner = SSH_AUTH_SOCK_OWNERS[i].name; break }
   }
   return { state: "elsewhere", owner: owner, terminalCheck: check,
-    message: "This session points at " + (owner ? owner : "another agent")
-      + " instead of the Bitwarden agent. Changing that is your choice; check any terminal with:" }
+    message: fill(tr, "This session points at %1 instead of the Bitwarden agent. Changing that is your choice; check any terminal with:",
+      [owner ? owner : fill(tr, "another agent")]) }
 }
 
 // -------------------------------------------------------------------------
@@ -7415,20 +7417,21 @@ function parseSecretRunLinkInspection(raw) {
   }
 }
 
-function parseSecretRunLinkResult(exitCode, stdout) {
+function parseSecretRunLinkResult(exitCode, stdout, tr) {
   var where = secretRunLinkDisplayPath()
+  var say = function(text) { return fill(tr, text, [where]) }
   var failures = {}
-  failures[SECRET_LINK_EXIT_NO_HOME] = { code: "NO_HOME", message: "No HOME is set, so there is no " + where + "." }
-  failures[SECRET_LINK_EXIT_PARENT] = { code: "PARENT", message: "Could not create ~/.local/bin." }
+  failures[SECRET_LINK_EXIT_NO_HOME] = { code: "NO_HOME", message: say("No HOME is set, so there is no %1.") }
+  failures[SECRET_LINK_EXIT_PARENT] = { code: "PARENT", message: say("Could not create ~/.local/bin.") }
   failures[SECRET_LINK_EXIT_FOREIGN] = { code: "FOREIGN",
-    message: where + " is not this plugin's link, so it was left untouched." }
-  failures[SECRET_LINK_EXIT_TARGET] = { code: "TARGET", message: "The command is not there to link to." }
+    message: say("%1 is not this plugin's link, so it was left untouched.") }
+  failures[SECRET_LINK_EXIT_TARGET] = { code: "TARGET", message: say("The command is not there to link to.") }
   return parseExitCodeResult(exitCode, stdout, function(out) {
-    if (out === "installed") return { ok: true, code: "INSTALLED", message: "Linked " + where + "." }
-    if (out === "removed") return { ok: true, code: "REMOVED", message: "Removed " + where + "." }
-    if (out === "absent") return { ok: true, code: "ABSENT", message: "There was no " + where + " to remove." }
+    if (out === "installed") return { ok: true, code: "INSTALLED", message: say("Linked %1.") }
+    if (out === "removed") return { ok: true, code: "REMOVED", message: say("Removed %1.") }
+    if (out === "absent") return { ok: true, code: "ABSENT", message: say("There was no %1 to remove.") }
     return null
-  }, failures, "Could not update " + where + ".")
+  }, failures, say("Could not update %1."))
 }
 
 // bw:// references (secret-run/src/reference.rs, vault/src/store.rs). The
@@ -8246,7 +8249,7 @@ function secretGrantsAt(views, nowMs, tr) {
 
 // The settings screen's line about the socket: `socket` is the helper's last
 // secretSocket event ({ enabled, path, error }).
-function secretSocketStatus(enabled, socket, signedIn, helperActive) {
+function secretSocketStatus(enabled, socket, signedIn, helperActive, tr) {
   var state = socket || {}
   if (!enabled) return { tone: "idle", text: "Off. No socket is open, and qs-bitwarden-run is refused." }
   if (!helperActive) {
@@ -8257,7 +8260,7 @@ function secretSocketStatus(enabled, socket, signedIn, helperActive) {
     return { tone: "ok", text: "Socket open for approved requests" }
   }
   if (typeof state.error === "string" && state.error !== "") {
-    return { tone: "error", text: "The socket could not be opened: " + boundedText(state.error, 300) }
+    return { tone: "error", text: fill(tr, "The socket could not be opened: %1", [boundedText(state.error, 300)]) }
   }
   return { tone: "idle", text: "Opening the socket..." }
 }

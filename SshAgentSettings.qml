@@ -94,7 +94,7 @@ Column {
 
   SshCaption {
     panel: section.panel
-    text: vault.sshRouting.message
+    text: section.vault.t(section.vault.sshRouting.message)
     color: vault.sshRouting.state === "matches" ? panel.dim : panel.fg
   }
 

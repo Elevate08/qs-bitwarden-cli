@@ -62,7 +62,7 @@ Column {
   SshCaption {
     panel: section.panel
     visible: section.vault.sshAgentEnabled && section.pubPath === ""
-    text: section.vault.sshExportError !== "" ? section.vault.sshExportError
+    text: section.vault.sshExportError !== "" ? section.vault.t(section.vault.sshExportError)
       : section.item && section.vault.sshProjectedKeys[section.item.id]
       ? section.vault.t("No setup snippet: this key's file path cannot be written into one safely.")
       : section.vault.t("Setup snippets appear once the SSH agent has loaded this key.")
