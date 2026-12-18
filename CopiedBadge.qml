@@ -2,7 +2,8 @@ import QtQuick
 import qs.Commons
 import qs.Commons as Commons
 
-// The inline confirmation beside a copied value's buttons.
+// The inline confirmation beside a copied value's buttons. The parent sets
+// text to the translated word.
 Text {
   textFormat: Text.PlainText
   anchors.verticalCenter: parent ? parent.verticalCenter : undefined

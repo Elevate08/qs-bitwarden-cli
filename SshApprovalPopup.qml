@@ -120,6 +120,8 @@ PanelWindow {
     borderSpec: Border.surfaceSpec("popups", "border", Commons.Color.popups.border,
       Math.max(1, Style.space(2)))
     padding: Style.spacing.panelPadding
+    LayoutMirroring.enabled: Commons.I18n.rightToLeft
+    LayoutMirroring.childrenInherit: true
 
     // Clicks on the card itself are not a denial.
     MouseArea { anchors.fill: parent; onClicked: {} }

@@ -22,7 +22,7 @@ function bind(v, text, names) {
 }
 function vault() {
   const v = {
-    Model, Qt: { callLater: f => f() }, console: { log() {}, warn() {} },
+    Model, t: s => s, Qt: { callLater: f => f() }, console: { log() {}, warn() {} },
     status: "locked", sshAuthSurfaceActive: false, pinUnlockSubmitted: true, pinBusy: true,
     fingerprintAuthorized: true, pinAttempts: 1, pendingUnlockFrom: "", pinFromEnvelope: false,
     heldPinName: "", pinEntry: "", pendingPinForMigration: "", session: "", readEpochs: {}, secretTerminalRun: null,
@@ -211,7 +211,7 @@ for (const method of ["envelope PIN", "legacy PIN", "fingerprint", "FIDO2"]) {
         assertMode: "envelope", scanning: true, authorized: false, busyRetries: 0,
         abandonedAtMs: 0, message: "", legacyStored: false, unlocked: value => v.unlocks.push(value) }
       v.heldOutput = () => ref
-      bind(f, read("FidoUnlock.qml"), ["onAssertExited"])
+      bind(f, read("FidoUnlock.qml"), ["onAssertExited", "tr"])
       f.onAssertExited(0)
     }
     eq(`${method}, ${active ? "live" : "abandoned"}: unlock count`, v.unlocks.length, active ? 1 : 0)

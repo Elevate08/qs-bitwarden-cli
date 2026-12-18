@@ -44,6 +44,12 @@ TestCase {
 
   QtObject {
     id: approvalVault
+
+    // Translations: English, the catalog keys.
+
+    function t(key) { return key }
+
+    function tn(key, count) { return key }
     property string activeScreen: "sshApproval"
     property string status: "unlocked"
     property bool sshAgentApprovalPopup: true
@@ -71,6 +77,12 @@ TestCase {
 
   QtObject {
     id: unlockVault
+
+    // Translations: English, the catalog keys.
+
+    function t(key) { return key }
+
+    function tn(key, count) { return key }
     property string status: "locked"
     property string activeScreen: "main"
     property var sshUnlockRequest: ({ keyName: "work", processName: "git" })

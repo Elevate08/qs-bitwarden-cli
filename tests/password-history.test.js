@@ -86,9 +86,9 @@ check("b and q leave the history", /currentScreen === "history"\) \{\s*if \(lowe
 check("Esc leaves the history for the detail",
   /currentScreen === "history"\) \{\s*closeHistory\(\)/.test(functionBody(service, "handleEscape")), "")
 check("the detail has the link with a count",
-  /"Password history \(" \+ root\.vault\.detailHistoryCount \+ "\)"/.test(panelOnly), "")
+  /"Password history \(%1\)"\)\.arg\(Commons\.I18n\.formatNumber\(root\.vault\.detailHistoryCount\)\)/.test(panelOnly), "")
 check("the history copies through the detail's one clipboard path",
-  /root\.copyDetailSecret\(historyEntry\.revealKey, "Previous password"\)/.test(panelOnly), "")
+  /root\.copyDetailSecret\(historyEntry\.revealKey, (?:root\.vault\.t\()?"Previous password"\)?\)/.test(panelOnly), "")
 check("the history reveals through the protected reveal",
   /root\.toggleProtectedReveal\(historyEntry\.revealKey\)/.test(panelOnly), "")
 check("an old password is drawn masked", /Model\.maskString\(historyEntry\.modelData\.password/.test(panelOnly), "")

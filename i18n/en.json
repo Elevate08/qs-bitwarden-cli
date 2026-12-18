@@ -1,0 +1,126 @@
+{
+  "%1 HTTP websites": {
+    "one": "%1 HTTP website",
+    "other": "%1 HTTP websites"
+  },
+  "%1 SSH approvals · %2 left": {
+    "one": "%1 SSH approval · %2 left",
+    "other": "%1 SSH approvals · %2 left"
+  },
+  "%1 digits or more...": {
+    "one": "%1 digit or more...",
+    "other": "%1 digits or more..."
+  },
+  "%1 items": {
+    "one": "%1 item",
+    "other": "%1 items"
+  },
+  "%1 lines there run %2.": {
+    "one": "%1 line there runs %2.",
+    "other": "%1 lines there run %2."
+  },
+  "%1 of %2 lookups checked": {
+    "one": "%1 of %2 lookup checked",
+    "other": "%1 of %2 lookups checked"
+  },
+  "%1 of %2 lookups checked, %3 failed": {
+    "one": "%1 of %2 lookup checked, %3 failed",
+    "other": "%1 of %2 lookups checked, %3 failed"
+  },
+  "%1 of %2 views": {
+    "one": "%1 of %2 view",
+    "other": "%1 of %2 views"
+  },
+  "%1 passwords were found in known breaches": {
+    "one": "%1 password was found in known breaches",
+    "other": "%1 passwords were found in known breaches"
+  },
+  "%1 secret injection approvals · %2 left": {
+    "one": "%1 secret injection approval · %2 left",
+    "other": "%1 secret injection approvals · %2 left"
+  },
+  "%1 views": {
+    "one": "%1 view",
+    "other": "%1 views"
+  },
+  "Bitwarden (%1 items)": {
+    "one": "Bitwarden (%1 item)",
+    "other": "Bitwarden (%1 items)"
+  },
+  "Breached (%1 times)": {
+    "one": "Breached (%1 time)",
+    "other": "Breached (%1 times)"
+  },
+  "Checked %1 items on this machine. Reports name items, never their passwords.": {
+    "one": "Checked %1 item on this machine. Reports name items, never their passwords.",
+    "other": "Checked %1 items on this machine. Reports name items, never their passwords."
+  },
+  "Checking: %1 of %2 lookups": {
+    "one": "Checking: %1 of %2 lookup",
+    "other": "Checking: %1 of %2 lookups"
+  },
+  "PIN must be at least %1 digits": {
+    "one": "PIN must be at least %1 digit",
+    "other": "PIN must be at least %1 digits"
+  },
+  "Reused on %1 items": {
+    "one": "Reused on %1 item",
+    "other": "Reused on %1 items"
+  },
+  "The panel keeps up to %1 accounts. Log out of one to add another.": {
+    "one": "The panel keeps up to %1 account. Log out of one to add another.",
+    "other": "The panel keeps up to %1 accounts. Log out of one to add another."
+  },
+  "Your master password is already stored encrypted and sealed to this machine; this lets the PIN open it. Use %1 digits or more; %2 is the floor, and every extra digit multiplies an attacker's work by ten.": {
+    "one": "Your master password is already stored encrypted and sealed to this machine; this lets the PIN open it. Use %1 digit or more; %2 is the floor, and every extra digit multiplies an attacker's work by ten.",
+    "other": "Your master password is already stored encrypted and sealed to this machine; this lets the PIN open it. Use %1 digits or more; %2 is the floor, and every extra digit multiplies an attacker's work by ten."
+  },
+  "about %1 days": {
+    "one": "about %1 day",
+    "other": "about %1 days"
+  },
+  "about %1 hours": {
+    "one": "about %1 hour",
+    "other": "about %1 hours"
+  },
+  "about %1 minutes": {
+    "one": "about %1 minute",
+    "other": "about %1 minutes"
+  },
+  "about %1 months": {
+    "one": "about %1 month",
+    "other": "about %1 months"
+  },
+  "about %1 years": {
+    "one": "about %1 year",
+    "other": "about %1 years"
+  },
+  "days": {
+    "one": "day",
+    "other": "days"
+  },
+  "in %1 days": {
+    "one": "in %1 day",
+    "other": "in %1 days"
+  },
+  "in %1 hours": {
+    "one": "in %1 hour",
+    "other": "in %1 hours"
+  },
+  "in %1 minutes": {
+    "one": "in %1 minute",
+    "other": "in %1 minutes"
+  },
+  "minutes": {
+    "one": "minute",
+    "other": "minutes"
+  },
+  "seconds": {
+    "one": "second",
+    "other": "seconds"
+  },
+  "~%1 bits of entropy": {
+    "one": "~%1 bit of entropy",
+    "other": "~%1 bits of entropy"
+  }
+}

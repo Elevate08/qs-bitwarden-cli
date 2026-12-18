@@ -106,7 +106,7 @@ Column {
     Text {
       textFormat: Text.PlainText
       anchors.verticalCenter: parent.verticalCenter
-      text: "SSH signing request"
+      text: screen.vault.t("SSH signing request")
       color: panel.fg
       font.family: panel.fontFamily
       font.pixelSize: Style.font.body
@@ -118,7 +118,7 @@ Column {
       textFormat: Text.PlainText
       visible: vault.sshPendingCount > 1
       anchors.verticalCenter: parent.verticalCenter
-      text: "1 of " + vault.sshPendingCount
+      text: screen.vault.t("1 of %1").arg(Commons.I18n.formatNumber(vault.sshPendingCount))
       color: Commons.Color.accent
       font.family: panel.fontFamily
       font.pixelSize: Style.font.caption
@@ -128,7 +128,7 @@ Column {
     Text {
       textFormat: Text.PlainText
       anchors.verticalCenter: parent.verticalCenter
-      text: vault.sshPromptRemainingSec + "s left"
+      text: screen.vault.t("%1s left").arg(Commons.I18n.formatNumber(vault.sshPromptRemainingSec))
       color: vault.sshPromptRemainingSec <= 5 ? panel.urgent : panel.dim
       font.family: panel.fontFamily
       font.pixelSize: Style.font.caption
@@ -140,21 +140,21 @@ Column {
   SshCaption {
     panel: screen.panel
     visible: vault.sshPrompt && vault.sshPrompt.forwardedWarning !== ""
-    text: vault.sshPrompt ? vault.sshPrompt.forwardedWarning : ""
+    text: vault.sshPrompt ? screen.vault.t(vault.sshPrompt.forwardedWarning) : ""
     color: panel.urgent
   }
 
   SshCaption {
     panel: screen.panel
     visible: vault.sshAgentLoadActive
-    text: Model.sshAgentLoadingNote()
+    text: screen.vault.t(Model.sshAgentLoadingNote())
   }
 
   // What is being signed; a grant covers only this kind of signature.
   SshSectionHeader {
     panel: screen.panel
     visible: vault.sshPrompt && vault.sshPrompt.operationLabel !== ""
-    text: "REQUEST"
+    text: screen.vault.t("REQUEST")
   }
 
   Text {
@@ -182,7 +182,7 @@ Column {
 
   SshSectionHeader {
     panel: screen.panel
-    text: "KEY"
+    text: screen.vault.t("KEY")
   }
 
   Text {
@@ -204,7 +204,7 @@ Column {
 
   SshSectionHeader {
     panel: screen.panel
-    text: "REQUESTED BY"
+    text: screen.vault.t("REQUESTED BY")
   }
 
   Text {
@@ -227,7 +227,7 @@ Column {
 
   SshCaption {
     panel: screen.panel
-    text: vault.sshPrompt ? vault.sshPrompt.provenanceNote : ""
+    text: vault.sshPrompt ? screen.vault.t(vault.sshPrompt.provenanceNote) : ""
   }
 
   PanelSeparator {
@@ -252,8 +252,8 @@ Column {
       panel: screen.panel
       width: decisionRow.tileWidth
       glyph: "󰅖"
-      label: "Deny"
-      tooltipText: "Refuse this request (Esc)"
+      label: screen.vault.t("Deny")
+      tooltipText: screen.vault.t("Refuse this request (Esc)")
       focusable: true
       Keys.forwardTo: [keyGuard]
       onClicked: vault.denySshRequest()
@@ -264,8 +264,8 @@ Column {
       panel: screen.panel
       width: decisionRow.tileWidth
       glyph: "󰅙"
-      label: "Deny all (" + vault.sshPendingCount + ")"
-      tooltipText: "Refuse this request and every one waiting behind it"
+      label: screen.vault.t("Deny all (%1)").arg(Commons.I18n.formatNumber(vault.sshPendingCount))
+      tooltipText: screen.vault.t("Refuse this request and every one waiting behind it")
       focusable: true
       Keys.forwardTo: [keyGuard]
       onClicked: vault.denyAllSshRequests()
@@ -275,8 +275,8 @@ Column {
       panel: screen.panel
       width: decisionRow.tileWidth
       glyph: "󰄬"
-      label: "Approve once"
-      tooltipText: "Sign this one request"
+      label: screen.vault.t("Approve once")
+      tooltipText: screen.vault.t("Sign this one request")
       // Unreachable by keyboard or pointer until armed.
       enabled: screen.armed
       focusable: screen.armed
@@ -291,8 +291,9 @@ Column {
       width: decisionRow.tileWidth
       glyph: "󰔟"
       label: vault.sshPrompt ? vault.sshPrompt.grantShortLabel : ""
-      tooltipText: (vault.sshPrompt ? vault.sshPrompt.grantLabel + ": sign" : "Sign")
-        + " further requests of this same kind from this same program with this key, without asking again, until the window expires"
+      tooltipText: vault.sshPrompt
+        ? screen.vault.t("%1: sign further requests of this same kind from this same program with this key, without asking again, until the window expires").arg(vault.sshPrompt.grantLabel)
+        : screen.vault.t("Sign further requests of this same kind from this same program with this key, without asking again, until the window expires")
       enabled: screen.armed
       focusable: screen.armed
       opacity: screen.armed ? 1 : 0.45

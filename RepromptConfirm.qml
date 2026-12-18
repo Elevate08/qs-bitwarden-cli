@@ -112,7 +112,7 @@ Item {
       Text {
         textFormat: Text.PlainText
         width: parent.width
-        text: "\u{F033E}  Master password required"
+        text: "\u{F033E}  " + confirm.vault.t("Master password required")
         color: Commons.Color.accent
         font.family: confirm.panel.fontFamily
         font.pixelSize: Style.font.body
@@ -122,8 +122,9 @@ Item {
       Text {
         textFormat: Text.PlainText
         width: parent.width
-        text: (confirm.vault.repromptItemName ? confirm.vault.repromptItemName : "This item")
-          + " asks for your master password before its secrets are shown, copied or edited."
+        text: confirm.vault.repromptItemName
+          ? confirm.vault.t("%1 asks for your master password before its secrets are shown, copied or edited.").arg(confirm.vault.repromptItemName)
+          : confirm.vault.t("This item asks for your master password before its secrets are shown, copied or edited.")
         color: confirm.panel.fg
         font.family: confirm.panel.fontFamily
         font.pixelSize: Style.font.bodySmall
@@ -134,7 +135,7 @@ Item {
         textFormat: Text.PlainText
         visible: confirm.usePinentry && String(confirm.vault.repromptError || "") === ""
         width: parent.width
-        text: "Your master password is typed in a separate window, not in this panel."
+        text: confirm.vault.t("Your master password is typed in a separate window, not in this panel.")
         color: confirm.panel.dim
         font.family: confirm.panel.fontFamily
         font.pixelSize: Style.font.caption
@@ -146,7 +147,7 @@ Item {
         textFormat: Text.PlainText
         visible: !confirm.usePinentry && !confirm.typesHere
         width: parent.width
-        text: "Waiting for the vault helper..."
+        text: confirm.vault.t("Waiting for the vault helper...")
         color: confirm.panel.dim
         font.family: confirm.panel.fontFamily
         font.pixelSize: Style.font.caption
@@ -157,7 +158,7 @@ Item {
         id: passwordField
         visible: confirm.typesHere
         width: parent.width
-        placeholderText: "Master password..."
+        placeholderText: confirm.vault.t("Master password...")
         password: true
         inputMethodHints: Qt.ImhSensitiveData | Qt.ImhNoPredictiveText | Qt.ImhNoAutoUppercase
         // Hidden is not enough: a hidden field keeps keys focus pushes to it.
@@ -197,7 +198,7 @@ Item {
         spacing: Style.space(8)
 
         Button {
-          text: confirm.busy ? "Checking..." : "Confirm"
+          text: confirm.busy ? confirm.vault.t("Checking...") : confirm.vault.t("Confirm")
           iconText: confirm.busy ? "\u{F0450}" : "\u{F012C}"
           iconSpinning: confirm.busy
           selected: true
@@ -211,7 +212,7 @@ Item {
         // After a failed pinentry only, and only when picked.
         Button {
           visible: confirm.usePinentry && !confirm.busy && String(confirm.vault.pinentryNotice || "") !== ""
-          text: "Type it here"
+          text: confirm.vault.t("Type it here")
           iconText: "\u{F030C}"
           fontFamily: confirm.panel.fontFamily
           fontSize: Style.font.bodySmall
@@ -222,7 +223,7 @@ Item {
         }
 
         Button {
-          text: "Cancel (Esc)"
+          text: confirm.vault.t("Cancel (Esc)")
           iconText: "\u{F0156}"
           fontFamily: confirm.panel.fontFamily
           fontSize: Style.font.bodySmall

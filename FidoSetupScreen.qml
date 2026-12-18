@@ -33,8 +33,8 @@ Column {
   ScreenIntro {
     panel: screen.panel
     width: parent.width
-    title: "Enable FIDO2 unlock"
-    body: "Your master password is already stored encrypted and sealed to this machine; this lets a touch of the key open it, so unlocking needs the key itself."
+    title: screen.vault.t("Enable FIDO2 unlock")
+    body: screen.vault.t("Your master password is already stored encrypted and sealed to this machine; this lets a touch of the key open it, so unlocking needs the key itself.")
   }
 
   // No key registered by Omarchy yet.
@@ -46,7 +46,7 @@ Column {
     Text {
       textFormat: Text.PlainText
       width: parent.width
-      text: "No FIDO2 key is registered on this machine yet. Omarchy's setup registers it, for the system's own authentication prompts too."
+      text: screen.vault.t("No FIDO2 key is registered on this machine yet. Omarchy's setup registers it, for the system's own authentication prompts too.")
       color: panel.dim
       font.family: panel.fontFamily
       font.pixelSize: Style.font.bodySmall
@@ -58,7 +58,7 @@ Column {
       spacing: Style.space(8)
 
       Button {
-        text: "Set up FIDO2"
+        text: screen.vault.t("Set up FIDO2")
         iconText: "󰟵"
         selected: true
         accent: Commons.Color.accent
@@ -67,7 +67,7 @@ Column {
       }
 
       Button {
-        text: "Cancel"
+        text: screen.vault.t("Cancel")
         iconText: "󰅖"
         fontFamily: panel.fontFamily
         onClicked: { vault.fidoSetupError = ""; vault.currentScreen = "settings" }
@@ -83,7 +83,7 @@ Column {
 
     Text {
       textFormat: Text.PlainText
-      text: "MASTER PASSWORD"
+      text: screen.vault.t("MASTER PASSWORD")
       color: panel.dim
       font.family: panel.fontFamily
       font.pixelSize: Style.font.caption
@@ -93,7 +93,7 @@ Column {
     LineField {
       id: masterField
       width: parent.width
-      placeholderText: "Needed once, to store for FIDO2 unlock..."
+      placeholderText: screen.vault.t("Needed once, to store for FIDO2 unlock...")
       password: true
       inputMethodHints: Qt.ImhSensitiveData | Qt.ImhNoPredictiveText | Qt.ImhNoAutoUppercase
       text: vault.fidoSetupMaster
@@ -118,7 +118,7 @@ Column {
       spacing: Style.space(8)
 
       Button {
-        text: vault.fidoBusy ? "Saving..." : "Enable"
+        text: vault.fidoBusy ? screen.vault.t("Saving...") : screen.vault.t("Enable")
         iconText: vault.fidoBusy ? "󰑐" : "󰟵"
         iconSpinning: vault.fidoBusy
         selected: true
@@ -129,7 +129,7 @@ Column {
       }
 
       Button {
-        text: "Cancel"
+        text: screen.vault.t("Cancel")
         iconText: "󰅖"
         fontFamily: panel.fontFamily
         enabled: !vault.fidoBusy

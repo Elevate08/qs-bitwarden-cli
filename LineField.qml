@@ -650,7 +650,8 @@ FocusScope {
           return
         }
         if (!root.enabled || root.readOnly) return
-        if (root.moveWithoutSelection(event.key)) {
+        // Left and Right follow the reading direction, swapped right to left.
+        if (root.moveWithoutSelection(Commons.Util.readingKey(event))) {
           root._maskedAll = false
           event.accepted = true
           return

@@ -25,6 +25,11 @@ Item {
   property string prompt: ""
   property string error: ""
 
+  // The card's own words, in the language picked under Setup > Region >
+  // Language, from the plugin's i18n/ (omarchy-pinentry links it beside
+  // this directory). The description, prompt and error come translated.
+  readonly property Commons.Translations strings: Commons.Translations { directory: Qt.resolvedUrl("../i18n") }
+
   property string fontFamily: Style.font.menuFamily
   property color accent: Commons.Color.polkit.accent
   property color background: Commons.Color.polkit.background
@@ -50,7 +55,7 @@ Item {
   readonly property int cardWidth: Math.min(Style.space(312), Math.max(Style.space(260), width - Style.gapsOut * 2))
   readonly property string placeholder: {
     var p = String(prompt || "").replace(/[\s:]+$/, "")
-    return p.length > 0 ? p : "Enter password"
+    return p.length > 0 ? p : root.strings.t("Enter password")
   }
   readonly property alias field: passwordInput
 
@@ -160,7 +165,7 @@ Item {
         horizontalAlignment: Text.AlignHCenter
         verticalAlignment: Text.AlignVCenter
         Accessible.role: Accessible.Button
-        Accessible.name: root.revealed ? "Hide what is typed" : "Show what is typed"
+        Accessible.name: root.revealed ? root.strings.t("Hide what is typed") : root.strings.t("Show what is typed")
 
         MouseArea {
           id: padlockArea

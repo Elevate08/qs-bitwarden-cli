@@ -24,6 +24,12 @@ TestCase {
 
   QtObject {
     id: fakeVault
+
+    // Translations: English, the catalog keys.
+
+    function t(key) { return key }
+
+    function tn(key, count) { return key }
     property string status: "unlocked"
     property bool secretInjectionEnabled: true
     property var secretSocketStatus: ({ tone: "ok", text: "Socket open" })

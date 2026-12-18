@@ -96,6 +96,8 @@ PanelWindow {
     borderSpec: Border.surfaceSpec("popups", "border", Commons.Color.popups.border,
       Math.max(1, Style.space(2)))
     padding: Style.spacing.panelPadding
+    LayoutMirroring.enabled: Commons.I18n.rightToLeft
+    LayoutMirroring.childrenInherit: true
 
     // Clicks on the card itself do not dismiss it.
     MouseArea { anchors.fill: parent; onClicked: {} }
@@ -155,13 +157,13 @@ PanelWindow {
           spacing: Style.space(6)
 
           Button {
-            text: "Copy"
+            text: overlay.vault.t("Copy")
             fontFamily: overlay.panel.fontFamily
             onClicked: overlay.vault.copyLargeType()
           }
 
           Button {
-            text: "Close (Esc)"
+            text: overlay.vault.t("Close (Esc)")
             fontFamily: overlay.panel.fontFamily
             onClicked: overlay.vault.closeLargeType()
           }
@@ -183,9 +185,12 @@ PanelWindow {
 
         BitwardenWheelScroll { view: scroller }
 
+        // The characters keep the secret's own left-to-right order.
         Flow {
           id: cells
           width: scroller.width
+          LayoutMirroring.enabled: false
+          LayoutMirroring.childrenInherit: true
           spacing: Style.space(4)
 
           Repeater {
@@ -225,7 +230,7 @@ PanelWindow {
                 anchors.bottom: parent.bottom
                 anchors.bottomMargin: Style.space(4)
                 anchors.horizontalCenter: parent.horizontalCenter
-                text: cell.modelData.index
+                text: Commons.I18n.formatNumber(cell.modelData.index)
                 color: Commons.Color.popups.text
                 opacity: 0.6
                 font.family: "monospace"
@@ -242,7 +247,7 @@ PanelWindow {
         anchors.bottom: parent.bottom
         width: parent.width
         horizontalAlignment: Text.AlignRight
-        text: "Closes in " + overlay.vault.largeTypeSecondsLeft + "s"
+        text: overlay.vault.t("Closes in %1s").arg(Commons.I18n.formatNumber(overlay.vault.largeTypeSecondsLeft))
         color: Commons.Color.popups.text
         opacity: 0.6
         font.family: overlay.panel.fontFamily

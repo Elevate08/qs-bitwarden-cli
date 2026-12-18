@@ -15,6 +15,13 @@ it never writes your vault to a cache of its own.
 
 ---
 
+## Language
+
+The panel follows the language picked under Setup > Region > Language, in
+every language Omarchy offers, and switches with it live. Vault entries and
+commands are shown as entered. To correct or add a translation, see
+[docs/translating.md](docs/translating.md).
+
 ## Install
 
 The plugin needs the Bitwarden CLI (`bw`), which neither Omarchy nor the plugin

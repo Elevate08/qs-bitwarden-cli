@@ -285,6 +285,8 @@ function promptConfig(runtime, kit) {
   want("prompt", here)
   // The card's field is the panel's own LineField (`import ".."`).
   want("LineField.qml", path.join(path.dirname(here), "LineField.qml"))
+  // The card's catalogs (Qt.resolvedUrl("../i18n") from prompt/).
+  want("i18n", path.join(path.dirname(here), "i18n"))
   const shell = "// Written by omarchy-pinentry; rewritten on every prompt.\n"
     + "import Quickshell\nimport \"prompt\"\n\nShellRoot {\n  PinentryPrompt {}\n}\n"
   let current = ""

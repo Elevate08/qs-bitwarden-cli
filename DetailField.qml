@@ -27,6 +27,16 @@ Column {
   property string copyIcon: "󰈙"
   // Just copied: the field is tinted and says so.
   property bool copied: false
+  // Words the parent translates: the copied badge and the eye's tooltips,
+  // where %1 is the field's copy label.
+  property string copiedText: "Copied"
+  property string hideTemplate: "Hide %1"
+  property string revealTemplate: "Reveal %1"
+  property string largeTypeText: "Large Type"
+  // %1 is the shortcut hint and %2 the copy label, filled last because a
+  // custom field's label is vault data.
+  property string copyTemplate: "Copy %1"
+  property string copyHintTemplate: "Copy %2 (%1)"
 
   signal copyRequested()
   signal revealToggled()
@@ -81,14 +91,14 @@ Column {
 
         CopiedBadge {
           visible: root.copied
+          text: root.copiedText
           font.family: root.fontFamily
         }
 
         PanelActionButton {
           visible: root.sensitive
           iconText: root.revealed ? "󰈉" : "󰈈"
-          tooltipText: Model.plainLabel((root.revealed ? "Hide " : "Reveal ")
-            + root.copyLabel.toLowerCase()
+          tooltipText: Model.plainLabel((root.revealed ? root.hideTemplate : root.revealTemplate).arg(root.copyLabel.toLowerCase())
             + (root.revealHint === "" ? "" : " (" + root.revealHint + ")"))
           fontFamily: root.fontFamily
           onClicked: root.revealToggled()
@@ -97,15 +107,16 @@ Column {
         PanelActionButton {
           visible: root.sensitive
           iconText: "󰬴"
-          tooltipText: "Large Type"
+          tooltipText: root.largeTypeText
           fontFamily: root.fontFamily
           onClicked: root.largeTypeRequested()
         }
 
         PanelActionButton {
           iconText: root.copyIcon
-          tooltipText: Model.plainLabel("Copy " + root.copyLabel.toLowerCase()
-            + (root.shortcutHint === "" ? "" : " (" + root.shortcutHint + ")"))
+          tooltipText: Model.plainLabel(root.shortcutHint === ""
+            ? root.copyTemplate.arg(root.copyLabel.toLowerCase())
+            : root.copyHintTemplate.arg(root.shortcutHint).arg(root.copyLabel.toLowerCase()))
           fontFamily: root.fontFamily
           onClicked: root.copyRequested()
         }

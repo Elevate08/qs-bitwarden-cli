@@ -54,7 +54,7 @@ check("and drops the typed password as soon as it is handed over",
 check("a wrong password is named as such, at both setup forms",
   /root\.fpError = root\.quickUnlockErrorText\(why,/.test(fpSetup)
     && /root\.pinError = root\.quickUnlockErrorText\(why,/.test(bodyOf("submitPinSetup"))
-    && /why === "wrong-password"\) return "That is not your master password\."/.test(bodyOf("quickUnlockErrorText")), fpSetup)
+    && /why === "wrong-password"\) return t\("That is not your master password\."\)/.test(bodyOf("quickUnlockErrorText")), fpSetup)
 check("with no envelope, bw checks the password and its new session is adopted",
   /Model\.bwVerifyPasswordCommand\(\)/.test(bodyOf("verifyWithBw"))
     && /root\.session = s\s*\n\s*root\.storeCurrentSession\(\)/.test(bodyOf("verifyWithBw")),
@@ -241,7 +241,7 @@ for (const key of ["pinUnlock", "fidoUnlock", "fingerprintUnlock"]) {
     /if \(keyringRepairQueued\) return/.test(repair) && /queueEnvelopeJob\(/.test(repair)
       && /Model\.keyringRepairCommand\(sshAgentPluginDir, slots\)/.test(repair), repair)
   check("a repaired file is announced on the desktop",
-    /r\.file === "repaired"[\s\S]{0,200}execDetached\(Model\.repairedKeyringNoticeCommand\(\)\)/
+    /r\.file === "repaired"[\s\S]{0,200}execDetached\(Model\.repairedKeyringNoticeCommand\(root\.tr\)\)/
       .test(bodyOf("onKeyringRepaired")), "")
 }
 

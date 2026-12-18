@@ -2,6 +2,18 @@
 
 ## [Unreleased]
 
+### Added
+
+- **The panel speaks your language.** It follows the language picked under
+  Setup > Region > Language and switches with it live, through Omarchy's own
+  translation catalogs (`i18n/<code>.json`): the panel, Quick Access, the
+  approval cards, the unlock prompt and the plugin's notifications. Right-to-
+  left languages mirror the layout. Russian is by Aleksandr Makunin (#223);
+  the other catalogs are machine drafts awaiting native review, and a string
+  a catalog lacks shows in English. Needs Omarchy 4.5 or later. Output for
+  the terminal (`qs-bitwarden-run`, IPC replies) and the settings labels the
+  shell draws from `manifest.json` stay English.
+
 ## [2.0.1] - 2026-12-17
 
 ### Changed

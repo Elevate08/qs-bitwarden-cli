@@ -24,6 +24,12 @@ TestCase {
 
   QtObject {
     id: fakeVault
+
+    // Translations: English, the catalog keys.
+
+    function t(key) { return key }
+
+    function tn(key, count) { return key }
     property bool secretInjectionEnabled: false
     property var detailItem: ({ id: "g", typeCode: 1, name: "GitHub", hasPassword: true, fields: [] })
     property var items: [detailItem]

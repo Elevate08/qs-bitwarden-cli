@@ -10,7 +10,7 @@ const notice = /readonly property string vaultHelperLostMessage: "([^"]+)"/.exec
 function vault(errorMessage) {
   const later = []
   const v = {
-    Model, Qt: { callLater: f => later.push(f) },
+    Model, t: s => s, Qt: { callLater: f => later.push(f) },
     autoSyncError: /readonly property string autoSyncError: "([^"]+)"/.exec(service)[1],
     errorMessage, status: "locked", logoutPending: false,
     depsChecked: true, setupGated: false, accountsLoaded: true,

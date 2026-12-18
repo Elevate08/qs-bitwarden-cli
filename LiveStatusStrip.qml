@@ -19,6 +19,19 @@ Column {
   width: parent.width
   spacing: Style.space(4)
 
+  // Model.sshGrantsSummary and Model.secretGrantsSummary in the panel's
+  // language: the count, then the shortest to the longest time left.
+  function grantsSummary(grants, key) {
+    var list = grants || []
+    if (list.length === 0) return ""
+    var left = list.map(function(g) { return g.remainingSec })
+    var low = Math.min.apply(null, left)
+    var high = Math.max.apply(null, left)
+    var span = low === high ? Model.formatDuration(low, strip.vault.tr)
+      : strip.vault.t("%1 to %2").arg(Model.formatDuration(low, strip.vault.tr)).arg(Model.formatDuration(high, strip.vault.tr))
+    return strip.vault.tn(key, list.length).arg(Commons.I18n.formatNumber(list.length)).arg(span)
+  }
+
   component Pill: BorderSurface {
     id: pill
     property string label: ""
@@ -60,31 +73,29 @@ Column {
   Pill {
     visible: strip.vault.autoTypeItemId !== ""
     // The name is clipped so the countdown is never what gets elided.
-    label: "Auto-type armed: " + Model.plainLabel(Model.clipLabel(strip.vault.autoTypeArmedName || "login", 28))
-      + " · " + strip.vault.autoTypeRemainingSec + "s"
-    actionText: "Disarm"
+    label: Model.plainLabel(strip.vault.t("Auto-type armed: %2 · %1s").arg(Commons.I18n.formatNumber(strip.vault.autoTypeRemainingSec)).arg(Model.clipLabel(strip.vault.autoTypeArmedName || strip.vault.t("login"), 28)))
+    actionText: strip.vault.t("Disarm")
     onTriggered: strip.vault.disarmAutoType()
   }
 
   Pill {
     visible: strip.vault.sensitiveClipboardDeadlineMs > 0
-    label: Model.plainLabel(Model.clipLabel(strip.vault.sensitiveClipboardLabel, 28)) + " on clipboard · "
-      + strip.vault.sensitiveClipboardRemainingSec + "s"
-    actionText: "Clear now"
+    label: Model.plainLabel(strip.vault.t("%2 on clipboard · %1s").arg(Commons.I18n.formatNumber(strip.vault.sensitiveClipboardRemainingSec)).arg(Model.clipLabel(strip.vault.sensitiveClipboardLabel, 28)))
+    actionText: strip.vault.t("Clear now")
     onTriggered: strip.vault.clearSensitiveClipboardNow()
   }
 
   Pill {
     visible: strip.vault.liveGrantsActive
-    label: Model.sshGrantsSummary(strip.vault.sshGrants)
-    actionText: "Revoke all"
+    label: strip.grantsSummary(strip.vault.sshGrants, "%1 SSH approvals · %2 left")
+    actionText: strip.vault.t("Revoke all")
     onTriggered: strip.vault.revokeAllSshGrants()
   }
 
   Pill {
     visible: strip.vault.secretGrants.length > 0
-    label: Model.secretGrantsSummary(strip.vault.secretGrants)
-    actionText: "Revoke all"
+    label: strip.grantsSummary(strip.vault.secretGrants, "%1 secret injection approvals · %2 left")
+    actionText: strip.vault.t("Revoke all")
     onTriggered: strip.vault.revokeSecretGrants()
   }
 }

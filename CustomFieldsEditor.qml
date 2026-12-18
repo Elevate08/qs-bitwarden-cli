@@ -18,7 +18,7 @@ Column {
   spacing: Style.space(7)
 
   PanelSectionHeader {
-    text: "CUSTOM FIELDS"
+    text: editor.vault.t("CUSTOM FIELDS")
     textFormat: Text.PlainText
     foreground: editor.panel.fg
     fontFamily: editor.panel.fontFamily
@@ -62,7 +62,10 @@ Column {
 
           Text {
             textFormat: Text.PlainText
-            text: editor.vault.customFieldTypeLabel(fieldRow.modelData.type) + " field"
+            text: Number(fieldRow.modelData.type) === 1 ? editor.vault.t("Hidden field")
+              : Number(fieldRow.modelData.type) === 2 ? editor.vault.t("Boolean field")
+              : Number(fieldRow.modelData.type) === 3 ? editor.vault.t("Linked field")
+              : editor.vault.t("Text field")
             color: editor.panel.dim
             font.family: editor.panel.fontFamily
             font.pixelSize: Style.font.caption
@@ -73,7 +76,9 @@ Column {
           id: editLabelButton
           anchors.verticalCenter: parent.verticalCenter
           iconText: "󰏫"
-          tooltipText: Model.plainLabel("Edit label for " + String(fieldRow.modelData.name || "custom field"))
+          tooltipText: Model.plainLabel(fieldRow.modelData.name
+            ? editor.vault.t("Edit label for %1").arg(String(fieldRow.modelData.name))
+            : editor.vault.t("Edit label for custom field"))
           fontFamily: editor.panel.fontFamily
           fontSize: Style.font.caption
           onClicked: editor.vault.beginCustomFieldLabelEdit(fieldRow.index)
@@ -87,7 +92,7 @@ Column {
 
         Text {
           textFormat: Text.PlainText
-          text: "EDIT FIELD LABEL"
+          text: editor.vault.t("EDIT FIELD LABEL")
           color: editor.panel.dim
           font.family: editor.panel.fontFamily
           font.pixelSize: Style.font.caption
@@ -96,7 +101,7 @@ Column {
 
         LineField {
           width: parent.width
-          placeholderText: "Field label"
+          placeholderText: editor.vault.t("Field label")
           text: editor.vault.formCustomFieldLabelDraft
           onTextChanged: editor.vault.formCustomFieldLabelDraft = text
           submitsForm: false
@@ -108,7 +113,7 @@ Column {
           spacing: Style.space(5)
 
           Button {
-            text: "Save label"
+            text: editor.vault.t("Save label")
             iconText: "󰄬"
             selected: true
             accent: Commons.Color.accent
@@ -119,7 +124,7 @@ Column {
           }
 
           Button {
-            text: "Cancel"
+            text: editor.vault.t("Cancel")
             fontFamily: editor.panel.fontFamily
             fontSize: Style.font.caption
             onClicked: editor.vault.cancelCustomFieldLabelEdit()
@@ -129,7 +134,9 @@ Column {
 
           Button {
             iconText: "󰆴"
-            tooltipText: Model.plainLabel("Delete " + String(fieldRow.modelData.name || "custom field"))
+            tooltipText: Model.plainLabel(fieldRow.modelData.name
+              ? editor.vault.t("Delete %1").arg(String(fieldRow.modelData.name))
+              : editor.vault.t("Delete custom field"))
             fontFamily: editor.panel.fontFamily
             fontSize: Style.font.caption
             onClicked: editor.vault.removeFormCustomField(fieldRow.index)
@@ -142,7 +149,7 @@ Column {
         visible: !fieldRow.editingLabel
           && (Number(fieldRow.modelData.type) === 0 || Number(fieldRow.modelData.type) === 1)
         width: parent.width
-        placeholderText: Number(fieldRow.modelData.type) === 1 ? "Hidden value" : "Value"
+        placeholderText: Number(fieldRow.modelData.type) === 1 ? editor.vault.t("Hidden value") : editor.vault.t("Value")
         password: Number(fieldRow.modelData.type) === 1 && !fieldRow.hiddenRevealed
         // A hidden field is a secret: kept from input methods while shown too.
         inputMethodHints: Number(fieldRow.modelData.type) === 1
@@ -161,7 +168,7 @@ Column {
           anchors.rightMargin: Style.space(3)
           anchors.verticalCenter: parent.verticalCenter
           iconText: fieldRow.hiddenRevealed ? "󰈉" : "󰈈"
-          tooltipText: fieldRow.hiddenRevealed ? "Hide value" : "Show value"
+          tooltipText: fieldRow.hiddenRevealed ? editor.vault.t("Hide value") : editor.vault.t("Show value")
           fontFamily: editor.panel.fontFamily
           onClicked: {
             fieldRow.hiddenRevealed = !fieldRow.hiddenRevealed
@@ -173,7 +180,7 @@ Column {
       Button {
         visible: !fieldRow.editingLabel && Number(fieldRow.modelData.type) === 2
         width: parent.width
-        text: fieldRow.booleanValue ? "Checked" : "Unchecked"
+        text: fieldRow.booleanValue ? editor.vault.t("Checked") : editor.vault.t("Unchecked")
         iconText: fieldRow.booleanValue ? "󰄲" : "󰄱"
         selected: fieldRow.booleanValue
         accent: Commons.Color.accent
@@ -231,7 +238,7 @@ Column {
 
   Button {
     visible: editor.vault.formPicker !== "customAdd"
-    text: "Add custom field"
+    text: editor.vault.t("Add custom field")
     iconText: "\u{F0415}"
     fontFamily: editor.panel.fontFamily
     fontSize: Style.font.bodySmall
@@ -245,7 +252,7 @@ Column {
 
     Text {
       textFormat: Text.PlainText
-      text: "FIELD TYPE"
+      text: editor.vault.t("FIELD TYPE")
       color: editor.panel.dim
       font.family: editor.panel.fontFamily
       font.pixelSize: Style.font.caption
@@ -257,21 +264,21 @@ Column {
       spacing: Style.space(5)
 
       Button {
-        text: "Text"
+        text: editor.vault.t("Text")
         selected: editor.vault.formNewCustomFieldType === 0
         fontFamily: editor.panel.fontFamily
         fontSize: Style.font.caption
         onClicked: editor.vault.formNewCustomFieldType = 0
       }
       Button {
-        text: "Hidden"
+        text: editor.vault.t("Hidden")
         selected: editor.vault.formNewCustomFieldType === 1
         fontFamily: editor.panel.fontFamily
         fontSize: Style.font.caption
         onClicked: editor.vault.formNewCustomFieldType = 1
       }
       Button {
-        text: "Boolean"
+        text: editor.vault.t("Boolean")
         selected: editor.vault.formNewCustomFieldType === 2
         fontFamily: editor.panel.fontFamily
         fontSize: Style.font.caption
@@ -279,7 +286,7 @@ Column {
       }
       Button {
         visible: editor.vault.customFieldLinkedOptions(editor.vault.formTypeCode).length > 0
-        text: "Linked"
+        text: editor.vault.t("Linked")
         selected: editor.vault.formNewCustomFieldType === 3
         fontFamily: editor.panel.fontFamily
         fontSize: Style.font.caption
@@ -293,7 +300,7 @@ Column {
 
       LineField {
         width: parent.width - addButton.width - Style.space(6)
-        placeholderText: "Field label"
+        placeholderText: editor.vault.t("Field label")
         text: editor.vault.formNewCustomFieldName
         onTextChanged: editor.vault.formNewCustomFieldName = text
         submitsForm: false
@@ -302,7 +309,7 @@ Column {
 
       Button {
         id: addButton
-        text: "Add"
+        text: editor.vault.t("Add")
         iconText: "\u{F0415}"
         selected: true
         accent: Commons.Color.accent
@@ -314,7 +321,7 @@ Column {
     }
 
     Button {
-      text: "Cancel"
+      text: editor.vault.t("Cancel")
       fontFamily: editor.panel.fontFamily
       fontSize: Style.font.caption
       onClicked: {

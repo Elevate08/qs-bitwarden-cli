@@ -4,7 +4,7 @@
 //
 //   node tests/items.test.js
 
-const { createSuite, functionBody, loadModule, readPluginSource } = require("./harness")
+const { sourceText, createSuite, functionBody, loadModule, readPluginSource } = require("./harness")
 const path = require("path")
 const Model = loadModule()
 
@@ -632,7 +632,7 @@ check("an unrecognized type is drawn as a login, not as the unreachable shield",
     JSON.stringify(bareSaved))
 
   // The panel wires it: the form loads the first website exactly as stored.
-  const service = readPluginSource("Panel.qml")
+  const service = sourceText(readPluginSource("Panel.qml"))
   const start = functionBody(service, "startEditItemNow")
   check("the edit form loads the first website exactly as stored",
     /Model\.loginUriEntries\(/.test(start), start)
@@ -648,7 +648,7 @@ check("nothing to hide masks to nothing", Model.maskString("") === "" && Model.m
 
 // A key icon on the password controls, pinned per button (a bulk glyph
 // replacement once changed them all).
-const panelSrc = readPluginSource("Panel.qml")
+const panelSrc = sourceText(readPluginSource("Panel.qml"))
 const KEY = String.fromCodePoint(0xF0306)
 const passwordButtons = [
   ['tooltipText: "Password generator (g)"', "the generator button"],

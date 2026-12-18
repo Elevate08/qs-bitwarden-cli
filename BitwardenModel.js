@@ -75,6 +75,16 @@ function shellQuote(value) {
   return "'" + String(value || "").replace(/'/g, "'\\''") + "'"
 }
 
+// `text` with %1.. filled in one pass, so an argument's own "%2" stays. `tr`
+// (the vault's tr()) fills it in the panel's language, with `count` picking
+// a plural form; without it, English.
+function fill(tr, text, args, count) {
+  return tr ? tr(text, args, count) : text.replace(/%(\d)/g, function(m, i) {
+    var a = (args || [])[i - 1]
+    return a === undefined ? m : typeof a === "number" ? formatThousands(a) : String(a)
+  })
+}
+
 // The first entry of `list` whose `key` is `value`, or null.
 function findBy(list, key, value) {
   for (var i = 0; list && i < list.length; i++) {
@@ -1545,8 +1555,8 @@ function autoTypeFailureMessage(reason) {
 
 // The panel is usually closed when auto-type runs, so a failure is a desktop
 // notification too. The text is one of the messages above: no item data.
-function autoTypeFailedNoticeCommand(message) {
-  return ["notify-send", "-a", "Bitwarden", "Auto-type", String(message || "")]
+function autoTypeFailedNoticeCommand(message, tr) {
+  return ["notify-send", "-a", "Bitwarden", fill(tr, "Auto-type"), fill(tr, String(message || ""))]
 }
 
 // -------------------------------------------------------------------------
@@ -1623,22 +1633,25 @@ function autoTypeChordSuggestions() { return AUTO_TYPE_CHORD_SUGGESTIONS.slice()
 // ALT is required, so plain typing (Shift included) can never set it off.
 function autoTypeChord(raw) { return keybindChord(AUTO_TYPE_KEYBIND, raw) }
 
-function keybindChord(spec, raw) {
+function keybindChord(spec, raw, tr) {
   var example = spec.suggestions[0]
   var text = (raw === undefined || raw === null) ? "" : String(raw)
-  function fail(message) { return { ok: false, chord: "", modmask: 0, key: "", message: message } }
-  if (text.trim() === "") return fail("Type a key combination, such as " + example + ".")
+  // `message` with %1 the example, %2 what was typed wrong.
+  function fail(message, typed) {
+    return { ok: false, chord: "", modmask: 0, key: "", message: fill(tr, message, [example, typed]) }
+  }
+  if (text.trim() === "") return fail("Type a key combination, such as %1.")
   if (text.length > CHORD_MAX_LENGTH) return fail("That is too long for a key combination.")
   if (!/^[A-Za-z0-9_+ ]+$/.test(text)) {
-    return fail("Use only letters, digits, _ and +, as in " + example + ".")
+    return fail("Use only letters, digits, _ and +, as in %1.")
   }
   var parts = text.split("+")
   for (var i = 0; i < parts.length; i++) {
     parts[i] = parts[i].trim()
     if (parts[i] === "") return fail("Put one key name between each +.")
-    if (/\s/.test(parts[i])) return fail("Join the modifiers and the key with +, as in " + example + ".")
+    if (/\s/.test(parts[i])) return fail("Join the modifiers and the key with +, as in %1.")
   }
-  if (parts.length < 2) return fail("Hold SUPER, CTRL or ALT with the key, as in " + example + ".")
+  if (parts.length < 2) return fail("Hold SUPER, CTRL or ALT with the key, as in %1.")
   var key = parts.pop()
   var mods = []
   var modmask = 0
@@ -1646,9 +1659,9 @@ function keybindChord(spec, raw) {
     var name = parts[m].toUpperCase()
     if (name === "CONTROL") name = "CTRL"
     if (!CHORD_MODIFIER_BITS.hasOwnProperty(name)) {
-      return fail("\"" + parts[m] + "\" is not a modifier; use SUPER, SHIFT, CTRL or ALT.")
+      return fail("\"%2\" is not a modifier; use SUPER, SHIFT, CTRL or ALT.", parts[m])
     }
-    if (modmask & CHORD_MODIFIER_BITS[name]) return fail(name + " is in there twice.")
+    if (modmask & CHORD_MODIFIER_BITS[name]) return fail("%2 is in there twice.", name)
     modmask |= CHORD_MODIFIER_BITS[name]
     mods.push(name)
   }
@@ -1834,15 +1847,16 @@ function parseAutoTypeKeybindInspection(raw) {
   }
 }
 
-function autoTypeKeybindState(inspection) { return keybindState(AUTO_TYPE_KEYBIND, inspection) }
-function quickAccessKeybindState(inspection) { return keybindState(QUICK_ACCESS_KEYBIND, inspection) }
+function autoTypeKeybindState(inspection, tr) { return keybindState(AUTO_TYPE_KEYBIND, inspection, tr) }
+function quickAccessKeybindState(inspection, tr) { return keybindState(QUICK_ACCESS_KEYBIND, inspection, tr) }
 
-function keybindState(spec, inspection) {
+// `tr` as for fill(): the text in the panel's language.
+function keybindState(spec, inspection, tr) {
   var where = autoTypeBindingsDisplayPath()
   if (!inspection) {
     return { checked: false, bound: false, chord: "", live: false, removable: false, removableChord: "",
       hyprctl: false, binds: [], fileBinds: [], canRegister: false,
-      status: "Checking the keybinding...", detail: "", blocked: "", setupNote: "" }
+      status: fill(tr, "Checking the keybinding..."), detail: "", blocked: "", setupNote: "" }
   }
   var binds = inspection.binds || []
   var parsed = parseKeybindLines(spec, inspection.source)
@@ -1850,9 +1864,9 @@ function keybindState(spec, inspection) {
     checked: true, bound: false, chord: "", live: false, removable: false, removableChord: "",
     hyprctl: inspection.binds !== null && inspection.binds !== undefined,
     binds: binds, fileBinds: parsed.binds, canRegister: false,
-    status: "No keybinding yet", detail: "", blocked: "",
+    status: fill(tr, "No keybinding yet"), detail: "", blocked: "",
     // The setup screen's line under wtype.
-    setupNote: spec.unbound
+    setupNote: fill(tr, spec.unbound)
   }
 
   var hit = parsed.hit
@@ -1875,38 +1889,37 @@ function keybindState(spec, inspection) {
         break
       }
     }
-    state.detail = (parsed.removable && parsed.count === 1
-      ? "Added by this plugin on line " + hit.line + " of " + where + "."
-      : "Set on line " + hit.line + " of " + where + "; change or remove it there.")
-      + (parsed.count > 1 ? " " + parsed.count + " lines there run " + spec.label + "." : "")
+    state.detail = fill(tr, parsed.removable && parsed.count === 1
+      ? "Added by this plugin on line %1 of %2." : "Set on line %1 of %2; change or remove it there.", [hit.line, where])
+      + (parsed.count > 1 ? " " + fill(tr, "%1 lines there run %2.", [parsed.count, fill(tr, spec.label)], parsed.count) : "")
     if (state.hyprctl && !state.live) {
-      state.detail += " Hyprland has not loaded it yet: save the file again or run hyprctl reload."
+      state.detail += " " + fill(tr, "Hyprland has not loaded it yet: save the file again or run hyprctl reload.")
     }
   } else if (live) {
     state.bound = true
     state.live = true
     state.chord = chordFromHyprBind(live)
-    state.detail = "Set outside " + where + "; change or remove it where you added it."
+    state.detail = fill(tr, "Set outside %1; change or remove it where you added it.", [where])
   }
   if (state.bound) {
-    state.status = state.chord ? "Bound to " + state.chord : "Bound to a key"
-    state.setupNote = "Keybinding: " + (state.chord || "set") + "."
+    state.status = fill(tr, state.chord ? "Bound to %1" : "Bound to a key", [state.chord])
+    state.setupNote = fill(tr, state.chord ? "Keybinding: %1." : "Keybinding: set.", [state.chord])
     return state
   }
 
   if (!inspection.home) {
-    state.blocked = "No HOME is set, so there is no " + where + " to add it to."
+    state.blocked = fill(tr, "No HOME is set, so there is no %1 to add it to.", [where])
   } else if (inspection.file === "present") {
     state.canRegister = true
   } else if (inspection.file === "absent" && inspection.requires) {
     state.canRegister = true
-    state.detail = where + " does not exist yet; registering creates it, and your hyprland.lua already loads it."
+    state.detail = fill(tr, "%1 does not exist yet; registering creates it, and your hyprland.lua already loads it.", [where])
   } else if (inspection.file === "absent") {
-    state.blocked = "Your ~/" + AUTO_TYPE_HYPRLAND_REL + " does not load " + where
-      + ", so the plugin will not create it. Copy the line and add it where your bindings live."
+    state.blocked = fill(tr, "Your ~/%1 does not load %2, so the plugin will not create it."
+      + " Copy the line and add it where your bindings live.", [AUTO_TYPE_HYPRLAND_REL, where])
   } else {
-    state.blocked = where + " is not a regular file this plugin can read, so it is left alone. "
-      + "Copy the line and add it yourself."
+    state.blocked = fill(tr, "%1 is not a regular file this plugin can read, so it is left alone. "
+      + "Copy the line and add it yourself.", [where])
   }
   return state
 }
@@ -1914,11 +1927,11 @@ function keybindState(spec, inspection) {
 // The chord field's verdict: the normalized chord, or why it cannot be used,
 // a key already taken included (named by its description, and by its command
 // when bindings.lua has it).
-function autoTypeChordCheck(text, state) { return keybindChordCheck(AUTO_TYPE_KEYBIND, text, state) }
-function quickAccessChordCheck(text, state) { return keybindChordCheck(QUICK_ACCESS_KEYBIND, text, state) }
+function autoTypeChordCheck(text, state, tr) { return keybindChordCheck(AUTO_TYPE_KEYBIND, text, state, tr) }
+function quickAccessChordCheck(text, state, tr) { return keybindChordCheck(QUICK_ACCESS_KEYBIND, text, state, tr) }
 
-function keybindChordCheck(spec, text, state) {
-  var parsed = keybindChord(spec, text)
+function keybindChordCheck(spec, text, state, tr) {
+  var parsed = keybindChord(spec, text, tr)
   if (!parsed.ok) return { ok: false, chord: "", line: "", message: parsed.message, note: "" }
   var out = { ok: true, chord: parsed.chord, line: keybindLine(spec, parsed.chord), message: "", note: "" }
   var fileBinds = (state && state.fileBinds) || []
@@ -1940,7 +1953,7 @@ function keybindChordCheck(spec, text, state) {
     if (!holder) return out
   } else {
     if (state && state.checked) {
-      out.note = "hyprctl is not available, so only " + autoTypeBindingsDisplayPath() + " was checked for this key."
+      out.note = fill(tr, "hyprctl is not available, so only %1 was checked for this key.", [autoTypeBindingsDisplayPath()])
     }
     if (!fileHolder) return out
   }
@@ -1950,14 +1963,13 @@ function keybindChordCheck(spec, text, state) {
     : (fileHolder ? fileHolder.command : "")
   if ((holder && hyprBindRunsKeybind(spec, holder)) || isKeybindCommand(spec, command)) {
     out.ok = false
-    out.message = parsed.chord + " already runs " + spec.label + "."
+    out.message = fill(tr, "%1 already runs %2.", [parsed.chord, fill(tr, spec.label)])
     return out
   }
   out.ok = false
-  out.message = parsed.chord + " is already bound"
-    + (label ? " to \"" + label + "\"" : "")
-    + (command ? " (" + command + ")" : (label ? "" : " to another command"))
-    + ". Pick another key, or unbind that one in " + autoTypeBindingsDisplayPath() + " first."
+  out.message = fill(tr, (label ? (command ? "%1 is already bound to \"%2\" (%3)." : "%1 is already bound to \"%2\".")
+    : (command ? "%1 is already bound (%3)." : "%1 is already bound to another command."))
+    + " Pick another key, or unbind that one in %4 first.", [parsed.chord, label, command, autoTypeBindingsDisplayPath()])
   return out
 }
 
@@ -2058,29 +2070,31 @@ function keybindRemoveCommand(spec, chord) {
 }
 
 // { ok, message } for the row, from either script.
-function parseAutoTypeKeybindResult(exitCode, stdout, chord) {
-  return parseKeybindResult(AUTO_TYPE_KEYBIND, exitCode, stdout, chord)
+function parseAutoTypeKeybindResult(exitCode, stdout, chord, tr) {
+  return parseKeybindResult(AUTO_TYPE_KEYBIND, exitCode, stdout, chord, tr)
 }
-function parseQuickAccessKeybindResult(exitCode, stdout, chord) {
-  return parseKeybindResult(QUICK_ACCESS_KEYBIND, exitCode, stdout, chord)
+function parseQuickAccessKeybindResult(exitCode, stdout, chord, tr) {
+  return parseKeybindResult(QUICK_ACCESS_KEYBIND, exitCode, stdout, chord, tr)
 }
 
-function parseKeybindResult(spec, exitCode, stdout, chord) {
+function parseKeybindResult(spec, exitCode, stdout, chord, tr) {
   var where = autoTypeBindingsDisplayPath()
-  var failures = {}
-  failures[KEYBIND_EXIT_NO_HOME] = { code: "NO_HOME", message: "No HOME is set, so there is no " + where + "." }
-  failures[KEYBIND_EXIT_FILE] = { code: "FILE",
-    message: where + " is not a regular file this plugin can read and write, so it was left alone." }
-  failures[KEYBIND_EXIT_BOUND] = { code: "BOUND",
-    message: where + " already has a line that runs " + spec.label + ", so nothing was added." }
-  failures[KEYBIND_EXIT_NOT_LOADED] = { code: "NOT_LOADED",
-    message: where + " does not exist and your hyprland.lua does not load it, so it was not created. "
-      + "Copy the line and add it where your bindings live." }
-  failures[KEYBIND_EXIT_WRITE] = { code: "WRITE", message: "Could not write " + where + "." }
-  failures[KEYBIND_EXIT_NOT_OURS] = { code: "NOT_OURS",
-    message: "The line this plugin added is no longer there exactly as written, so nothing was removed. "
-      + "Edit " + where + " yourself." }
   var shown = String(chord || "")
+  // %1 the file, %2 the chord.
+  var say = function(text) { return fill(tr, text, [where, shown]) }
+  var failures = {}
+  failures[KEYBIND_EXIT_NO_HOME] = { code: "NO_HOME", message: say("No HOME is set, so there is no %1.") }
+  failures[KEYBIND_EXIT_FILE] = { code: "FILE",
+    message: say("%1 is not a regular file this plugin can read and write, so it was left alone.") }
+  failures[KEYBIND_EXIT_BOUND] = { code: "BOUND",
+    message: fill(tr, "%1 already has a line that runs %2, so nothing was added.", [where, fill(tr, spec.label)]) }
+  failures[KEYBIND_EXIT_NOT_LOADED] = { code: "NOT_LOADED",
+    message: say("%1 does not exist and your hyprland.lua does not load it, so it was not created. "
+      + "Copy the line and add it where your bindings live.") }
+  failures[KEYBIND_EXIT_WRITE] = { code: "WRITE", message: say("Could not write %1.") }
+  failures[KEYBIND_EXIT_NOT_OURS] = { code: "NOT_OURS",
+    message: say("The line this plugin added is no longer there exactly as written, so nothing was removed. "
+      + "Edit %1 yourself.") }
   return parseExitCodeResult(exitCode, stdout, function(out) {
     var lines = out.split("\n")
     var action = lines[0]
@@ -2092,14 +2106,14 @@ function parseKeybindResult(spec, exitCode, stdout, chord) {
     }
     var message = action === "appended"
       ? (applied
-        ? "Registered " + shown + ". " + spec.registered
-        : "Added " + shown + " to " + where + ". Hyprland uses it once it reloads its config (hyprctl reload).")
-      : (applied
+        ? say("Registered %2.") + " " + fill(tr, spec.registered)
+        : say("Added %2 to %1. Hyprland uses it once it reloads its config (hyprctl reload)."))
+      : say(applied
         ? "Removed the keybinding this plugin added."
         : "Removed the keybinding this plugin added. Hyprland drops it once it reloads its config (hyprctl reload).")
-    if (errors) message += " Hyprland reports a config error: " + errors
+    if (errors) message += " " + fill(tr, "Hyprland reports a config error: %1", [errors])
     return { ok: true, code: action === "appended" ? "APPENDED" : "REMOVED", message: message, warning: errors !== "" }
-  }, failures, "Could not update " + where + ".")
+  }, failures, say("Could not update %1."))
 }
 
 // Clears the clipboard only while it holds a copy marked sensitive (ours, or
@@ -2401,21 +2415,21 @@ function lastSyncMs(value) {
 
 // How long ago the vault last synced, "" if not known. A time ahead of
 // `nowMs` (a server's clock, a tick from before the sync) is "just now".
-function formatLastSync(lastSyncAt, nowMs) {
+function formatLastSync(lastSyncAt, nowMs, tr) {
   var at = Number(lastSyncAt)
   if (!(at > 0)) return ""
   var minutes = Math.floor((Number(nowMs) - at) / 60000)
-  if (!(minutes >= 1)) return "just now"
-  if (minutes < 60) return minutes + "m ago"
-  if (minutes < 1440) return Math.floor(minutes / 60) + "h ago"
-  return Math.floor(minutes / 1440) + "d ago"
+  if (!(minutes >= 1)) return fill(tr, "just now")
+  var span = minutes < 60 ? ["%1m ago", minutes] : minutes < 1440 ? ["%1h ago", Math.floor(minutes / 60)]
+    : ["%1d ago", Math.floor(minutes / 1440)]
+  return fill(tr, span[0], [span[1]])
 }
 
 // The panel footer's sync line, "" when there is nothing to say.
-function syncStatusText(userSyncing, autoSyncFailed, lastSyncLabel) {
-  if (userSyncing) return "Syncing..."
-  if (autoSyncFailed) return "Auto-sync failed"
-  return lastSyncLabel ? "Synced " + lastSyncLabel : ""
+function syncStatusText(userSyncing, autoSyncFailed, lastSyncLabel, tr) {
+  if (userSyncing) return fill(tr, "Syncing...")
+  if (autoSyncFailed) return fill(tr, "Auto-sync failed")
+  return lastSyncLabel ? fill(tr, "Synced %1", [lastSyncLabel]) : ""
 }
 
 function lockCommand() {
@@ -2610,16 +2624,15 @@ function validatePin(pin, confirm) {
 // warning text; a faster machine is faster still.
 var PIN_GUESSES_PER_SECOND = 17
 
-function pinGuessTime(length) {
+function pinGuessTime(length, tr) {
   var seconds = Math.pow(10, length) / PIN_GUESSES_PER_SECOND
   var minutes = seconds / 60
   var hours = seconds / 3600
   var days = hours / 24
-  if (minutes < 90) return "about " + Math.max(1, Math.round(minutes)) + " minutes"
-  if (hours < 48) return "about " + Math.round(hours) + " hours"
-  if (days < 60) return "about " + Math.round(days) + " days"
-  if (days < 730) return "about " + Math.round(days / 30.44) + " months"
-  return "about " + Math.round(days / 365.25) + " years"
+  var span = minutes < 90 ? ["minutes", Math.max(1, Math.round(minutes))] : hours < 48 ? ["hours", Math.round(hours)]
+    : days < 60 ? ["days", Math.round(days)] : days < 730 ? ["months", Math.round(days / 30.44)]
+    : ["years", Math.round(days / 365.25)]
+  return fill(tr, "about %1 " + span[0], [span[1]], span[1])
 }
 
 function pinWeakWarning(pin) {
@@ -2836,12 +2849,11 @@ function typedSecretEntry(o) {
 }
 
 // purpose: "unlock" (master password), "pin", "reprompt".
-function pinentryDescription(purpose, email) {
+function pinentryDescription(purpose, email, tr) {
   var who = String(email || "").trim()
-  var suffix = who ? " for " + who : ""
-  if (purpose === "pin") return "Enter the PIN that unlocks Bitwarden" + suffix
-  if (purpose === "reprompt") return "Confirm your Bitwarden master password" + suffix
-  return "Unlock Bitwarden" + suffix
+  var text = purpose === "pin" ? "Enter the PIN that unlocks Bitwarden"
+    : purpose === "reprompt" ? "Confirm your Bitwarden master password" : "Unlock Bitwarden"
+  return fill(tr, who ? text + " for %1" : text, [who])
 }
 
 function pinentryPrompt(purpose) {
@@ -3182,9 +3194,9 @@ function parseKeyringRepair(raw) {
 
 // Desktop notification after a keyring file repair: gnome-keyring loads a
 // refused file cleanly only after a restart (Omarchy has no logout).
-function repairedKeyringNoticeCommand() {
-  return ["notify-send", "-a", "Bitwarden", "Keyring repaired",
-    "Restart the computer to get your saved passwords and keys back."]
+function repairedKeyringNoticeCommand(tr) {
+  return ["notify-send", "-a", "Bitwarden", fill(tr, "Keyring repaired"),
+    fill(tr, "Restart the computer to get your saved passwords and keys back.")]
 }
 
 // -------------------------------------------------------------------------
@@ -4662,8 +4674,11 @@ function searchToken(piece, folders, organizations) {
   var value = unquoteSearchValue(m[2])
   var lower = value.toLowerCase()
   if (!lower) return null
-  var token = function(kind, tokenValue, label) {
-    return { raw: piece.text, kind: kind, value: tokenValue, label: label, start: piece.start, end: piece.end }
+  // `name`, a vault folder's or organization's, fills the label's %1; the
+  // panel translates `template` and fills it the same way.
+  var token = function(kind, tokenValue, label, name) {
+    return { raw: piece.text, kind: kind, value: tokenValue, label: fill(null, label, [name]), template: label, name: name,
+      start: piece.start, end: piece.end }
   }
   if (key === "type" || key === "is") {
     if (SEARCH_TYPE_ALIASES[lower]) {
@@ -4689,14 +4704,14 @@ function searchToken(piece, folders, organizations) {
   if (key === "folder") {
     if (lower === "none" || lower === "no" || lower === "unfiled") return token("folder", "none", "No folder")
     var folder = resolveSearchName(folders, value)
-    return folder ? token("folder", String(folder.id), "Folder: " + String(folder.name)) : null
+    return folder ? token("folder", String(folder.id), "Folder: %1", String(folder.name)) : null
   }
   if (key === "org" || key === "organization" || key === "organisation") {
     if (lower === "personal" || lower === "mine" || lower === "me" || lower === "none") {
       return token("org", "personal", "Personal vault")
     }
     var org = resolveSearchName(organizations, value)
-    return org ? token("org", String(org.id), "Org: " + String(org.name)) : null
+    return org ? token("org", String(org.id), "Org: %1", String(org.name)) : null
   }
   return null
 }
@@ -5697,7 +5712,8 @@ function itemActions(item, context) {
     var f = fields[i]
     if (!f || !f.name) continue
     if (!f.sensitive && f.value === "") continue
-    push("customField:" + f.index, "Copy field: " + f.name)
+    // `name` lets the panel say it in its language.
+    out.push({ id: "customField:" + f.index, label: "Copy field: " + f.name, key: "", name: f.name })
   }
 
   if (shareSendOptions(item).length > 0) push("share", "Share via Send")
@@ -6708,13 +6724,13 @@ function pluginDataRemoveCommand() {
 
 var PLUGIN_DATA_EXIT_NO_HOME = 3
 
-function parsePluginDataRemoval(exitCode, stdout) {
+function parsePluginDataRemoval(exitCode, stdout, tr) {
   var code = Math.floor(Number(exitCode))
   if (code === PLUGIN_DATA_EXIT_NO_HOME) {
-    return { ok: false, message: "No HOME is set, so there is nothing to clear." }
+    return { ok: false, message: fill(tr, "No HOME is set, so there is nothing to clear.") }
   }
   if (code !== 0) {
-    return { ok: false, message: "Could not remove the plugin's stored data." }
+    return { ok: false, message: fill(tr, "Could not remove the plugin's stored data.") }
   }
   var line = String(stdout === undefined || stdout === null ? "" : stdout).trim()
   var cleared = []
@@ -6723,11 +6739,11 @@ function parsePluginDataRemoval(exitCode, stdout) {
   if (line.indexOf("data") >= 0) cleared.push("exported public keys")
   if (line.indexOf("accounts") >= 0) cleared.push("the sign-ins of accounts added in the panel")
   if (cleared.length === 0) {
-    return { ok: true, message: "Nothing was left to remove." }
+    return { ok: true, message: fill(tr, "Nothing was left to remove.") }
   }
   return { ok: true,
-    message: "Removed " + cleared.join(", ")
-      + ". Your vault is untouched; run `bw logout` separately if you want that too." }
+    message: fill(tr, "Removed %1. Your vault is untouched; run `bw logout` separately if you want that too.",
+      [cleared.map(function(c) { return fill(tr, c) }).join(", ")]) }
 }
 
 function uwsmRemoveCommand() {
@@ -6757,23 +6773,23 @@ function parseExitCodeResult(exitCode, stdout, parseSuccess, failureMap, default
   return { ok: false, code: "FAILED", message: defaultFailureMessage || "" }
 }
 
-function parseUwsmInspection(raw) {
-  var where = uwsmFragmentDisplayPath()
+// `tr` as for fill(); %1 is the file.
+function parseUwsmInspection(raw, tr) {
   var messages = {
-    "managed": "Routing is set up. " + where + " is the file this plugin wrote, "
+    "managed": "Routing is set up. %1 is the file this plugin wrote, "
       + "and turning the agent off removes it.",
     "absent": "No routing file. SSH clients will keep using whatever agent your session already has.",
-    "symlink": where + " is a symlink, so this plugin will not write to it or "
+    "symlink": "%1 is a symlink, so this plugin will not write to it or "
       + "remove it. Replace it with a regular file yourself if you want it managed here.",
-    "unreadable": where + " exists but cannot be read, so it is left alone.",
+    "unreadable": "%1 exists but cannot be read, so it is left alone.",
     "no-home": "No HOME is set, so there is nowhere to put a routing file.",
-    "foreign": where + " already exists and is not the file this plugin writes, "
+    "foreign": "%1 already exists and is not the file this plugin writes, "
       + "so it is left untouched. Remove or edit it yourself to change routing."
   }
   var verdict = String(raw === undefined || raw === null ? "" : raw).trim()
   // An unrecognized verdict reads as a file that is not this plugin's.
   var state = messages.hasOwnProperty(verdict) ? verdict : "foreign"
-  return { state: state, removable: state === "managed", message: messages[state] }
+  return { state: state, removable: state === "managed", message: fill(tr, messages[state], [uwsmFragmentDisplayPath()]) }
 }
 
 // The status line about routing, judged by the fragment file (what the next
@@ -6795,32 +6811,34 @@ function sshAgentRoutingNotice(fragment, routing) {
   return { text: "", urgent: false }
 }
 
-function parseUwsmActionResult(exitCode, stdout) {
+function parseUwsmActionResult(exitCode, stdout, tr) {
+  var where = uwsmFragmentDisplayPath()
+  var say = function(text) { return fill(tr, text, [where]) }
   var failures = {}
   failures[UWSM_EXIT_NO_HOME] = { code: "NO_HOME",
-    message: "No HOME is set, so there is nowhere to put a routing file." }
+    message: say("No HOME is set, so there is nowhere to put a routing file.") }
   failures[UWSM_EXIT_PARENT] = { code: "PARENT",
-    message: "Could not create " + uwsmFragmentDisplayPath() + "'s parent directory." }
+    message: say("Could not create the folder that holds %1.") }
   failures[UWSM_EXIT_SYMLINK] = { code: "SYMLINK",
-    message: uwsmFragmentDisplayPath() + " is a symlink. This plugin will not write through it "
-      + "or delete it; sort that path out yourself first." }
+    message: say("%1 is a symlink. This plugin will not write through it "
+      + "or delete it; sort that path out yourself first.") }
   failures[UWSM_EXIT_FOREIGN] = { code: "FOREIGN",
-    message: uwsmFragmentDisplayPath() + " already exists and is not this plugin's file, so it was "
-      + "left untouched. Remove or edit it yourself to change routing." }
+    message: say("%1 already exists and is not this plugin's file, so it was "
+      + "left untouched. Remove or edit it yourself to change routing.") }
 
   return parseExitCodeResult(exitCode, stdout, function(out) {
     if (out === "written") {
       return { ok: true, code: "WRITTEN",
-        message: "Routing file written to " + uwsmFragmentDisplayPath() + ". " + UWSM_LOGIN_NOTE }
+        message: say("Routing file written to %1.") + " " + fill(tr, UWSM_LOGIN_NOTE) }
     }
     if (out === "removed" || out === "absent") {
       return { ok: true, code: out === "removed" ? "REMOVED" : "ABSENT",
         message: out === "removed"
-          ? "Routing file removed. Programs already running keep the old value until you log out and back in."
-          : "There was no routing file to remove." }
+          ? say("Routing file removed. Programs already running keep the old value until you log out and back in.")
+          : say("There was no routing file to remove.") }
     }
     return null
-  }, failures, "Could not update " + uwsmFragmentDisplayPath() + ".")
+  }, failures, say("Could not update %1."))
 }
 
 // Most specific first: this plugin's socket also contains "bitwarden".
@@ -6837,7 +6855,7 @@ function sshAuthSockTerminalCheck() {
 }
 
 // Descriptive only; never a prerequisite.
-function sshAuthSockDiagnostic(sock, runtimeDir) {
+function sshAuthSockDiagnostic(sock, runtimeDir, tr) {
   var value = (sock === undefined || sock === null) ? "" : String(sock)
   var ours = sshAgentSocketPath(runtimeDir)
   var check = sshAuthSockTerminalCheck()
@@ -6858,8 +6876,8 @@ function sshAuthSockDiagnostic(sock, runtimeDir) {
     if (SSH_AUTH_SOCK_OWNERS[i].re.test(value)) { owner = SSH_AUTH_SOCK_OWNERS[i].name; break }
   }
   return { state: "elsewhere", owner: owner, terminalCheck: check,
-    message: "This session points at " + (owner ? owner : "another agent")
-      + " instead of the Bitwarden agent. Changing that is your choice; check any terminal with:" }
+    message: fill(tr, "This session points at %1 instead of the Bitwarden agent. Changing that is your choice; check any terminal with:",
+      [owner ? owner : fill(tr, "another agent")]) }
 }
 
 // -------------------------------------------------------------------------
@@ -7399,20 +7417,21 @@ function parseSecretRunLinkInspection(raw) {
   }
 }
 
-function parseSecretRunLinkResult(exitCode, stdout) {
+function parseSecretRunLinkResult(exitCode, stdout, tr) {
   var where = secretRunLinkDisplayPath()
+  var say = function(text) { return fill(tr, text, [where]) }
   var failures = {}
-  failures[SECRET_LINK_EXIT_NO_HOME] = { code: "NO_HOME", message: "No HOME is set, so there is no " + where + "." }
-  failures[SECRET_LINK_EXIT_PARENT] = { code: "PARENT", message: "Could not create ~/.local/bin." }
+  failures[SECRET_LINK_EXIT_NO_HOME] = { code: "NO_HOME", message: say("No HOME is set, so there is no %1.") }
+  failures[SECRET_LINK_EXIT_PARENT] = { code: "PARENT", message: say("Could not create ~/.local/bin.") }
   failures[SECRET_LINK_EXIT_FOREIGN] = { code: "FOREIGN",
-    message: where + " is not this plugin's link, so it was left untouched." }
-  failures[SECRET_LINK_EXIT_TARGET] = { code: "TARGET", message: "The command is not there to link to." }
+    message: say("%1 is not this plugin's link, so it was left untouched.") }
+  failures[SECRET_LINK_EXIT_TARGET] = { code: "TARGET", message: say("The command is not there to link to.") }
   return parseExitCodeResult(exitCode, stdout, function(out) {
-    if (out === "installed") return { ok: true, code: "INSTALLED", message: "Linked " + where + "." }
-    if (out === "removed") return { ok: true, code: "REMOVED", message: "Removed " + where + "." }
-    if (out === "absent") return { ok: true, code: "ABSENT", message: "There was no " + where + " to remove." }
+    if (out === "installed") return { ok: true, code: "INSTALLED", message: say("Linked %1.") }
+    if (out === "removed") return { ok: true, code: "REMOVED", message: say("Removed %1.") }
+    if (out === "absent") return { ok: true, code: "ABSENT", message: say("There was no %1 to remove.") }
     return null
-  }, failures, "Could not update " + where + ".")
+  }, failures, say("Could not update %1."))
 }
 
 // bw:// references (secret-run/src/reference.rs, vault/src/store.rs). The
@@ -7986,31 +8005,27 @@ function secretTerminalResultLine(auth, outcome, attempts, max) {
   return vaultHelperLine("secretTerminalResult", fields)
 }
 
-// The notify-send argv saying a request was given without a card: the
-// program and the items, as the card would have named them, with `how`
-// after. The text comes from the requesting process, so it is escaped and
+// The notify-send argv saying a request was given without a card: `text`
+// with the program (%1) and the items (%2), as the card would have named
+// them. They come from the requesting process, so the body is escaped and
 // kept after "--". Critical, so it stays until seen.
-function secretNoticeCommand(message, how) {
+function secretNoticeCommand(message, text, tr) {
   var view = secretPromptView(message)
-  var program = view.processName || view.processPath || "A program"
-  var items = view.items.map(function(entry) { return entry.label }).join(", ") || "no items"
+  var program = view.processName || view.processPath || fill(tr, "A program")
+  var items = view.items.map(function(entry) { return entry.label }).join(", ") || fill(tr, "no items")
   return ["notify-send", "--app-name=Bitwarden", "--icon=dialog-password", "--urgency=critical", "--",
-    "Secret injection", notifyEscape(how(program, items))]
+    fill(tr, "Secret injection"), notifyEscape(fill(tr, text, [program, items]))]
 }
 
 // For a request approved without a card because the vault was unlocked
 // from a terminal under a locked screen.
-function secretAutoApprovedNoticeCommand(message) {
-  return secretNoticeCommand(message, function(program, items) {
-    return program + " got " + items + " (approved because the vault was unlocked from a terminal)"
-  })
+function secretAutoApprovedNoticeCommand(message, tr) {
+  return secretNoticeCommand(message, "%1 got %2 (approved because the vault was unlocked from a terminal)", tr)
 }
 
 // For a request approved from a terminal.
-function secretTerminalApprovedNoticeCommand(message) {
-  return secretNoticeCommand(message, function(program, items) {
-    return program + " was approved from a terminal: " + items
-  })
+function secretTerminalApprovedNoticeCommand(message, tr) {
+  return secretNoticeCommand(message, "%1 was approved from a terminal: %2", tr)
 }
 
 var SECRET_DECISIONS = ["deny", "allowOnce", "allowWindow"]
@@ -8121,7 +8136,7 @@ function secretPicksComplete(view, picks) {
 }
 
 // A secretRequest event reduced to what the card draws.
-function secretPromptView(message) {
+function secretPromptView(message, tr) {
   var request = message || {}
   var window = secretWindowSec(request.windowSec)
   var reprompt = request.reprompt === true
@@ -8147,8 +8162,8 @@ function secretPromptView(message) {
     repromptNote: reprompt ? SECRET_REPROMPT_NOTE : "",
     grantOffered: grantOffered,
     grantSeconds: grantOffered ? window : 0,
-    grantLabel: grantOffered ? "Approve for this program · " + formatDuration(window) : "",
-    grantShortLabel: grantOffered ? "Approve " + formatDuration(window) : "",
+    grantLabel: grantOffered ? fill(tr, "Approve for this program · %1", [formatDuration(window, tr)]) : "",
+    grantShortLabel: grantOffered ? fill(tr, "Approve %1", [formatDuration(window, tr)]) : "",
     deadlineMs: deadline > 0 && deadline <= SECRET_REQUEST_DEADLINE_MS ? deadline : SECRET_REQUEST_DEADLINE_MS,
     provenanceNote: SECRET_PROVENANCE_NOTE
   }
@@ -8202,7 +8217,7 @@ function secretRemove(queue, id) {
 
 // A secretGrants event as the settings screen lists it, with an absolute
 // expiry so sshAgentGrantsAt() can tick it down.
-function secretGrantViews(grants, nowMs) {
+function secretGrantViews(grants, nowMs, tr) {
   if (!Array.isArray(grants)) return []
   var now = Number(nowMs) || 0
   var out = []
@@ -8222,19 +8237,19 @@ function secretGrantViews(grants, nowMs) {
       itemsLabel: items.map(function(entry) { return entry.label }).join(", "),
       expiresAtMs: now + remaining * 1000,
       remainingSec: remaining,
-      remainingLabel: formatDuration(remaining) + " left"
+      remainingLabel: fill(tr, "%1 left", [formatDuration(remaining, tr)])
     })
   }
   return out
 }
 
-function secretGrantsAt(views, nowMs) {
-  return sshAgentGrantsAt(views, nowMs)
+function secretGrantsAt(views, nowMs, tr) {
+  return sshAgentGrantsAt(views, nowMs, tr)
 }
 
 // The settings screen's line about the socket: `socket` is the helper's last
 // secretSocket event ({ enabled, path, error }).
-function secretSocketStatus(enabled, socket, signedIn, helperActive) {
+function secretSocketStatus(enabled, socket, signedIn, helperActive, tr) {
   var state = socket || {}
   if (!enabled) return { tone: "idle", text: "Off. No socket is open, and qs-bitwarden-run is refused." }
   if (!helperActive) {
@@ -8245,7 +8260,7 @@ function secretSocketStatus(enabled, socket, signedIn, helperActive) {
     return { tone: "ok", text: "Socket open for approved requests" }
   }
   if (typeof state.error === "string" && state.error !== "") {
-    return { tone: "error", text: "The socket could not be opened: " + boundedText(state.error, 300) }
+    return { tone: "error", text: fill(tr, "The socket could not be opened: %1", [boundedText(state.error, 300)]) }
   }
   return { tone: "idle", text: "Opening the socket..." }
 }
@@ -8695,13 +8710,11 @@ function processNameFromPath(processPath) {
   return boundedText(text.slice(text.lastIndexOf("/") + 1), SSH_AGENT_MAX_NAME_CHARS)
 }
 
-function formatDuration(seconds) {
+function formatDuration(seconds, tr) {
   var total = Math.max(0, Math.floor(Number(seconds)) || 0)
   var minutes = Math.floor(total / 60)
   var rest = total % 60
-  if (minutes > 0 && rest > 0) return minutes + "m " + rest + "s"
-  if (minutes > 0) return minutes + "m"
-  return rest + "s"
+  return minutes > 0 ? fill(tr, rest > 0 ? "%1m %2s" : "%1m", [minutes, rest]) : fill(tr, "%1s", [rest])
 }
 
 var SSH_AGENT_PROVENANCE_NOTE =
@@ -8714,15 +8727,12 @@ var SSH_AGENT_FORWARDED_WARNING =
 // it is bounded.
 var SSH_AGENT_MAX_DETAIL_CHARS = 256
 
-function sshAgentOperationLabel(operation, detail) {
+function sshAgentOperationLabel(operation, detail, tr) {
   var text = boundedText(detail, SSH_AGENT_MAX_DETAIL_CHARS)
-  if (operation === "sshsig") {
-    // Git signs commits and tags in the "git" namespace.
-    if (text === "git") return "Git commit or tag signature"
-    return "Signature for \"" + text + "\""
-  }
-  if (operation === "ssh-auth") return "SSH login as " + text
-  if (operation === "ssh-sign") return "Unrecognized data -- approve only if you expect it"
+  // Git signs commits and tags in the "git" namespace.
+  if (operation === "sshsig") return fill(tr, text === "git" ? "Git commit or tag signature" : "Signature for \"%1\"", [text])
+  if (operation === "ssh-auth") return fill(tr, "SSH login as %1", [text])
+  if (operation === "ssh-sign") return fill(tr, "Unrecognized data -- approve only if you expect it")
   return ""
 }
 
@@ -8756,17 +8766,15 @@ function sshAgentHostKeyClaimed(request, hostKey) {
 // claimed one is shown as that: checking it against known_hosts proves
 // nothing. The text is fixed but for the fingerprint, which
 // sshAgentHostKey() has already held to its one shape.
-function sshAgentDestinationLabel(operation, hostKey, claimed) {
+function sshAgentDestinationLabel(operation, hostKey, claimed, tr) {
   if (operation !== "ssh-auth") return ""
-  if (!hostKey) return "Server not reported by the SSH client"
-  return claimed === true
-    ? "Server claimed by the remote host, not verified: " + hostKey
-    : "Server host key " + hostKey
+  return fill(tr, !hostKey ? "Server not reported by the SSH client" : claimed === true
+    ? "Server claimed by the remote host, not verified: %1" : "Server host key %1", [hostKey])
 }
 
 // An approval_required message reduced to what the prompt draws, with every
 // client-supplied field bounded.
-function sshAgentPromptView(message, approvalWindowSec) {
+function sshAgentPromptView(message, approvalWindowSec, tr) {
   var request = message || {}
   var window = Math.max(0, Math.min(SSH_AGENT_APPROVAL_WINDOW_MAX_SEC,
     Math.floor(Number(approvalWindowSec)) || 0))
@@ -8786,17 +8794,17 @@ function sshAgentPromptView(message, approvalWindowSec) {
     processPath: boundedPath(request.processPath, SSH_AGENT_MAX_PATH_CHARS),
     processName: processNameFromPath(request.processPath),
     operation: operation,
-    operationLabel: sshAgentOperationLabel(operation, request.operationDetail),
+    operationLabel: sshAgentOperationLabel(operation, request.operationDetail, tr),
     hostKey: hostKey,
     hostKeyClaimed: hostKeyClaimed,
-    destinationLabel: sshAgentDestinationLabel(operation, hostKey, hostKeyClaimed),
+    destinationLabel: sshAgentDestinationLabel(operation, hostKey, hostKeyClaimed, tr),
     grantOffered: grantOffered,
     grantSeconds: grantOffered ? window : 0,
     // A grant covers the program (path + key + kind of signature, and for a
     // login the server), so each new ssh-keygen that Git spawns rides it.
-    grantLabel: grantOffered ? "Approve for this program · " + formatDuration(window) : "",
+    grantLabel: grantOffered ? fill(tr, "Approve for this program · %1", [formatDuration(window, tr)]) : "",
     // The same, short enough for its tile in the decision row.
-    grantShortLabel: grantOffered ? "Approve " + formatDuration(window) : "",
+    grantShortLabel: grantOffered ? fill(tr, "Approve %1", [formatDuration(window, tr)]) : "",
     forwardedWarning: forwarded ? SSH_AGENT_FORWARDED_WARNING : "",
     provenanceNote: SSH_AGENT_PROVENANCE_NOTE
   }
@@ -8827,25 +8835,26 @@ function notifyEscape(text) {
 // runs when the notification itself is activated (a click on its body, Dunst's
 // middle click); without one, a daemon may run the only action there is, which
 // would be Deny. It decides nothing (see sshAgentNotifyDecision()).
-function sshAgentNotifyCommand(view, remainingSec) {
+function sshAgentNotifyCommand(view, remainingSec, tr) {
   if (!view || !isRequestId(view.requestId)) return []
   var lines = []
-  var key = view.keyName || "Unnamed key"
+  var key = view.keyName || fill(tr, "Unnamed key")
   lines.push(notifyEscape(key) + (view.fingerprint ? " (" + notifyEscape(view.fingerprint) + ")" : ""))
-  var program = view.processName || view.processPath || "unknown program"
-  lines.push("Program: " + notifyEscape(program))
+  var program = view.processName || view.processPath || fill(tr, "unknown program")
+  lines.push(notifyEscape(fill(tr, "Program: %1", [program])))
   if (view.processPath) lines.push(notifyEscape(view.processPath))
-  if (view.provenanceNote) lines.push(notifyEscape(view.provenanceNote))
+  // The view's labels come in the language of `tr` (sshAgentPromptView()).
+  if (view.provenanceNote) lines.push(notifyEscape(fill(tr, view.provenanceNote)))
   if (view.operationLabel) lines.push(notifyEscape(view.operationLabel))
   if (view.destinationLabel) lines.push(notifyEscape(view.destinationLabel))
-  if (view.forwardedWarning) lines.push(notifyEscape(view.forwardedWarning))
-  lines.push("To approve, answer on the Bitwarden card.")
+  if (view.forwardedWarning) lines.push(notifyEscape(fill(tr, view.forwardedWarning)))
+  lines.push(notifyEscape(fill(tr, "To approve, answer on the Bitwarden card.")))
   var seconds = Math.floor(Number(remainingSec))
   if (!isFinite(seconds) || seconds < 5) seconds = 5
   return ["notify-send", "--app-name=Bitwarden", "--urgency=normal", "--icon=dialog-password",
     "--expire-time=" + (seconds * 1000),
-    "--action=default=Answer on the card", "--action=deny=Deny", "--wait",
-    "--", "SSH signing request", lines.join("\n")]
+    "--action=default=" + fill(tr, "Answer on the card"), "--action=deny=" + fill(tr, "Deny"), "--wait",
+    "--", fill(tr, "SSH signing request"), lines.join("\n")]
 }
 
 // What a finished notify-send means: "deny" for the Deny action, and "none"
@@ -8936,7 +8945,7 @@ function sshAgentPendingCount(activePrompt, queue) {
 }
 
 // Grant views for the settings screen (public metadata only).
-function sshAgentGrantViews(grants, nowMs) {
+function sshAgentGrantViews(grants, nowMs, tr) {
   if (!grants || !Array.isArray(grants)) return []
   var now = Number(nowMs) || 0
   var out = []
@@ -8953,12 +8962,12 @@ function sshAgentGrantViews(grants, nowMs) {
       pid: Math.floor(Number(grant.pid)) || 0,
       processPath: boundedPath(grant.processPath, SSH_AGENT_MAX_PATH_CHARS),
       processName: processNameFromPath(grant.processPath),
-      operationLabel: sshAgentOperationLabel(operation, grant.operationDetail),
+      operationLabel: sshAgentOperationLabel(operation, grant.operationDetail, tr),
       hostKey: hostKey,
       // Absolute expiry, so the countdown can be recomputed each tick.
       expiresAtMs: now + remaining * 1000,
       remainingSec: remaining,
-      remainingLabel: remaining > 0 ? formatDuration(remaining) + " left" : "expiring"
+      remainingLabel: remaining > 0 ? fill(tr, "%1 left", [formatDuration(remaining, tr)]) : fill(tr, "expiring")
     })
   }
   return out
@@ -8966,7 +8975,7 @@ function sshAgentGrantViews(grants, nowMs) {
 
 // Grant views recomputed for `nowMs`: the companion announces each grant only
 // once, so this makes the countdown tick and drops lapsed grants.
-function sshAgentGrantsAt(views, nowMs) {
+function sshAgentGrantsAt(views, nowMs, tr) {
   if (!views || !Array.isArray(views)) return []
   var now = Number(nowMs) || 0
   var out = []
@@ -8981,7 +8990,7 @@ function sshAgentGrantsAt(views, nowMs) {
     if (remaining <= 0) continue
     var copy = shallowCopy(view)
     copy.remainingSec = remaining
-    copy.remainingLabel = formatDuration(remaining) + " left"
+    copy.remainingLabel = fill(tr, "%1 left", [formatDuration(remaining, tr)])
     out.push(copy)
   }
   return out
@@ -9031,7 +9040,7 @@ function sshAgentCooldownActive(state, nowMs) {
 
 // Tells the user signing is paused and until when, without naming the key or
 // process.
-function sshAgentCooldownStatus(state, nowMs) {
+function sshAgentCooldownStatus(state, nowMs, tr) {
   var current = state || sshAgentCooldownInitial()
   var now = Number(nowMs) || 0
   if (now >= current.untilMs) return { active: false, remainingSec: 0, message: "" }
@@ -9039,8 +9048,8 @@ function sshAgentCooldownStatus(state, nowMs) {
   return {
     active: true,
     remainingSec: remaining,
-    message: "SSH signing requests are being refused after repeated unanswered prompts. "
-      + "Normal service resumes in " + formatDuration(remaining) + "."
+    message: fill(tr, "SSH signing requests are being refused after repeated unanswered prompts. "
+      + "Normal service resumes in %1.", [formatDuration(remaining, tr)])
   }
 }
 
@@ -11083,22 +11092,25 @@ function formatThousands(n) {
   return out
 }
 
-function watchtowerBadge(issue, entry, breachCount) {
-  switch (issue) {
-    case "breached": return "Breached" + (breachCount > 0 ? " (" + formatThousands(breachCount) + " times)" : "")
-    case "reused": return "Reused on " + entry.reuseCount + " items"
-    case "weak": return "Weak" + (entry.reasons.length ? ": " + entry.reasons.join(", ") : "")
-    case "expired": return "Card expired " + entry.expiry
-    case "expiring": return "Card expires " + entry.expiry
-    case "insecure": return entry.insecureUris > 1 ? entry.insecureUris + " HTTP websites" : "HTTP website"
-    case "no2fa": return "No 2FA code"
-  }
-  return issue
+function watchtowerBadge(issue, entry, breachCount, tr) {
+  var n = { breached: breachCount, reused: entry.reuseCount, insecure: entry.insecureUris }[issue]
+  var arg = issue === "weak" ? entry.reasons.map(function(r) { return fill(tr, r) }).join(", ")
+    : n !== undefined ? n : entry.expiry
+  var text = {
+    breached: n > 0 ? "Breached (%1 times)" : "Breached",
+    reused: "Reused on %1 items",
+    weak: arg ? "Weak: %1" : "Weak",
+    expired: "Card expired %1",
+    expiring: "Card expires %1",
+    insecure: n > 1 ? "%1 HTTP websites" : "HTTP website",
+    no2fa: "No 2FA code"
+  }[issue]
+  return text ? fill(tr, text, [arg], n) : issue
 }
 
 // The rows a tab lists: each flagged item still in `items`, most severe
 // first, then by name. `breached` is { id: count } from the breach check.
-function watchtowerRows(report, items, breached, filter) {
+function watchtowerRows(report, items, breached, filter, tr) {
   var byId = {}
   ;(items || []).forEach(function(item) { byId[String(item.id)] = item })
   var hits = breached || {}
@@ -11120,7 +11132,7 @@ function watchtowerRows(report, items, breached, filter) {
       item: item,
       name: String(item.name || "Untitled"),
       issues: issues,
-      badges: issues.map(function(issue) { return watchtowerBadge(issue, entry, Number(hits[id]) || 0) }),
+      badges: issues.map(function(issue) { return watchtowerBadge(issue, entry, Number(hits[id]) || 0, tr) }),
       tier: entry.tier,
       rank: WATCHTOWER_ORDER.indexOf(issues[0]),
       // A new password fixes these; the generator is offered for them.

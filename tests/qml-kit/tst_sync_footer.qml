@@ -25,6 +25,12 @@ TestCase {
 
   QtObject {
     id: fakeVault
+
+    // Translations: English, the catalog keys.
+
+    function t(key) { return key }
+
+    function tn(key, count) { return key }
     property string status: "unlocked"
     property string activeScreen: "main"
     property var items: new Array(100000)

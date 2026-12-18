@@ -50,7 +50,7 @@ check("turning it on asks once more", /Press again to turn it on/.test(entry.con
   const names = ["toggleBoolSetting", "settingNote"]
   const v = bind({
     settingConfirmKey: "", writes: [], values: {}, fingerprintUnlock: false, fingerprintStored: false,
-    autoTypeEnabled: false, depsChecked: false, dependencies: { items: [] }, Model,
+    autoTypeEnabled: false, depsChecked: false, dependencies: { items: [] }, Model, t: s => s,
     settingValue(e) { return Boolean(v.values[e.key]) },
     writeSetting(key, value, type) { v.writes.push([key, value, type]) }
   }, names)
@@ -83,7 +83,7 @@ check("the dependency probe is told whether auto-type is on",
     && /return \{ autoType: autoTypeEnabled \}/.test(body("dependencyFeatures")), body("dependencyFeatures"))
 {
   const v = bind({
-    settingConfirmKey: "", autoTypeEnabled: true, depsChecked: true, fingerprintUnlock: false, Model,
+    settingConfirmKey: "", autoTypeEnabled: true, depsChecked: true, fingerprintUnlock: false, Model, t: s => s,
     dependencies: Model.parseDependencies("bw=1\njq=1\nwtype=0\nomarchy=1", null, { autoType: true })
   }, ["settingNote"])
   check("auto-type on without wtype says so on its row", /wtype is not installed/.test(v.settingNote(entry)), "")
@@ -102,7 +102,7 @@ function makeVault() {
   const timer = name => ({ running: false, interval: 0, restart() { this.running = true; calls.push(name + ".restart") },
     stop() { this.running = false } })
   const v = {
-    Model, calls, autoTypeEnabled: true, status: "unlocked", session: "held", vaultEpoch: 3, closeOnCopy: true,
+    Model, t: s => s, calls, autoTypeEnabled: true, status: "unlocked", session: "held", vaultEpoch: 3, closeOnCopy: true,
     autoTypeItemId: "", autoTypeArmEpoch: -1, autoTypeArmReprompt: false, autoTypeBusy: false, autoTypeSeq: 0, autoTypePendingText: "",
     autoTypeTypedItemId: "", autoTypeTypedEpoch: -1, autoCopyTotpSec: 3, fetches: [],
     totpFollowupItem: null, totpFollowupActive: false, totpFollowupCode: "", totpCopyItemId: "",
@@ -736,7 +736,7 @@ const armButton = row.slice(row.indexOf("arm auto-type") - 300, row.indexOf("arm
 check("the row's button is shown only with auto-type on, says what it does, and arms after any prompt",
   /canArm: root\.vault\.autoTypeEnabled && Model\.isLoginItem\(itemData\) && itemData\.hasPassword/.test(view)
     && /visible: itemRow\.canArm/.test(armButton)
-    && /tooltipText: "Copy password and arm auto-type \(Ctrl\+C\)"/.test(armButton)
+    && /tooltipText: (?:root\.vault\.t\()?"Copy password and arm auto-type \(Ctrl\+C\)"/.test(armButton)
     && /onClicked: root\.vault\.copyPasswordAndArm\(itemRow\.itemData\)/.test(armButton), armButton)
 
 done()

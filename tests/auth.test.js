@@ -4,7 +4,7 @@
 //
 //   node tests/auth.test.js
 
-const { createSuite, functionBody, loadModule, read, readPluginSource } = require("./harness")
+const { sourceText, createSuite, functionBody, loadModule, read, readPluginSource } = require("./harness")
 const { legacyKeyring } = require("./legacy-keyring")
 const fs = require("fs")
 const os = require("os")
@@ -607,7 +607,7 @@ fs.rmSync(keyringStub, { recursive: true, force: true })
 
 // The command is only half of it: the panel has to run it, and run it without
 // first asking a flag for permission. Both gates below were the bug.
-const panelSrc = readPluginSource("Panel.qml")
+const panelSrc = sourceText(readPluginSource("Panel.qml"))
 const bodyOf = name => functionBody(panelSrc, name)
 
 const logout = bodyOf("logoutAccount")
@@ -786,7 +786,7 @@ check("the guard sits ahead of every branch that cancels or drops state",
 const rebinds = (body, field, prop) => new RegExp(
   `${field}\\.text = Qt\\.binding\\(function\\(\\) \\{ return (root|form)\\.(vault\\.)?${prop} \\}\\)`
 ).test(body)
-const unlockFormSrc = read("UnlockForm.qml")
+const unlockFormSrc = sourceText(read("UnlockForm.qml"))
 const syncFromVault = unlockFormSrc.slice(unlockFormSrc.indexOf("function syncFromVault("))
 check("clearing a login field's property clears the field with it",
   [["code2faField", "login2faCode"], ["deviceCodeField", "loginDeviceCode"],
@@ -827,7 +827,7 @@ check("every path that clears login state syncs the fields it is behind",
 // A clean exit with no session must report, not fall through to unlock and
 // fail silently.
 check("a clean exit with no session reports instead of falling through to unlock",
-  /logLogin\("clean-exit-no-session"[\s\S]{0,200}errorMessage = "Bitwarden reported no error/.test(loginOutput)
+  /logLogin\("clean-exit-no-session"[\s\S]{0,200}errorMessage = t\("Bitwarden reported no error/.test(loginOutput)
     && !/unlockVaultWithPassword\(loginPassword\)/.test(loginOutput),
   loginOutput)
 check("a generic bw error is sanitized before it is shown",
@@ -1084,7 +1084,7 @@ check("a stale method is forgotten only for the account that rejected it",
 // bw; login left the button for the user to press again.
 check("a failed password delivery retries the login once instead of asking for another click",
   /!loginPasswordRetryUsed[\s\S]{0,120}loginPasswordRetryUsed = true[\s\S]{0,220}Qt\.callLater\([\s\S]{0,80}submitLogin\)[\s\S]{0,40}return/.test(writerExited)
-    && /errorMessage = "Could not deliver/.test(writerExited),
+    && /errorMessage = t\("Could not deliver/.test(writerExited),
   writerExited)
 check("the retry follows the login that was actually running",
   /retryDevice \? submitDeviceVerification : submitLogin/.test(writerExited), writerExited)
@@ -1217,7 +1217,7 @@ check("a typed unlock is refused until status is locked",
   /if \(status !== "locked"\)[\s\S]{0,120}return[\s\S]{0,80}unlockVaultWithPassword\(masterPassword\)/.test(bodyOf("unlockVault")),
   bodyOf("unlockVault"))
 check("a PIN unlock is refused until status is locked",
-  /if \(status !== "locked"\)[\s\S]{0,120}pinUnlockError =[\s\S]{0,60}return/.test(bodyOf("submitPinUnlock")),
+  /if \(status !== "locked"\)[\s\S]{0,120}pinUnlockError =[\s\S]{0,70}return/.test(bodyOf("submitPinUnlock")),
   bodyOf("submitPinUnlock"))
 check("a failed password delivery drops the held password",
   /target === "unlock"[\s\S]{0,260}pendingUnlockPassword = ""/.test(bodyOf("onAuthPasswordWriterExited")),

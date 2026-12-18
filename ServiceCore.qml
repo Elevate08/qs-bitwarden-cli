@@ -23,6 +23,28 @@ Item {
   property bool privateHost: false
 
   // -------------------------------------------------------------------------
+  // Language
+  // -------------------------------------------------------------------------
+
+  // The plugin's strings in the language picked under Setup > Region >
+  // Language, from i18n/<code>.json. Keys are the English text, so a string a
+  // catalog lacks shows in English. Views call vault.t("...") inside bindings
+  // so a language switch re-renders them; tn() picks a plural form.
+  readonly property Translations strings: Translations { directory: Qt.resolvedUrl("i18n") }
+  function t(key, fallback) { return strings.t(key, fallback) }
+  function tn(key, count, fallback) { return strings.tn(key, count, fallback) }
+  // Model.fill()'s translator: the model's English template in the panel's
+  // language, `count` picking a plural form, filled in one pass. Passed to
+  // model builders for what views and notifications show; never for IPC
+  // replies, the journal or the CLI, which stay English.
+  function tr(text, args, count) {
+    var local = (args || []).map(function(a) {
+      return typeof a === "number" && typeof I18n !== "undefined" ? I18n.formatNumber(a) : a
+    })
+    return Model.fill(null, count === undefined ? t(text) : tn(text, count), local)
+  }
+
+  // -------------------------------------------------------------------------
   // Views
   // -------------------------------------------------------------------------
 
@@ -476,7 +498,7 @@ Item {
       if (epoch !== root.vaultEpoch || (root.currentScreen !== "detail" && root.currentScreen !== "history")
           || !root.detailItem || String(root.detailItem.id) !== id || !root.repromptSatisfied(root.detailItem)) return
       if (!ok) {
-        root.errorMessage = "Could not read this value"
+        root.errorMessage = root.t("Could not read this value")
         return
       }
       callback(String(value))
@@ -518,9 +540,9 @@ Item {
             root.resetAutoLockTimer()
             root.noteSensitiveCopy(label)
             root.markCopied(id, key)
-            root.flashNotification(label + " copied!")
+            root.flashNotification(root.t("%1 copied!").arg(label))
           } else {
-            root.errorMessage = "Could not read this value"
+            root.errorMessage = root.t("Could not read this value")
           }
         })
       return
@@ -639,7 +661,7 @@ Item {
     }
     if (!value) {
       closeLargeType()
-      errorMessage = "Could not read this value"
+      errorMessage = t("Could not read this value")
       return
     }
     largeTypeText = value
@@ -666,7 +688,7 @@ Item {
 
   function copyLargeType() {
     if (!largeTypeActive) return
-    copyToClipboard(largeTypeText, largeTypeFieldKey === "totp" ? "TOTP code" : largeTypeLabel)
+    copyToClipboard(largeTypeText, largeTypeFieldKey === "totp" ? t("TOTP code") : largeTypeLabel)
   }
 
   function closeLargeType() {
@@ -759,7 +781,7 @@ Item {
     // A newer request replaces one still waiting.
     repromptCallback = callback
     repromptItemId = String(item.id || "")
-    repromptItemName = String(item.name || "this item")
+    repromptItemName = String(item.name || t("this item"))
     repromptError = ""
     repromptBusy = false
     repromptEpoch = vaultEpoch
@@ -773,7 +795,7 @@ Item {
     if (!repromptPending || repromptBusy) return
     var pw = String(password === undefined || password === null ? "" : password)
     if (!pw) {
-      repromptError = "Enter your master password."
+      repromptError = t("Enter your master password.")
       return
     }
     repromptBusy = true
@@ -790,7 +812,7 @@ Item {
       }
       root.repromptBusy = false
       if (!ok) {
-        root.repromptError = refused ? root.vaultRunRefusedMessage : "That is not your master password."
+        root.repromptError = refused ? root.t(root.vaultRunRefusedMessage) : root.t("That is not your master password.")
         if (after) after(refused ? "unchecked" : "wrong")
         return
       }
@@ -858,7 +880,7 @@ Item {
       return
     }
     if (!vaultHelperActive) {
-      errorMessage = "Could not load item details"
+      errorMessage = t("Could not load item details")
       return
     }
     var epoch = vaultEpoch
@@ -868,7 +890,7 @@ Item {
       if (root.detailItem.secretsWithheld) {
         var parsed = ok ? Model.parseItemDetail(String(full)) : null
         if (!parsed) {
-          root.errorMessage = "Could not load item details"
+          root.errorMessage = root.t("Could not load item details")
           return
         }
         root.detailItem = parsed
@@ -1104,10 +1126,10 @@ Item {
   // known. The label ticks only while the panel is there to show it.
   property double lastSyncAt: 0
   property double lastSyncNow: 0
-  readonly property string lastSyncLabel: Model.formatLastSync(lastSyncAt, lastSyncNow)
+  readonly property string lastSyncLabel: Model.formatLastSync(lastSyncAt, lastSyncNow, root.tr)
   readonly property string autoSyncError: "Automatic sync failed. The local vault may be out of date."
   readonly property string syncStatusText: Model.syncStatusText(isSyncing && !backgroundSync,
-    errorMessage === autoSyncError, lastSyncLabel)
+    errorMessage === autoSyncError, lastSyncLabel, root.tr)
   property string errorMessage: ""
   // The message a failed or blocked list read put in errorMessage, so the
   // next list that is accepted can take down that message and no other.
@@ -1297,13 +1319,13 @@ Item {
   }
 
   readonly property var categories: [
-    { id: "all", label: "All", icon: "󰞀" },
-    { id: "login", label: "Logins", icon: "󰌋" },
-    { id: "secureNote", label: "Notes", icon: "󰈙" },
-    { id: "card", label: "Cards", icon: "󰿯" },
-    { id: "identity", label: "Identities", icon: "" },
-    { id: "sshKey", label: "SSH Keys", icon: "󰣀" },
-    { id: "favorite", label: "Favorites", icon: "󰓒" }
+    { id: "all", label: t("All"), icon: "󰞀" },
+    { id: "login", label: t("Logins"), icon: "󰌋" },
+    { id: "secureNote", label: t("Notes"), icon: "󰈙" },
+    { id: "card", label: t("Cards"), icon: "󰿯" },
+    { id: "identity", label: t("Identities"), icon: "" },
+    { id: "sshKey", label: t("SSH Keys"), icon: "󰣀" },
+    { id: "favorite", label: t("Favorites"), icon: "󰓒" }
   ]
 
   // No SSH type filter until the probe confirms an SSH-capable CLI.
@@ -1473,7 +1495,7 @@ Item {
   // vault stays locked, runs wait, and the banner offers to try again.
   function stopVaultHelper() {
     vaultHelperState = "stopped"
-    vaultHelperWarning = "The vault helper keeps stopping, so the vault stays locked. Click here to try again."
+    vaultHelperWarning = t("The vault helper keeps stopping, so the vault stays locked. Click here to try again.")
     console.warn("qs-bitwarden: the vault helper kept stopping; the vault stays locked")
   }
 
@@ -1505,7 +1527,7 @@ Item {
     if (vaultHelperState !== "starting") return
     vaultHelperReadyTimedOut = vaultHelperProc.running
     vaultHelperState = "stopped"
-    vaultHelperWarning = "The vault helper did not answer hello in time, so the vault stays locked. Click here to try again."
+    vaultHelperWarning = t("The vault helper did not answer hello in time, so the vault stays locked. Click here to try again.")
     vaultHelperProc.running = false
   }
 
@@ -1947,11 +1969,11 @@ Item {
   // move and lapsed grants disappear.
   property var sshGrantsAnnounced: []
   property double sshGrantTick: 0
-  readonly property var sshGrants: Model.sshAgentGrantsAt(sshGrantsAnnounced, sshGrantTick)
+  readonly property var sshGrants: Model.sshAgentGrantsAt(sshGrantsAnnounced, sshGrantTick, root.tr)
   property var sshCooldown: Model.sshAgentCooldownInitial()
   // The current cooldown was announced; reset when it lapses.
   property bool sshCooldownAnnounced: false
-  readonly property var sshCooldownStatus: Model.sshAgentCooldownStatus(sshCooldown, sshCooldownTick)
+  readonly property var sshCooldownStatus: Model.sshAgentCooldownStatus(sshCooldown, sshCooldownTick, root.tr)
   // One-second tick for the countdown (Date.now() does not re-evaluate).
   property double sshCooldownTick: 0
   property double sshPromptStartedMs: 0
@@ -2021,7 +2043,7 @@ Item {
     var status = Model.sshAgentCooldownStatus(root.sshCooldown, Date.now())
     if (status.active && !root.sshCooldownAnnounced) {
       root.sshCooldownAnnounced = true
-      flashNotification("SSH signing paused: too many unanswered prompts")
+      flashNotification(t("SSH signing paused: too many unanswered prompts"))
     } else if (!status.active) {
       root.sshCooldownAnnounced = false
     }
@@ -2058,7 +2080,7 @@ Item {
   }
 
   function showSshApproval(message) {
-    root.sshPrompt = Model.sshAgentPromptView(message, root.sshAgentApprovalWindowSec)
+    root.sshPrompt = Model.sshAgentPromptView(message, root.sshAgentApprovalWindowSec, root.tr)
     root.sshPromptRaw = message
     armSshNotifyFallback()
     if (startSshPromptClock()) return
@@ -2276,7 +2298,7 @@ Item {
     env[Model.clipboardEnvVar()] = String(text)
     Quickshell.execDetached({ command: Model.clipboardCopyPlainCommand(), environment: env })
     forgetSensitiveCopy()
-    flashNotification(label + " copied!")
+    flashNotification(t("%1 copied!").arg(label))
   }
 
   function revokeSshGrant(grantId) {
@@ -2322,7 +2344,7 @@ Item {
     if (!root.sshAgentNotifyFallback || !root.sshPrompt || sshNotifyProc.running) return
     var elapsedSec = (Date.now() - root.sshPromptStartedMs) / 1000
     var remaining = Math.ceil(Model.sshAgentRequestDeadlineMs() / 1000 - elapsedSec)
-    var command = Model.sshAgentNotifyCommand(root.sshPrompt, remaining)
+    var command = Model.sshAgentNotifyCommand(root.sshPrompt, remaining, root.tr)
     if (command.length === 0) return
     root.sshNotifyRequestId = root.sshPrompt.requestId
     sshNotifyProc.command = command
@@ -2558,7 +2580,7 @@ Item {
       return
     }
     if (message.type === "grants_changed") {
-      root.sshGrantsAnnounced = Model.sshAgentGrantViews(message.grants, Date.now())
+      root.sshGrantsAnnounced = Model.sshAgentGrantViews(message.grants, Date.now(), root.tr)
       root.sshGrantTick = Date.now()
       root.scheduleLiveExpiry()
       return
@@ -2802,7 +2824,7 @@ Item {
   // session's SSH_AUTH_SOCK is visible here, so this is phrased as a hint with
   // a command to check in the user's own terminal.
   readonly property string sshAuthSock: Quickshell.env("SSH_AUTH_SOCK") || ""
-  readonly property var sshRouting: Model.sshAuthSockDiagnostic(sshAuthSock, sshAgentRuntimeDir)
+  readonly property var sshRouting: Model.sshAuthSockDiagnostic(sshAuthSock, sshAgentRuntimeDir, root.tr)
 
   property var uwsmFragment: ({ state: "unknown", removable: false, message: "" })
   readonly property var sshRoutingNotice: Model.sshAgentRoutingNotice(uwsmFragment, sshRouting)
@@ -2851,7 +2873,7 @@ Item {
   }
 
   function onPluginDataRemoved(exitCode, stdout) {
-    var result = Model.parsePluginDataRemoval(exitCode, stdout)
+    var result = Model.parsePluginDataRemoval(exitCode, stdout, root.tr)
     root.pluginDataBusy = false
     root.pluginDataFlash = result.message
     if (!result.ok) return
@@ -2886,7 +2908,7 @@ Item {
   }
 
   function onUwsmActionFinished(exitCode, stdout) {
-    var result = Model.parseUwsmActionResult(exitCode, stdout)
+    var result = Model.parseUwsmActionResult(exitCode, stdout, root.tr)
     root.uwsmBusy = false
     root.uwsmFlash = result.message
     root.inspectUwsmFragment()
@@ -2945,7 +2967,7 @@ Item {
   // { itemId: times seen } from the breach check.
   property var watchtowerBreached: ({})
   readonly property var watchtowerRows: watchtowerReport
-    ? Model.watchtowerRows(watchtowerReport, items, watchtowerBreached, watchtowerFilter) : []
+    ? Model.watchtowerRows(watchtowerReport, items, watchtowerBreached, watchtowerFilter, root.tr) : []
   readonly property var watchtowerCounts: watchtowerReport
     ? Model.watchtowerCounts(watchtowerReport, items, watchtowerBreached) : ({})
 
@@ -2973,7 +2995,7 @@ Item {
   // A helper that does not say it audits answers an `audit` with an error
   // that names no request, so it is not asked.
   readonly property string watchtowerHelperTooOld:
-    "This vault helper cannot run the health check. Update or rebuild the plugin's helper, then restart the shell."
+    t("This vault helper cannot run the health check. Update or rebuild the plugin's helper, then restart the shell.")
 
   function runAudit() {
     if (status !== "unlocked") return
@@ -2991,7 +3013,7 @@ Item {
         root.watchtowerBusy = false
         var report = ok ? Model.parseAuditReport(value) : null
         if (report) root.watchtowerReport = report
-        else root.watchtowerError = "The vault health check failed. Try again."
+        else root.watchtowerError = root.t("The vault health check failed. Try again.")
       })
       return
     }
@@ -3043,7 +3065,7 @@ Item {
         if (run !== root.breachRunSeq || epoch !== root.vaultEpoch) return
         if (!ok || !Array.isArray(value)) {
           root.breachBusy = false
-          root.breachError = "The breach check could not start. Try again."
+          root.breachError = root.t("The breach check could not start. Try again.")
           return
         }
         root.fetchBreachRanges(value.filter(Model.isBreachPrefix))
@@ -3067,9 +3089,9 @@ Item {
       breachRan = true
       var found = Object.keys(watchtowerBreached).length
       flashNotification(breachFailed > 0
-        ? "Breach check incomplete: " + breachFailed + " of " + breachTotal + " lookups failed"
-        : found > 0 ? found + (found === 1 ? " password was" : " passwords were") + " found in known breaches"
-        : "No password was found in known breaches")
+        ? t("Breach check incomplete: %1 of %2 lookups failed").arg(breachFailed).arg(breachTotal)
+        : found > 0 ? tn("%1 passwords were found in known breaches", found).arg(found)
+        : t("No password was found in known breaches"))
       return
     }
     var batch = breachPending.slice(0, Model.breachBatchSize())
@@ -3172,19 +3194,19 @@ Item {
   function startRotation(item) {
     if (!item || Number(item.typeCode) !== 1 || status !== "unlocked") return
     if (rotationSaving) {
-      errorMessage = "Still saving " + rotationItemName + " -- one moment"
+      errorMessage = t("Still saving %1 -- one moment").arg(rotationItemName)
       return
     }
     // A password already copied may be the website's now: never dropped
     // for another row's Rotate.
     if (rotationItemId !== String(item.id) && (rotationStaged || rotationStagingName !== "")) {
-      errorMessage = "The new password for " + rotationItemName + " is not saved: Retry save or Discard first"
+      errorMessage = t("The new password for %1 is not saved: Retry save or Discard first").arg(rotationItemName)
       return
     }
     if (rotationItemId !== String(item.id)) discardRotation()
     rotationSaved = null
     rotationItemId = String(item.id)
-    rotationItemName = String(item.name || "Untitled")
+    rotationItemName = String(item.name || t("Untitled"))
     genValue = ""
     openGenerator()
   }
@@ -3195,12 +3217,12 @@ Item {
   function acceptRotationPassword(openSite) {
     if (!rotationActive || genBusy || !genValue || rotationSaving || rotationStageProc.running) return
     if (rotationStaged) {
-      errorMessage = "The new password for " + rotationItemName + " is not saved: Retry save or Discard first"
+      errorMessage = t("The new password for %1 is not saved: Retry save or Discard first").arg(rotationItemName)
       return
     }
     var item = Model.findItemById(items, rotationItemId)
     if (!item) {
-      errorMessage = rotationItemName + " is no longer in the vault"
+      errorMessage = t("%1 is no longer in the vault").arg(rotationItemName)
       return
     }
     var id = String(item.id)
@@ -3212,7 +3234,7 @@ Item {
     if (rotationItemId !== id || status !== "unlocked" || rotationStaged) return
     // One staging at a time: its exit reads the name from the capture.
     if (genBusy || !genValue || rotationSaving || rotationStageProc.running) return
-    copyToClipboard(genValue, "Password", "New password copied -- saving it to the vault")
+    copyToClipboard(genValue, t("Password"), t("New password copied -- saving it to the vault"))
     stageRotationPassword(genValue)
     rotationAutoSaveName = rotationStagingName
     rotationOpenSite = openSite === true
@@ -3243,8 +3265,7 @@ Item {
     if (exitCode !== 0 || !rotationStageProc.outputHeld) {
       forgetVaultSecret(name)
       // The generator still shows it, and no website was opened.
-      rotationNotSaved("Could not hold the new password for " + rotationItemName
-        + ", so it was not saved. Accept it again.")
+      rotationNotSaved("Could not hold the new password for %1, so it was not saved. Accept it again.", [rotationItemName])
       return
     }
     if (rotationSecretName !== "") forgetVaultSecret(rotationSecretName)
@@ -3269,7 +3290,7 @@ Item {
     if (!rotationActive || rotationSaving || !rotationStaged) return
     var item = Model.findItemById(items, rotationItemId)
     if (!item) {
-      errorMessage = rotationItemName + " is no longer in the vault"
+      errorMessage = t("%1 is no longer in the vault").arg(rotationItemName)
       return
     }
     var id = String(item.id)
@@ -3283,13 +3304,13 @@ Item {
   function saveRotationNow(id) {
     if (rotationItemId !== id || !rotationStaged || rotationSaving || status !== "unlocked") return
     if (pendingSave) {
-      rotationNotSaved("Still saving " + pendingSave.name + ": the new password for " + rotationItemName
-        + " is not saved yet. Retry save in a moment.")
+      rotationNotSaved("Still saving %1: the new password for %2 is not saved yet. Retry save in a moment.",
+        [pendingSave.name, rotationItemName])
       itemChangeError = errorMessage
       return
     }
     if (vaultProcBusy(editItemProc) || vaultProcBusy(createItemProc)) {
-      rotationNotSaved("Still saving: the new password for " + rotationItemName + " is not saved yet. Retry save in a moment.")
+      rotationNotSaved("Still saving: the new password for %1 is not saved yet. Retry save in a moment.", [rotationItemName])
       return
     }
     errorMessage = ""
@@ -3318,15 +3339,15 @@ Item {
     rotationSaving = false
     rotationSaveRef = ""
     if (!ok) {
-      rotationNotSaved("Could not save the new password for " + save.name
-        + (reason ? " (" + String(reason).trim() + ")" : "")
-        + ". It is still in the clipboard and held: Retry save, or Discard.")
+      if (reason) rotationNotSaved("Could not save the new password for %1 (%2). It is still in the clipboard and held: Retry save, or Discard.",
+        [save.name, String(reason).trim()])
+      else rotationNotSaved("Could not save the new password for %1. It is still in the clipboard and held: Retry save, or Discard.", [save.name])
       return
     }
     var item = Model.findItemById(items, save.id)
     rotationSaved = { id: save.id, name: save.name, url: Model.rotationSiteUrl(item) }
     if (!opened || rotationSiteOpened)
-      notifyRotation("Saved to vault -- the old password for " + save.name + " is kept in its history")
+      notifyRotation(Model.fill(null, t("Saved to vault -- the old password for %1 is kept in its history"), [save.name]))
     if (rotationItemId === save.id) {
       endRotation()
       if (currentScreen === "generator" && !generatorFeedsForm) closeGenerator()
@@ -3340,15 +3361,17 @@ Item {
 
   // A rotation's password that is not saved: shown, and a desktop notice
   // too, since the website may have the focus. Names only, no password.
-  function rotationNotSaved(message) {
-    errorMessage = message
-    notifyRotation(message)
+  // `message` is an English template with %1... filled from `args` in one
+  // pass (a name's own "%2" stays); both show it in the panel's language.
+  function rotationNotSaved(message, args) {
+    errorMessage = Model.fill(null, t(message), args)
+    notifyRotation(errorMessage)
   }
 
   // The outcome of a save when the panel may be out of sight (closed, or
   // behind the website Copy, Save & Open Site opened).
   function notifyRotation(text) {
-    Quickshell.execDetached(["omarchy-notification-send", "-g", "󰌾", "--app-name", "Bitwarden", "-t", "6000", "Password rotation", text])
+    Quickshell.execDetached(["omarchy-notification-send", "-g", "󰌾", "--app-name", "Bitwarden", "-t", "6000", t("Password rotation"), text])
   }
 
   function endRotation() {
@@ -3478,14 +3501,14 @@ Item {
   // Pinentry again for the next secret, with no notice.
   function resetPinentryChoice() {
     pinentryDeclined = false
-    pinentryNotice = usePinentry && pinentryMissing ? Model.pinentryMissingNotice() : ""
+    pinentryNotice = usePinentry && pinentryMissing ? t(Model.pinentryMissingNotice()) : ""
   }
 
   // The user picked the panel's field after pinentry failed.
   function declinePinentry() {
     if (pinentryActive) return
     pinentryDeclined = true
-    pinentryNotice = "Typed here, it stays in the shell's memory until the shell restarts."
+    pinentryNotice = t("Typed here, it stays in the shell's memory until the shell restarts.")
   }
 
   function probePinentry() {
@@ -3510,8 +3533,8 @@ Item {
     beginPinentry()
     var ask = {
       title: "Bitwarden",
-      description: Model.pinentryDescription(purpose, userEmail),
-      prompt: Model.pinentryPrompt(purpose),
+      description: Model.pinentryDescription(purpose, userEmail, root.tr),
+      prompt: t(Model.pinentryPrompt(purpose)),
       error: error,
       // The unlock's own floor, as for the field: a shorter PIN is asked for
       // again, not counted as a wrong attempt.
@@ -3542,7 +3565,7 @@ Item {
     else if (exitCode === E.short) state = "short"
     if (state !== "ok") forgetVaultSecret(run.name)
     // Not remembered (see pinentryDeclined): the user picks the field.
-    pinentryNotice = state === "failed" ? Model.pinentryFailedNotice() : ""
+    pinentryNotice = state === "failed" ? t(Model.pinentryFailedNotice()) : ""
     run.done({ state: state, name: run.name })
     // Unless done() asked again.
     if (pinentryRun === null) endPinentry()
@@ -3613,7 +3636,7 @@ Item {
   // The unlock screen's action: the master password, typed into pinentry.
   function unlockWithPinentry(error) {
     if (status !== "locked") {
-      errorMessage = "Still checking the vault. Try again in a moment."
+      errorMessage = t("Still checking the vault. Try again in a moment.")
       return
     }
     if (isUnlocking || pinentryActive) return
@@ -3623,7 +3646,7 @@ Item {
         pinentryMasterName = r.name
         root.unlockVaultWithPassword(Model.heldSecretRef(r.name))
       } else if (r.state === "empty") {
-        root.errorMessage = "Master password required"
+        root.errorMessage = root.t("Master password required")
       }
     })
   }
@@ -3634,7 +3657,7 @@ Item {
     // inside an answer (a short PIN), while the panel is still hidden.
     if (!sshAuthSurfaceActive || !pinReady || isUnlocking || pinBusy) return
     if (status !== "locked") {
-      pinUnlockError = "Still checking the vault. Try again in a moment."
+      pinUnlockError = t("Still checking the vault. Try again in a moment.")
       return
     }
     requestPinentry("pin", error || "", function(r) {
@@ -3643,9 +3666,9 @@ Item {
         // Not taken up (the vault stopped being locked meanwhile).
         if (!root.pinUnlockSubmitted) root.forgetVaultSecret(r.name)
       } else if (r.state === "empty") {
-        root.pinUnlockError = "Enter your PIN."
+        root.pinUnlockError = root.t("Enter your PIN.")
       } else if (r.state === "short") {
-        root.pinUnlockError = "PIN must be at least " + Model.pinUnlockMinLength() + " digits"
+        root.pinUnlockError = root.tn("PIN must be at least %1 digits", Model.pinUnlockMinLength()).arg(Model.pinUnlockMinLength())
         root.unlockPinWithPinentry(root.pinUnlockError)
       }
     })
@@ -3678,8 +3701,8 @@ Item {
       var current = root.repromptPending && root.repromptItemId === id && root.repromptEpoch === epoch
       if (current) root.repromptBusy = false
       if (r.state !== "ok") {
-        if (current && r.state === "failed") root.repromptError = Model.pinentryFailedNotice()
-        else if (current && r.state === "empty") root.repromptError = "Enter your master password."
+        if (current && r.state === "failed") root.repromptError = root.t(Model.pinentryFailedNotice())
+        else if (current && r.state === "empty") root.repromptError = root.t("Enter your master password.")
         return
       }
       if (!current) {
@@ -3688,7 +3711,7 @@ Item {
       }
       root.submitReprompt(Model.heldSecretRef(r.name), function(outcome) {
         root.forgetVaultSecret(r.name)
-        if (outcome === "wrong") root.submitRepromptWithPinentry("That is not your master password.")
+        if (outcome === "wrong") root.submitRepromptWithPinentry(root.t("That is not your master password."))
       })
     })
   }
@@ -3814,7 +3837,7 @@ Item {
     id: uwsmInspectProc
     command: Model.uwsmInspectCommand()
     onCollected: function(text) {
-      root.uwsmFragment = Model.parseUwsmInspection(text)
+      root.uwsmFragment = Model.parseUwsmInspection(text, root.tr)
       root.applyUwsmRestore()
     }
   }

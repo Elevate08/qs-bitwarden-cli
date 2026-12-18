@@ -166,7 +166,7 @@ check("but never blocks switching one off",
   /function quickUnlockToolMissing[\s\S]{0,700}?return !settingValue\(entry\)/.test(service),
   "an option that is on could not be turned off, stranding its stored credential")
 check("the blocked toggle says why, and that the password still works",
-  /function settingBlockedReason[\s\S]{0,400}?quickUnlockUnavailableReason[\s\S]{0,100}?master password still unlocks/.test(service),
+  /function settingBlockedReason[\s\S]{0,400}?master password still unlocks[\s\S]{0,100}?quickUnlockUnavailableReason/.test(service),
   "an inert toggle with no reason")
 check("the settings screen shows that reason",
   /root\.vault\.settingBlockedReason\(modelData\)/.test(read("Panel.qml")),

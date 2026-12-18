@@ -29,10 +29,11 @@ Column {
   ScreenIntro {
     panel: screen.panel
     width: parent.width
-    title: "Vault health"
+    title: screen.vault.t("Vault health")
     body: vault.watchtowerReport
-      ? "Checked " + vault.watchtowerReport.scanned + " items on this machine. Reports name items, never their passwords."
-      : "Checks your items on this machine for reused and weak passwords, expiring cards and websites without HTTPS."
+      ? screen.vault.tn("Checked %1 items on this machine. Reports name items, never their passwords.", vault.watchtowerReport.scanned)
+        .arg(Commons.I18n.formatNumber(vault.watchtowerReport.scanned))
+      : screen.vault.t("Checks your items on this machine for reused and weak passwords, expiring cards and websites without HTTPS.")
   }
 
   Flow {
@@ -40,7 +41,7 @@ Column {
     spacing: Style.space(8)
 
     Button {
-      text: "Back (Esc)"
+      text: screen.vault.t("Back (Esc)")
       iconText: "󰁍"
       fontFamily: panel.fontFamily
       fontSize: Style.font.bodySmall
@@ -48,7 +49,7 @@ Column {
     }
 
     Button {
-      text: vault.watchtowerBusy ? "Checking..." : "Check again"
+      text: vault.watchtowerBusy ? screen.vault.t("Checking...") : screen.vault.t("Check again")
       iconText: "󰑐"
       fontFamily: panel.fontFamily
       fontSize: Style.font.bodySmall
@@ -80,7 +81,8 @@ Column {
       Button {
         required property var modelData
         visible: modelData.id !== "breached" || vault.breachRan || vault.breachBusy
-        text: modelData.label + " (" + (screen.counts[modelData.id] || 0) + ")"
+        text: screen.vault.t("%1 (%2)").arg(screen.vault.t(modelData.label))
+          .arg(Commons.I18n.formatNumber(screen.counts[modelData.id] || 0))
         selected: vault.watchtowerFilter === modelData.id
         accent: Commons.Color.accent
         fontFamily: panel.fontFamily
@@ -101,7 +103,7 @@ Column {
       textFormat: Text.PlainText
       visible: !vault.breachRan && !vault.breachBusy
       width: parent.width
-      text: "The breach check asks Have I Been Pwned about your passwords by k-anonymity: only the first 5 characters of each password's SHA-1 hash are sent, with padding, and the match is made on this machine. It runs only when you start it."
+      text: screen.vault.t("The breach check asks Have I Been Pwned about your passwords by k-anonymity: only the first 5 characters of each password's SHA-1 hash are sent, with padding, and the match is made on this machine. It runs only when you start it.")
       color: panel.dim
       font.family: panel.fontFamily
       font.pixelSize: Style.font.caption
@@ -116,7 +118,7 @@ Column {
       Button {
         id: breachButton
         visible: !vault.breachBusy
-        text: vault.breachRan ? "Check breaches again" : "Check breaches (HIBP)"
+        text: vault.breachRan ? screen.vault.t("Check breaches again") : screen.vault.t("Check breaches (HIBP)")
         iconText: "󰒃"
         fontFamily: panel.fontFamily
         fontSize: Style.font.bodySmall
@@ -126,7 +128,7 @@ Column {
       Button {
         id: breachCancel
         visible: vault.breachBusy
-        text: "Cancel"
+        text: screen.vault.t("Cancel")
         iconText: "󰅖"
         fontFamily: panel.fontFamily
         fontSize: Style.font.bodySmall
@@ -141,9 +143,14 @@ Column {
         verticalAlignment: Text.AlignVCenter
         wrapMode: Text.WordWrap
         text: vault.breachBusy
-          ? "Checking: " + vault.breachChecked + " of " + vault.breachTotal + " lookups"
-          : vault.breachChecked + " of " + vault.breachTotal + " lookups checked"
-            + (vault.breachFailed > 0 ? ", " + vault.breachFailed + " failed" : "")
+          ? screen.vault.tn("Checking: %1 of %2 lookups", vault.breachTotal)
+            .arg(Commons.I18n.formatNumber(vault.breachChecked)).arg(Commons.I18n.formatNumber(vault.breachTotal))
+          : vault.breachFailed > 0
+            ? screen.vault.tn("%1 of %2 lookups checked, %3 failed", vault.breachTotal)
+              .arg(Commons.I18n.formatNumber(vault.breachChecked)).arg(Commons.I18n.formatNumber(vault.breachTotal))
+              .arg(Commons.I18n.formatNumber(vault.breachFailed))
+            : screen.vault.tn("%1 of %2 lookups checked", vault.breachTotal)
+              .arg(Commons.I18n.formatNumber(vault.breachChecked)).arg(Commons.I18n.formatNumber(vault.breachTotal))
         color: vault.breachFailed > 0 ? Commons.Color.urgent : panel.dim
         font.family: panel.fontFamily
         font.pixelSize: Style.font.caption
@@ -166,7 +173,7 @@ Column {
     textFormat: Text.PlainText
     visible: vault.watchtowerReport !== null && screen.rows.length === 0
     width: parent.width
-    text: vault.watchtowerFilter === "all" ? "No issues found." : "Nothing in this tab."
+    text: vault.watchtowerFilter === "all" ? screen.vault.t("No issues found.") : screen.vault.t("Nothing in this tab.")
     color: panel.dim
     font.family: panel.fontFamily
     font.pixelSize: Style.font.bodySmall
@@ -250,6 +257,7 @@ Column {
             Text {
               textFormat: Text.PlainText
               width: parent.width
+              // In the panel's language already (Model.watchtowerRows()).
               text: row.modelData.badges.join("  ·  ")
               color: row.modelData.rank <= 2 ? Commons.Color.urgent : panel.dim
               font.family: panel.fontFamily
@@ -264,7 +272,7 @@ Column {
             anchors.right: parent.right
             anchors.rightMargin: Style.space(4)
             anchors.verticalCenter: parent.verticalCenter
-            text: "Rotate"
+            text: screen.vault.t("Rotate")
             iconText: "󰑓"
             fontFamily: panel.fontFamily
             fontSize: Style.font.caption

@@ -16,8 +16,8 @@ Column {
   readonly property var grants: vault.sshGrantsForItem(item)
   readonly property string pubPath: item ? vault.sshProjectedKeyPath(item.id) : ""
   readonly property var snippets: [
-    { title: "GIT COMMIT SIGNING", label: "Git signing setup", text: Model.gitSigningSnippet(pubPath) },
-    { title: "~/.SSH/CONFIG", label: "SSH config block", text: Model.sshConfigSnippet(pubPath, "") }
+    { title: section.vault.t("GIT COMMIT SIGNING"), label: section.vault.t("Git signing setup"), text: Model.gitSigningSnippet(pubPath) },
+    { title: "~/.SSH/CONFIG", label: section.vault.t("SSH config block"), text: Model.sshConfigSnippet(pubPath, "") }
   ]
 
   width: parent.width
@@ -26,7 +26,7 @@ Column {
   SshSectionHeader {
     panel: section.panel
     visible: section.grants.length > 0
-    text: "ACTIVE APPROVALS"
+    text: section.vault.t("ACTIVE APPROVALS")
   }
 
   Repeater {
@@ -50,7 +50,7 @@ Column {
 
       Button {
         id: revoke
-        text: "Revoke"
+        text: section.vault.t("Revoke")
         fontFamily: section.panel.fontFamily
         fontSize: Style.font.caption
         onClicked: section.vault.revokeSshGrant(grantRow.modelData.grantId)
@@ -62,10 +62,10 @@ Column {
   SshCaption {
     panel: section.panel
     visible: section.vault.sshAgentEnabled && section.pubPath === ""
-    text: section.vault.sshExportError !== "" ? section.vault.sshExportError
+    text: section.vault.sshExportError !== "" ? section.vault.t(section.vault.sshExportError)
       : section.item && section.vault.sshProjectedKeys[section.item.id]
-      ? "No setup snippet: this key's file path cannot be written into one safely."
-      : "Setup snippets appear once the SSH agent has loaded this key."
+      ? section.vault.t("No setup snippet: this key's file path cannot be written into one safely.")
+      : section.vault.t("Setup snippets appear once the SSH agent has loaded this key.")
   }
 
   Repeater {
@@ -91,7 +91,7 @@ Column {
       }
 
       Button {
-        text: "Copy"
+        text: section.vault.t("Copy")
         iconText: "󰆏"
         fontFamily: section.panel.fontFamily
         fontSize: Style.font.caption

@@ -31,6 +31,12 @@ TestCase {
 
   QtObject {
     id: fakeVault
+
+    // Translations: English, the catalog keys.
+
+    function t(key) { return key }
+
+    function tn(key, count) { return key }
     property string searchQuery: ""
     readonly property var searchParsed: Model.parseSearchQuery(searchQuery, [{ id: "f1", name: "Work" }], [])
     readonly property var searchSuggestions: Model.searchFilterSuggestions(searchQuery, [{ id: "f1", name: "Work" }], [])

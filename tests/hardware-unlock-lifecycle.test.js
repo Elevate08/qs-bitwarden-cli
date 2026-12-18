@@ -9,7 +9,7 @@ const bind = (scope, file, names) => {
     + '\nreturn ' + name + '}')(scope)
 }
 function fingerprint() {
-  const v = { Model, PamResult: { Success: 0, MaxTries: 1 }, fingerprintReady: true, status: 'locked',
+  const v = { Model, t: s => s, PamResult: { Success: 0, MaxTries: 1 }, fingerprintReady: true, status: 'locked',
     isUnlocking: false, fingerprintScanning: false, fingerprintAuthorized: false, sshAuthSurfaceActive: true,
     userName: 'synthetic-user', errorMessage: '', fingerprintError: '', fingerprintMessage: '',
     quickUnlockAvailable: true, accountId: 'synthetic-id', envelopeSummary: { fingerprint: true }, opens: 0,
@@ -71,7 +71,7 @@ function fido() {
     legacyStored: false, target: null, unavailableReason() { return 'No usable key' },
     unlockTarget() { return this.target }, answers: [], unlocked(value) { this.answers.push(value) } }
   bind(f, 'FidoUnlock.qml', ['startUnlock', 'launchAssert', 'releaseSurface', 'cancelUnlock',
-    'deviceStillBusy', 'retryAfterBusy', 'onAssertExited'])
+    'deviceStillBusy', 'retryAfterBusy', 'onAssertExited', 'tr'])
   return f
 }
 {

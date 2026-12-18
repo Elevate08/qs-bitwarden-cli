@@ -157,7 +157,7 @@ const body = name => functionBody(service, name)
   // the password by reference, the held copy dropped.
   const names = ["startRotation", "acceptRotationPassword", "acceptRotationNow", "stageRotationPassword", "onRotationStaged",
     "saveRotation", "saveRotationNow", "finishRotationSave", "endRotation", "discardRotation", "itemEnv", "copyGenerated", "rotationNotSaved"]
-  const v = { Model, status: "unlocked", opened: true, items: [{ id: "c", name: "Old", typeCode: 1, uris: ["old.test"] }],
+  const v = { Model, t: s => s, status: "unlocked", opened: true, items: [{ id: "c", name: "Old", typeCode: 1, uris: ["old.test"] }],
     genValue: "", genBusy: false, generatorFeedsForm: false, genOpts: { type: "password" }, currentScreen: "watchtower", errorMessage: "", itemChangeError: "", pendingSave: null,
     rotationItemId: "", rotationItemName: "", rotationSecretName: "", rotationStagingName: "", rotationAutoSaveName: "", rotationOpenSite: false, rotationSiteOpened: false, rotationSaving: false,
     rotationSaveRef: "", rotationSaved: null, itemPayloadJson: "", watchtowerBreached: { c: 9 }, watchtowerReport: {}, itemsLoadedAt: 0,
@@ -262,7 +262,7 @@ const body = name => functionBody(service, name)
   // The fetch's process still counts as running when its output is
   // collected; the next batch starts once it has stopped, not never.
   const names = ["nextBreachBatch", "launchBreachBatch", "onBreachProcStopped", "onBreachFetched"]
-  const v = { Model, breachBusy: true, breachAsked: [], breachPending: ["AAAAA", "BBBBB"], breachStartOwed: false,
+  const v = { Model, t: s => s, breachBusy: true, breachAsked: [], breachPending: ["AAAAA", "BBBBB"], breachStartOwed: false,
     breachRunSeq: 1, vaultEpoch: 1, breachFailed: 0, breachChecked: 0, breachTotal: 2, breachRan: false,
     watchtowerBreached: {}, vaultHelperActive: false, starts: [], flashNotification() {},
     shellHeldItems() { return [] }, Math, Object, Number, Array,

@@ -4,7 +4,7 @@
 //
 //   node tests/version-notice.test.js
 
-const { createSuite, loadModule, read, readPluginSource } = require("./harness")
+const { sourceText, createSuite, loadModule, read, readPluginSource } = require("./harness")
 const { execFileSync } = require("child_process")
 const fs = require("fs")
 const os = require("os")
@@ -221,11 +221,11 @@ check("opening settings refreshes the version", /currentScreen = "settings"\s*re
 check("the plugin directory comes from the QML URL",
   /Model\.pluginDirFromUrl\(String\(Qt\.resolvedUrl\("\."\)\)\)/.test(service))
 
-const panel = readPluginSource("Panel.qml")
+const panel = sourceText(readPluginSource("Panel.qml"))
 check("the settings screen shows version, bw version and the notice",
   /text: "VERSION"/.test(panel) && /root\.pluginVersionLabel/.test(panel) && /dependencies\.bwVersion/.test(panel)
-    && /"Update available: " \+ root\.updateAvailableVersion/.test(panel) && /runPluginUpdate\(\)/.test(panel))
+    && /"Update available: %1"\.arg\(root\.updateAvailableVersion\)/.test(panel) && /runPluginUpdate\(\)/.test(panel))
 check("with no terminal helper the command is shown instead",
-  /!root\.pluginUpdateCanLaunch/.test(panel) && /"Run: " \+ root\.pluginUpdateCommandText/.test(panel))
+  /!root\.pluginUpdateCanLaunch/.test(panel) && /"Run: %1"\.arg\(root\.pluginUpdateCommandText\)/.test(panel))
 
 done()

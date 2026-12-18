@@ -4,13 +4,13 @@
 //
 //   node tests/detail-field.test.js
 
-const { createSuite, read, readPluginSource } = require("./harness")
+const { sourceText, createSuite, read, readPluginSource } = require("./harness")
 const path = require("path")
 
 
 const fieldSrc = read("DetailField.qml")
-const panelSrc = readPluginSource("Panel.qml")
-const customEditorSrc = readPluginSource("CustomFieldsEditor.qml")
+const panelSrc = sourceText(readPluginSource("Panel.qml"))
+const customEditorSrc = sourceText(readPluginSource("CustomFieldsEditor.qml"))
 
 const { check, done } = createSuite("detail-field")
 
@@ -47,9 +47,9 @@ check("unbounded custom-field names wrap within the detail width",
 // --- how the detail screen uses it -------------------------------------------
 
 // Each use up to the brace that closes it, at the opener's own indentation.
-// VaultField is the panel's DetailField with its foreground and font set.
+// VaultField is the panel's DetailField with its foreground, font and words set.
 check("the panel's VaultField is a DetailField",
-  /component VaultField: DetailField \{\s*foreground: root\.fg\s*fontFamily: root\.fontFamily\s*\}/.test(panelSrc))
+  /component VaultField: DetailField \{\s*foreground: root\.fg\s*fontFamily: root\.fontFamily\s[^}]*\}/.test(panelSrc))
 const uses = panelSrc.match(/^( *)(?:Vault|Detail)Field \{[\s\S]*?\n\1\}/gm) || []
 check("the detail screen draws its fields through the component",
   uses.length >= 14, `found ${uses.length} DetailField uses`)

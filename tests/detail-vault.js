@@ -39,7 +39,7 @@ const names = ["itemNeedsReprompt", "repromptSatisfied", "withReprompt", "submit
 // `items`: the list (rows from Model.parseItems). `fallback`: no helper.
 function makeVault(items, fallback) {
   const v = {
-    Model, Totp,
+    Model, t: s => s, Totp,
     items, vaultHelperActive: !fallback, status: "unlocked", vaultEpoch: 3, currentScreen: "main",
     session: "HELD-BY-QS-BITWARDEN-VAULT-HELPER-SESSION", clearClipboardSec: 30, generatorReturnScreen: "main",
     repromptPending: false, repromptItemId: "", repromptItemName: "", repromptError: "", repromptBusy: false,

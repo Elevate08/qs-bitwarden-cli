@@ -105,7 +105,7 @@ Column {
       // nothing to match the items against until the card.
       SshCaption {
         panel: screen.panel
-        text: screen.request ? "Unlock to answer a request from " + screen.request.processName : ""
+        text: screen.request ? screen.vault.t("Unlock to answer a request from %1").arg(screen.request.processName) : ""
         horizontalAlignment: Text.AlignHCenter
         color: screen.panel.fg
       },
@@ -133,7 +133,7 @@ Column {
           textFormat: Text.PlainText
           anchors.centerIn: parent
           width: parent.width - Style.space(24)
-          text: screen.vault.status === "checking" ? "Checking vault status..." : "Loading the vault..."
+          text: screen.vault.status === "checking" ? screen.vault.t("Checking vault status...") : screen.vault.t("Loading the vault...")
           color: screen.panel.fg
           font.family: screen.panel.fontFamily
           font.pixelSize: Style.font.bodySmall
@@ -147,7 +147,7 @@ Column {
   SshCaption {
     panel: screen.panel
     visible: screen.vault.errorMessage !== ""
-    text: screen.vault.errorMessage
+    text: screen.vault.t(screen.vault.errorMessage)
     color: screen.panel.urgent
     horizontalAlignment: Text.AlignHCenter
   }
@@ -157,9 +157,9 @@ Column {
     spacing: Style.space(8)
 
     Button {
-      text: "Not now"
+      text: screen.vault.t("Not now")
       iconText: "󰅖"
-      tooltipText: "Refuse every request waiting on this unlock (Esc)"
+      tooltipText: screen.vault.t("Refuse every request waiting on this unlock (Esc)")
       fontFamily: screen.panel.fontFamily
       fontSize: Style.font.bodySmall
       focusable: true
@@ -175,7 +175,7 @@ Column {
       textFormat: Text.PlainText
       visible: screen.vault.secretUnlockHeld > 1
       anchors.verticalCenter: parent.verticalCenter
-      text: screen.vault.secretUnlockHeld + " waiting"
+      text: screen.vault.t("%1 waiting").arg(Commons.I18n.formatNumber(screen.vault.secretUnlockHeld))
       color: Commons.Color.accent
       font.family: screen.panel.fontFamily
       font.pixelSize: Style.font.caption
@@ -185,7 +185,7 @@ Column {
     Text {
       textFormat: Text.PlainText
       anchors.verticalCenter: parent.verticalCenter
-      text: screen.vault.secretUnlockRemainingSec + "s left"
+      text: screen.vault.t("%1s left").arg(Commons.I18n.formatNumber(screen.vault.secretUnlockRemainingSec))
       color: screen.vault.secretUnlockRemainingSec <= 5 ? screen.panel.urgent : screen.panel.dim
       font.family: screen.panel.fontFamily
       font.pixelSize: Style.font.caption

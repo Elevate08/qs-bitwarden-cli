@@ -22,7 +22,7 @@ Column {
 
   SshSectionHeader {
     panel: section.panel
-    text: "SSH AGENT STATUS"
+    text: section.vault.t("SSH AGENT STATUS")
   }
 
   Row {
@@ -54,8 +54,9 @@ Column {
   SshCaption {
     panel: section.panel
     visible: vault.sshAgentHelper.source !== ""
-    text: "Using " + Model.sshAgentHelperSourceLabel(vault.sshAgentHelper.source)
-      + (vault.sshAgentHelper.checksum === "match" ? " (checksum verified)" : "")
+    text: (vault.sshAgentHelper.checksum === "match"
+        ? section.vault.t("Using %1 (checksum verified)") : section.vault.t("Using %1"))
+      .arg(section.vault.t(Model.sshAgentHelperSourceLabel(vault.sshAgentHelper.source)))
     color: vault.sshAgentHelper.source === "development" ? panel.urgent : panel.dim
   }
 
@@ -71,7 +72,7 @@ Column {
   SshCaption {
     panel: section.panel
     visible: vault.sshAgentVersion !== ""
-    text: "Helper version " + vault.sshAgentVersion
+    text: section.vault.t("Helper version %1").arg(vault.sshAgentVersion)
   }
 
   // The most likely reason a healthy agent goes unused. Judged by the routing
@@ -80,7 +81,7 @@ Column {
     panel: section.panel
     visible: vault.sshAgentSetup.state === "enabled" && !vault.sshAgentSetup.busy
       && vault.sshRoutingNotice.text !== ""
-    text: vault.sshRoutingNotice.text
+    text: section.vault.t(vault.sshRoutingNotice.text)
     color: vault.sshRoutingNotice.urgent ? panel.urgent : panel.dim
   }
 
@@ -88,12 +89,12 @@ Column {
 
   SshSectionHeader {
     panel: section.panel
-    text: "CLIENT ROUTING"
+    text: section.vault.t("CLIENT ROUTING")
   }
 
   SshCaption {
     panel: section.panel
-    text: vault.sshRouting.message
+    text: section.vault.t(section.vault.sshRouting.message)
     color: vault.sshRouting.state === "matches" ? panel.dim : panel.fg
   }
 
@@ -117,9 +118,10 @@ Column {
   SshCaption {
     panel: section.panel
     visible: vault.uwsmConfirmPending
-    text: "This will make Bitwarden your session's SSH agent at the next login, replacing "
-      + (vault.sshRouting.owner !== "" ? vault.sshRouting.owner : "the one you have now")
-      + ". Continue?"
+    text: vault.sshRouting.owner !== ""
+      ? section.vault.t("This will make Bitwarden your session's SSH agent at the next login, replacing %1. Continue?")
+        .arg(vault.sshRouting.owner)
+      : section.vault.t("This will make Bitwarden your session's SSH agent at the next login, replacing the one you have now. Continue?")
     color: panel.urgent
   }
 
@@ -138,9 +140,9 @@ Column {
 
     Button {
       visible: !vault.uwsmConfirmPending && vault.uwsmFragment.state !== "managed"
-      text: "Route SSH Clients Here"
+      text: section.vault.t("Route SSH Clients Here")
       iconText: "󰌘"
-      tooltipText: "Write " + Model.uwsmFragmentDisplayPath() + " so the next login points SSH clients at this agent"
+      tooltipText: section.vault.t("Write %1 so the next login points SSH clients at this agent").arg(Model.uwsmFragmentDisplayPath())
       fontFamily: panel.fontFamily
       fontSize: Style.font.bodySmall
       enabled: !vault.uwsmBusy
@@ -149,7 +151,7 @@ Column {
 
     Button {
       visible: vault.uwsmConfirmPending
-      text: "Yes, Replace It"
+      text: section.vault.t("Yes, Replace It")
       iconText: "󰄬"
       fontFamily: panel.fontFamily
       fontSize: Style.font.bodySmall
@@ -159,7 +161,7 @@ Column {
 
     Button {
       visible: vault.uwsmConfirmPending
-      text: "Cancel"
+      text: section.vault.t("Cancel")
       iconText: "󰅘"
       fontFamily: panel.fontFamily
       fontSize: Style.font.bodySmall
@@ -168,9 +170,9 @@ Column {
 
     Button {
       visible: !vault.uwsmConfirmPending && vault.uwsmFragment.removable
-      text: "Remove Routing File"
+      text: section.vault.t("Remove Routing File")
       iconText: "󰩹"
-      tooltipText: "Delete " + Model.uwsmFragmentDisplayPath()
+      tooltipText: section.vault.t("Delete %1").arg(Model.uwsmFragmentDisplayPath())
       fontFamily: panel.fontFamily
       fontSize: Style.font.bodySmall
       enabled: !vault.uwsmBusy
@@ -186,7 +188,7 @@ Column {
   SshSectionHeader {
     panel: section.panel
     visible: vault.sshGrants.length > 0
-    text: "ACTIVE APPROVALS"
+    text: section.vault.t("ACTIVE APPROVALS")
   }
 
   // Live grants sign without prompting, so each is listed and revocable.
@@ -210,7 +212,7 @@ Column {
 
       Button {
         anchors.verticalCenter: parent.verticalCenter
-        text: "Revoke"
+        text: section.vault.t("Revoke")
         iconText: "󰩹"
         fontFamily: panel.fontFamily
         fontSize: Style.font.caption
@@ -221,9 +223,9 @@ Column {
 
   Button {
     visible: vault.sshGrants.length > 1
-    text: "Revoke All Approvals"
+    text: section.vault.t("Revoke All Approvals")
     iconText: "󰩹"
-    tooltipText: "Drop every live approval; the next signature asks again"
+    tooltipText: section.vault.t("Drop every live approval; the next signature asks again")
     fontFamily: panel.fontFamily
     fontSize: Style.font.bodySmall
     onClicked: vault.revokeAllSshGrants()

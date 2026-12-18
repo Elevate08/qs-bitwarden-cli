@@ -23,6 +23,12 @@ BorderSurface {
 
   // Optional recovery offered alongside an error. Empty means none.
   property string actionLabel: ""
+  // Words the parent translates; %1 is the notice's message.
+  property string errorHeading: "NEEDS ATTENTION"
+  property string statusHeading: "STATUS"
+  property string dismissText: "Dismiss message"
+  property string errorAccessibleTemplate: "Needs attention: %1"
+  property string statusAccessibleTemplate: "Status: %1"
 
   signal errorDismissed()
   signal actionRequested()
@@ -41,7 +47,7 @@ BorderSurface {
   borderSpec: Border.surfaceSpec("menu", "border", root.tone, 1)
 
   Accessible.role: Accessible.AlertMessage
-  Accessible.name: (root.showsError ? "Needs attention: " : "Status: ") + noticeMessage.text
+  Accessible.name: (root.showsError ? root.errorAccessibleTemplate : root.statusAccessibleTemplate).arg(noticeMessage.text)
   Accessible.ignored: !root.shown
 
   Behavior on opacity {
@@ -84,7 +90,7 @@ BorderSurface {
       Text {
         textFormat: Text.PlainText
         width: parent.width
-        text: root.showsError ? "NEEDS ATTENTION" : "STATUS"
+        text: root.showsError ? root.errorHeading : root.statusHeading
         color: root.tone
         font.family: root.fontFamily
         font.pixelSize: Style.font.caption
@@ -118,7 +124,7 @@ BorderSurface {
       visible: root.showsError
       anchors.verticalCenter: parent.verticalCenter
       iconText: "󰅖"
-      tooltipText: "Dismiss message"
+      tooltipText: root.dismissText
       fontFamily: root.fontFamily
       onClicked: root.errorDismissed()
     }
