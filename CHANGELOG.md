@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [2.0.1] - 2026-12-17
+
 ### Changed
 
 - **The install instructions say what has to be installed first.** The
@@ -11,6 +13,10 @@
   the `nodejs-lts-jod` the CLI needs. The Dependencies table says how each one
   is installed, or that Omarchy ships it. The plugin's own setup screen is
   unchanged.
+- **serde_json 1.0.157, serde 1.0.230.** All four helpers are rebuilt with
+  serde_json 1.0.157 (from 1.0.154), which validates `RawValue` contents and
+  avoids a stack overflow on nested `RawValue` while deserializing, and with
+  serde 1.0.230, as 1.0.229 was yanked upstream.
 
 ### Fixed
 
