@@ -2,6 +2,8 @@ import QtQuick
 import qs.Commons
 import qs.Ui
 import "BitwardenModel.js" as Model
+import qs.Commons as Omarchy
+import "Russian.js" as Russian
 
 // The foot of an item's detail while secret injection is on: one button until
 // opened, then wrapping a CLI tool with this item and the .env, MCP and bw://
@@ -25,8 +27,8 @@ Column {
   readonly property string suggested: expanded ? Model.shellPluginSuggest(item) : ""
   readonly property var snippets: !expanded ? [] : [
     { title: ".ENV.SECRETS LINE", label: ".env line", text: Model.secretEnvLine(item, field, vault.items) },
-    { title: "MCP SERVER", label: "MCP snippet", text: Model.secretMcpSnippet(item, field, vault.items) },
-    { title: "BW:// REFERENCE", label: "bw:// reference", text: Model.secretReferenceUri(item, field, vault.items) }
+    { title: Russian.translate(Omarchy.I18n.language, "MCP SERVER"), label: Russian.translate(Omarchy.I18n.language, "MCP snippet"), text: Model.secretMcpSnippet(item, field, vault.items) },
+    { title: Russian.translate(Omarchy.I18n.language, "BW:// REFERENCE"), label: "bw:// reference", text: Model.secretReferenceUri(item, field, vault.items) }
   ]
 
   visible: item !== null
@@ -34,7 +36,7 @@ Column {
   spacing: Style.space(6)
 
   Button {
-    text: "Use in CLI, .env & MCP " + (section.expanded ? "▾" : "▸")
+    text: Russian.translate(Omarchy.I18n.language, "Use in CLI, .env & MCP ") + (section.expanded ? "▾" : "▸")
     fontFamily: section.panel.fontFamily
     fontSize: Style.font.bodySmall
     onClicked: section.vault.toggleSecretSnippets(section.item.id)
@@ -43,7 +45,7 @@ Column {
   SshSectionHeader {
     panel: section.panel
     visible: section.expanded
-    text: "BIND TO CLI TOOL"
+    text: Russian.translate(Omarchy.I18n.language, "BIND TO CLI TOOL")
   }
 
   Repeater {
@@ -59,14 +61,14 @@ Column {
         panel: section.panel
         anchors.verticalCenter: parent.verticalCenter
         width: parent.width - unbind.width - parent.spacing
-        text: "Bound to " + boundRow.modelData
+        text: Russian.translate(Omarchy.I18n.language, "Bound to ") + boundRow.modelData
         color: section.panel.fg
       }
 
       Button {
         id: unbind
         anchors.verticalCenter: parent.verticalCenter
-        text: "Remove"
+        text: Russian.translate(Omarchy.I18n.language, "Remove")
         fontFamily: section.panel.fontFamily
         fontSize: Style.font.caption
         onClicked: section.vault.unbindShellPlugin(boundRow.modelData)
@@ -76,7 +78,7 @@ Column {
 
   Button {
     visible: section.suggested !== "" && section.bound.indexOf(section.suggested) === -1
-    text: "Wrap " + section.suggested + " with this item"
+    text: Russian.translate(Omarchy.I18n.language, "Wrap ") + section.suggested + " with this item"
     iconText: "󰌘"
     bordered: true
     fontFamily: section.panel.fontFamily
@@ -95,7 +97,7 @@ Column {
       delegate: Button {
         required property var modelData
         text: modelData.id
-        tooltipText: "Wrap " + modelData.command + " with this item"
+        tooltipText: Russian.translate(Omarchy.I18n.language, "Wrap ") + modelData.command + " with this item"
         bordered: true
         selected: section.bound.indexOf(modelData.command) >= 0
         fontFamily: section.panel.fontFamily
@@ -116,7 +118,7 @@ Column {
   SshSectionHeader {
     panel: section.panel
     visible: section.expanded
-    text: "FIELD"
+    text: Russian.translate(Omarchy.I18n.language, "FIELD")
   }
 
   Flow {
@@ -162,7 +164,7 @@ Column {
       }
 
       Button {
-        text: "Copy"
+        text: Russian.translate(Omarchy.I18n.language, "Copy")
         iconText: "󰆏"
         fontFamily: section.panel.fontFamily
         fontSize: Style.font.caption

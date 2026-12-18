@@ -4,6 +4,8 @@ import qs.Commons
 import qs.Commons as Commons
 import qs.Ui
 import "BitwardenModel.js" as Model
+import qs.Commons as Omarchy
+import "Russian.js" as Russian
 
 // The Quick Access card (QuickAccessOverlay.qml puts it on a layer window):
 // the search box, the result list on the left and the selected item's
@@ -217,7 +219,7 @@ BorderSurface {
           id: searchBox
           width: parent.width - searchGlyph.width - parent.spacing
           fontFamily: qa.fontFamily
-          placeholderText: "Search or filter  (type:login  has:totp  is:fav  folder:\u2026)"
+          placeholderText: Russian.translate(Omarchy.I18n.language, "Search or filter  (type:login  has:totp  is:fav  folder:\u2026)")
           submitsForm: false
           // Bound, never assigned here: the vault clears it.
           text: qa.vault.searchQuery
@@ -541,7 +543,7 @@ BorderSurface {
 
             QaButton {
               iconText: qa.previewReady && qa.vault.isFieldRevealed("password") ? "\u{F0209}" : "\u{F0208}"
-              tooltipText: qa.previewReady && qa.vault.isFieldRevealed("password") ? "Hide password" : "Reveal password"
+              tooltipText: qa.previewReady && qa.vault.isFieldRevealed("password") ? Russian.translate(Omarchy.I18n.language, "Hide password") : "Reveal password"
               enabled: qa.previewReady
               onClicked: qa.vault.toggleFieldReveal("password")
             }
@@ -652,7 +654,7 @@ BorderSurface {
             width: parent.width
             spacing: Style.space(2)
 
-            QaCaption { text: "WEBSITES" }
+            QaCaption { text: Russian.translate(Omarchy.I18n.language, "WEBSITES") }
 
             Repeater {
               model: qa.selectedUris
@@ -695,7 +697,7 @@ BorderSurface {
           width: preview.width
           horizontalAlignment: Text.AlignHCenter
           y: Style.space(40)
-          text: "Nothing selected"
+          text: Russian.translate(Omarchy.I18n.language, "Nothing selected")
           color: qa.dim
           font.pixelSize: Style.font.bodySmall
         }
@@ -718,7 +720,7 @@ BorderSurface {
 
       QaText {
         width: parent.width
-        text: "Enter copy  ·  Alt+U username  ·  Alt+M code  ·  Alt+W website"
+        text: Russian.translate(Omarchy.I18n.language, "Enter copy  ·  Alt+U username  ·  Alt+M code  ·  Alt+W website")
           + (qa.vault.autoTypeEnabled ? "  ·  Ctrl+C auto-type" : "")
           + "  ·  Ctrl+K actions  ·  Esc close"
         color: qa.dim
@@ -774,7 +776,7 @@ BorderSurface {
             id: paletteField
             width: parent.width
             fontFamily: qa.fontFamily
-            placeholderText: "Type to filter actions..."
+            placeholderText: Russian.translate(Omarchy.I18n.language, "Type to filter actions...")
             submitsForm: false
             text: qa.paletteQuery
             onTextChanged: qa.paletteQuery = text

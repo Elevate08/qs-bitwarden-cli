@@ -6,6 +6,8 @@ import qs.Commons
 import qs.Commons as Commons
 import qs.Ui
 import "BitwardenModel.js" as Model
+import qs.Commons as Omarchy
+import "Russian.js" as Russian
 
 Panel {
   id: root
@@ -1246,7 +1248,7 @@ Panel {
             PanelActionButton {
               visible: root.vault.status === "unlocked"
               iconText: "󰑐"
-              tooltipText: root.userSyncing ? "Syncing..." : "Sync vault (r)"
+              tooltipText: root.userSyncing ? Russian.translate(Omarchy.I18n.language, "Syncing...") : "Sync vault (r)"
                 + (root.vault.lastSyncLabel !== "" ? " · Last synced " + root.vault.lastSyncLabel : "")
               fontFamily: root.fontFamily
               enabled: !root.userSyncing
@@ -1285,7 +1287,7 @@ Panel {
               visible: root.vault.activeScreen !== "accounts" && root.vault.activeScreen !== "setup"
                 && root.vault.accountsLoaded && (root.vault.accountCount > 1 || root.vault.status !== "unauthenticated")
               iconText: "󰀉"
-              tooltipText: "Accounts"
+              tooltipText: Russian.translate(Omarchy.I18n.language, "Accounts")
               fontFamily: root.fontFamily
               onClicked: root.vault.openAccounts()
             }
@@ -1311,7 +1313,7 @@ Panel {
             // Close Panel Button
             PanelActionButton {
               iconText: "󰅖"
-              tooltipText: "Close (Esc)"
+              tooltipText: Russian.translate(Omarchy.I18n.language, "Close (Esc)")
               fontFamily: root.fontFamily
               onClicked: root.close()
             }
@@ -1353,7 +1355,7 @@ Panel {
               spacing: 1
 
               PanelText {
-                text: "Password copied! Press Enter for TOTP"
+                text: Russian.translate(Omarchy.I18n.language, "Password copied! Press Enter for TOTP")
                 color: root.fg
                 font.pixelSize: Style.font.bodySmall
                 font.bold: true
@@ -1369,7 +1371,7 @@ Panel {
             PanelButton {
               id: copyFollowupTotpBtn
               anchors.verticalCenter: parent.verticalCenter
-              text: "Copy TOTP (Enter)"
+              text: Russian.translate(Omarchy.I18n.language, "Copy TOTP (Enter)")
               selected: true
               accent: Commons.Color.accent
               fontSize: Style.font.caption
@@ -1440,7 +1442,7 @@ Panel {
               id: rotationRetryBtn
               visible: !rotationBanner.saved && root.vault.rotationStaged && !root.vault.rotationSaving
               anchors.verticalCenter: parent.verticalCenter
-              text: "Retry save"
+              text: Russian.translate(Omarchy.I18n.language, "Retry save")
               selected: true
               accent: Commons.Color.accent
               fontSize: Style.font.caption
@@ -1451,7 +1453,7 @@ Panel {
               id: rotationOpenBtn
               visible: rotationBanner.saved !== null && rotationBanner.saved.url !== ""
               anchors.verticalCenter: parent.verticalCenter
-              text: "Open Site"
+              text: Russian.translate(Omarchy.I18n.language, "Open Site")
               iconText: "󰏌"
               selected: true
               accent: Commons.Color.accent
@@ -1462,7 +1464,7 @@ Panel {
             PanelButton {
               id: rotationDiscardBtn
               anchors.verticalCenter: parent.verticalCenter
-              text: rotationBanner.saved ? "Dismiss" : "Discard"
+              text: rotationBanner.saved ? Russian.translate(Omarchy.I18n.language, "Dismiss") : Russian.translate(Omarchy.I18n.language, "Discard")
               fontSize: Style.font.caption
               enabled: rotationBanner.saved !== null || !root.vault.rotationSaving
               onClicked: rotationBanner.saved ? root.vault.dismissRotationSaved() : root.vault.discardRotation()
@@ -1581,7 +1583,7 @@ Panel {
               }
 
               PanelButton {
-                text: "Resume Signing Now"
+                text: Russian.translate(Omarchy.I18n.language, "Resume Signing Now")
                 iconText: "󰐊"
                 tooltipText: "End the cooldown; the next signing request asks again"
                 fontSize: Style.font.bodySmall
@@ -1613,7 +1615,7 @@ Panel {
               spacing: Style.space(8)
 
               PanelButton {
-                text: root.vault.sendMode === "create" ? "Back to Sends" : "Back (Esc)"
+                text: root.vault.sendMode === "create" ? Russian.translate(Omarchy.I18n.language, "Back to Sends") : Russian.translate(Omarchy.I18n.language, "Back (Esc)")
                 iconText: "󰁍"
                 fontSize: Style.font.bodySmall
                 onClicked: {
@@ -1624,7 +1626,7 @@ Panel {
 
               PanelButton {
                 visible: root.vault.sendMode === "list"
-                text: "New Send"
+                text: Russian.translate(Omarchy.I18n.language, "New Send")
                 iconText: "󰐕"
                 selected: true
                 accent: Commons.Color.accent
@@ -1634,7 +1636,7 @@ Panel {
 
               PanelButton {
                 visible: root.vault.sendMode === "list"
-                text: "Refresh"
+                text: Russian.translate(Omarchy.I18n.language, "Refresh")
                 iconText: "󰑐"
                 iconSpinning: root.vault.sendsLoading
                 fontSize: Style.font.bodySmall
@@ -1657,14 +1659,14 @@ Panel {
 
               PanelNote {
                 visible: !root.vault.sendsLoading && root.vault.sends.length === 0
-                text: "No Sends yet. A Send shares a secret through a link that expires on its own -- useful for handing someone a credential without it living in a chat log."
+                text: Russian.translate(Omarchy.I18n.language, "No Sends yet. A Send shares a secret through a link that expires on its own -- useful for handing someone a credential without it living in a chat log.")
                 color: root.dim
                 font.pixelSize: Style.font.bodySmall
               }
 
               PanelText {
                 visible: root.vault.sendsLoading
-                text: "Loading Sends..."
+                text: Russian.translate(Omarchy.I18n.language, "Loading Sends...")
                 color: root.dim
                 font.pixelSize: Style.font.bodySmall
               }
@@ -1764,23 +1766,23 @@ Panel {
               width: parent.width
               spacing: Style.space(8)
 
-              Text { textFormat: Text.PlainText; text: "NAME"; color: root.dim; font.family: root.fontFamily; font.pixelSize: Style.font.caption; font.bold: true }
+              Text { textFormat: Text.PlainText; text: Russian.translate(Omarchy.I18n.language, "NAME"); color: root.dim; font.family: root.fontFamily; font.pixelSize: Style.font.caption; font.bold: true }
               LineField {
                 id: sendNameField
                 width: parent.width
-                placeholderText: "What is this? (optional)"
+                placeholderText: Russian.translate(Omarchy.I18n.language, "What is this? (optional)")
                 text: root.vault.sendFormName
                 onTextChanged: root.vault.sendFormName = text
                 enabled: !root.vault.sendBusy
               }
 
-              Text { textFormat: Text.PlainText; text: "TEXT TO SEND"; color: root.dim; font.family: root.fontFamily; font.pixelSize: Style.font.caption; font.bold: true }
+              Text { textFormat: Text.PlainText; text: Russian.translate(Omarchy.I18n.language, "TEXT TO SEND"); color: root.dim; font.family: root.fontFamily; font.pixelSize: Style.font.caption; font.bold: true }
               LineField {
                 id: sendTextField
                 width: parent.width
                 // A shared item's text has several lines, all to be reviewed.
                 height: Math.max(implicitHeight, contentHeight + 2 * verticalPadding + Style.space(4))
-                placeholderText: "The secret to share..."
+                placeholderText: Russian.translate(Omarchy.I18n.language, "The secret to share...")
                 text: root.vault.sendFormText
                 onTextChanged: root.vault.sendFormText = text
                 enabled: !root.vault.sendBusy
@@ -1791,7 +1793,7 @@ Panel {
                 spacing: Style.space(6)
 
                 PanelButton {
-                  text: "Hide text by default"
+                  text: Russian.translate(Omarchy.I18n.language, "Hide text by default")
                   tooltipText: "The recipient must click to reveal it"
                   selected: root.vault.sendFormHidden
                   accent: Commons.Color.accent
@@ -1801,7 +1803,7 @@ Panel {
               }
 
               NumberRow {
-                label: "Delete after"
+                label: Russian.translate(Omarchy.I18n.language, "Delete after")
                 note: "days"
                 value: root.vault.sendFormDays
                 from: 1
@@ -1810,7 +1812,7 @@ Panel {
               }
 
               NumberRow {
-                label: "Maximum views"
+                label: Russian.translate(Omarchy.I18n.language, "Maximum views")
                 note: root.vault.sendFormMaxAccess === 0 ? "unlimited" : ""
                 value: root.vault.sendFormMaxAccess
                 from: 0
@@ -1818,11 +1820,11 @@ Panel {
                 onModified: function(v) { root.vault.sendFormMaxAccess = v }
               }
 
-              Text { textFormat: Text.PlainText; text: "PASSWORD (OPTIONAL)"; color: root.dim; font.family: root.fontFamily; font.pixelSize: Style.font.caption; font.bold: true }
+              Text { textFormat: Text.PlainText; text: Russian.translate(Omarchy.I18n.language, "PASSWORD (OPTIONAL)"); color: root.dim; font.family: root.fontFamily; font.pixelSize: Style.font.caption; font.bold: true }
               LineField {
                 id: sendPasswordField
                 width: parent.width
-                placeholderText: "Recipient must enter this to open the Send..."
+                placeholderText: Russian.translate(Omarchy.I18n.language, "Recipient must enter this to open the Send...")
                 password: true
                 inputMethodHints: Qt.ImhSensitiveData | Qt.ImhNoPredictiveText | Qt.ImhNoAutoUppercase
                 text: root.vault.sendFormPassword
@@ -1832,7 +1834,7 @@ Panel {
 
               PanelButton {
                 width: parent.width
-                text: root.vault.sendBusy ? "Creating..." : "Create Send & Copy Link"
+                text: root.vault.sendBusy ? Russian.translate(Omarchy.I18n.language, "Creating...") : Russian.translate(Omarchy.I18n.language, "Create Send & Copy Link")
                 iconText: root.vault.sendBusy ? "󰑐" : "󰒗"
                 iconSpinning: root.vault.sendBusy
                 selected: true
@@ -1857,7 +1859,7 @@ Panel {
           ScreenIntro {
             panel: root
             width: parent.width
-            title: "Accounts"
+            title: Russian.translate(Omarchy.I18n.language, "Accounts")
             body: "Each account keeps its own sign-in and its own PIN, fingerprint and FIDO2 unlock. "
               + "Only one is unlocked at a time: switching locks the current one."
           }
@@ -1868,7 +1870,7 @@ Panel {
               required property var modelData
               required property int index
               width: parent ? parent.width : 0
-              text: modelData.label + (modelData.active ? "  (current)" : "")
+              text: modelData.label + (modelData.active ? Russian.translate(Omarchy.I18n.language, "  (current)") : "")
               iconText: modelData.active ? "󰄬" : "󰀄"
               selected: root.vault.accountIndex === index
               accent: Commons.Color.accent
@@ -1880,7 +1882,7 @@ Panel {
 
           PanelNote {
             visible: root.vault.accountRows.length === 0
-            text: "No accounts yet. Log in to add the first one."
+            text: Russian.translate(Omarchy.I18n.language, "No accounts yet. Log in to add the first one.")
             color: root.dim
             font.pixelSize: Style.font.bodySmall
           }
@@ -1890,7 +1892,7 @@ Panel {
             spacing: Style.space(8)
 
             PanelButton {
-              text: "Add Account"
+              text: Russian.translate(Omarchy.I18n.language, "Add Account")
               iconText: "󰐕"
               selected: root.vault.accountIndex === root.vault.accountRows.length
               accent: Commons.Color.accent
@@ -1899,7 +1901,7 @@ Panel {
             }
 
             PanelButton {
-              text: "Back"
+              text: Russian.translate(Omarchy.I18n.language, "Back")
               iconText: "󰁍"
               onClicked: root.vault.closeAccounts()
             }
@@ -1926,7 +1928,7 @@ Panel {
             ScreenIntro {
               panel: root
               width: parent.width
-              title: "Enable fingerprint unlock"
+              title: Russian.translate(Omarchy.I18n.language, "Enable fingerprint unlock")
               body: "Your master password is already stored encrypted and sealed to this machine; this lets a verified fingerprint open it."
 
               PanelNote {
@@ -1940,12 +1942,12 @@ Panel {
               width: parent.width
               spacing: Style.space(8)
 
-              Text { textFormat: Text.PlainText; text: "MASTER PASSWORD"; color: root.dim; font.family: root.fontFamily; font.pixelSize: Style.font.caption; font.bold: true }
+              Text { textFormat: Text.PlainText; text: Russian.translate(Omarchy.I18n.language, "MASTER PASSWORD"); color: root.dim; font.family: root.fontFamily; font.pixelSize: Style.font.caption; font.bold: true }
 
               LineField {
                 id: fpMasterField
                 width: parent.width
-                placeholderText: "Confirm your master password..."
+                placeholderText: Russian.translate(Omarchy.I18n.language, "Confirm your master password...")
                 password: true
                 inputMethodHints: Qt.ImhSensitiveData | Qt.ImhNoPredictiveText | Qt.ImhNoAutoUppercase
                 text: root.vault.fpSetupMaster
@@ -1966,7 +1968,7 @@ Panel {
                 spacing: Style.space(8)
 
                 PanelButton {
-                  text: root.vault.fpBusy ? "Checking..." : "Enable"
+                  text: root.vault.fpBusy ? Russian.translate(Omarchy.I18n.language, "Checking...") : Russian.translate(Omarchy.I18n.language, "Enable")
                   iconText: root.vault.fpBusy ? "󰑐" : "󰈷"
                   iconSpinning: root.vault.fpBusy
                   selected: true
@@ -1976,7 +1978,7 @@ Panel {
                 }
 
                 PanelButton {
-                  text: "Cancel"
+                  text: Russian.translate(Omarchy.I18n.language, "Cancel")
                   iconText: "󰅖"
                   enabled: !root.vault.fpBusy
                   onClicked: { root.vault.fpError = ""; root.vault.currentScreen = "settings" }
@@ -2028,7 +2030,7 @@ Panel {
               // login's website.
               PanelButton {
                 visible: root.vault.rotationActive && !root.vault.generatorFeedsForm
-                text: "Copy, Save & Open Site"
+                text: Russian.translate(Omarchy.I18n.language, "Copy, Save & Open Site")
                 iconText: "󰏌"
                 fontSize: Style.font.bodySmall
                 selected: true
@@ -2039,7 +2041,7 @@ Panel {
 
               PanelButton {
                 visible: root.vault.rotationActive && !root.vault.generatorFeedsForm
-                text: "Copy & Save (Enter)"
+                text: Russian.translate(Omarchy.I18n.language, "Copy & Save (Enter)")
                 iconText: "󰆓"
                 fontSize: Style.font.bodySmall
                 enabled: !root.vault.genBusy && root.vault.genValue !== "" && !root.vault.rotationSaving && !root.vault.rotationStaged
@@ -2047,7 +2049,7 @@ Panel {
               }
 
               PanelButton {
-                text: root.vault.generatorFeedsForm ? "Back to item (Esc)" : "Back (Esc)"
+                text: root.vault.generatorFeedsForm ? Russian.translate(Omarchy.I18n.language, "Back to item (Esc)") : Russian.translate(Omarchy.I18n.language, "Back (Esc)")
                 iconText: "󰁍"
                 fontSize: Style.font.bodySmall
                 onClicked: root.vault.closeGenerator()
@@ -2057,7 +2059,7 @@ Panel {
               // and return.
               PanelButton {
                 visible: root.vault.generatorFeedsForm
-                text: "Use this password (Enter)"
+                text: Russian.translate(Omarchy.I18n.language, "Use this password (Enter)")
                 iconText: "󰄬"
                 fontSize: Style.font.bodySmall
                 selected: true
@@ -2081,7 +2083,7 @@ Panel {
                 PanelText {
                   anchors.verticalCenter: parent.verticalCenter
                   width: parent.width - Style.space(90)
-                  text: root.vault.genBusy ? "Generating..." : (root.vault.genValue || "-")
+                  text: root.vault.genBusy ? Russian.translate(Omarchy.I18n.language, "Generating...") : (root.vault.genValue || "-")
                   color: Commons.Color.accent
                   font.pixelSize: Style.font.subtitle
                   font.bold: true
@@ -2102,7 +2104,7 @@ Panel {
                 PanelActionButton {
                   anchors.verticalCenter: parent.verticalCenter
                   iconText: "󰆏"
-                  tooltipText: root.vault.rotationActive && !root.vault.generatorFeedsForm ? "Copy & save to vault" : "Copy"
+                  tooltipText: root.vault.rotationActive && !root.vault.generatorFeedsForm ? "Copy & save to vault" : Russian.translate(Omarchy.I18n.language, "Copy")
                   fontFamily: root.fontFamily
                   enabled: !root.vault.genBusy && root.vault.genValue !== ""
                   onClicked: root.vault.copyGenerated()
@@ -2156,7 +2158,7 @@ Panel {
               spacing: Style.space(8)
 
               PanelButton {
-                text: "Password"
+                text: Russian.translate(Omarchy.I18n.language, "Password")
                 iconText: "󰌆"
                 selected: root.vault.genOpts.type === "password"
                 accent: Commons.Color.accent
@@ -2165,7 +2167,7 @@ Panel {
               }
 
               PanelButton {
-                text: "Passphrase"
+                text: Russian.translate(Omarchy.I18n.language, "Passphrase")
                 iconText: "󰈚"
                 selected: root.vault.genOpts.type === "passphrase"
                 accent: Commons.Color.accent
@@ -2181,7 +2183,7 @@ Panel {
               spacing: Style.space(8)
 
               NumberRow {
-                label: "Length"
+                label: Russian.translate(Omarchy.I18n.language, "Length")
                 value: root.vault.genOpts.length
                 from: 5
                 to: 128
@@ -2221,7 +2223,7 @@ Panel {
                   onClicked: root.vault.setGenOpt("special", !root.vault.genOpts.special)
                 }
                 PanelButton {
-                  text: "Avoid ambiguous"
+                  text: Russian.translate(Omarchy.I18n.language, "Avoid ambiguous")
                   tooltipText: "Exclude characters that are easy to confuse, such as l, 1, I, O and 0"
                   selected: root.vault.genOpts.ambiguous
                   accent: Commons.Color.accent
@@ -2232,7 +2234,7 @@ Panel {
 
               NumberRow {
                 visible: root.vault.genOpts.numbers
-                label: "Minimum numbers"
+                label: Russian.translate(Omarchy.I18n.language, "Minimum numbers")
                 value: root.vault.genOpts.minNumber
                 from: 0
                 to: 9
@@ -2241,7 +2243,7 @@ Panel {
 
               NumberRow {
                 visible: root.vault.genOpts.special
-                label: "Minimum special"
+                label: Russian.translate(Omarchy.I18n.language, "Minimum special")
                 value: root.vault.genOpts.minSpecial
                 from: 0
                 to: 9
@@ -2256,7 +2258,7 @@ Panel {
               spacing: Style.space(8)
 
               NumberRow {
-                label: "Number of words"
+                label: Russian.translate(Omarchy.I18n.language, "Number of words")
                 value: root.vault.genOpts.words
                 from: 3
                 to: 20
@@ -2269,7 +2271,7 @@ Panel {
                 PanelText {
                   anchors.verticalCenter: parent.verticalCenter
                   width: parent.width - Style.space(170)
-                  text: "Word separator"
+                  text: Russian.translate(Omarchy.I18n.language, "Word separator")
                   color: root.fg
                   font.pixelSize: Style.font.body
                 }
@@ -2286,14 +2288,14 @@ Panel {
                 spacing: Style.space(6)
 
                 PanelButton {
-                  text: "Capitalize"
+                  text: Russian.translate(Omarchy.I18n.language, "Capitalize")
                   selected: root.vault.genOpts.capitalize
                   accent: Commons.Color.accent
                   fontSize: Style.font.bodySmall
                   onClicked: root.vault.setGenOpt("capitalize", !root.vault.genOpts.capitalize)
                 }
                 PanelButton {
-                  text: "Include number"
+                  text: Russian.translate(Omarchy.I18n.language, "Include number")
                   selected: root.vault.genOpts.includeNumber
                   accent: Commons.Color.accent
                   fontSize: Style.font.bodySmall
@@ -2324,7 +2326,7 @@ Panel {
           ScreenIntro {
             panel: root
             width: parent.width
-            title: "Set an unlock PIN"
+            title: Russian.translate(Omarchy.I18n.language, "Set an unlock PIN")
             body: "Your master password is already stored encrypted and sealed to this machine; this lets the PIN "
               + "open it. Use " + Model.pinRecommendedLength()
               + " digits or more; " + Model.pinMinLength()
@@ -2335,10 +2337,10 @@ Panel {
             width: parent.width
             spacing: Style.space(8)
 
-            Text { textFormat: Text.PlainText; text: "MASTER PASSWORD"; color: root.dim; font.family: root.fontFamily; font.pixelSize: Style.font.caption; font.bold: true }
+            Text { textFormat: Text.PlainText; text: Russian.translate(Omarchy.I18n.language, "MASTER PASSWORD"); color: root.dim; font.family: root.fontFamily; font.pixelSize: Style.font.caption; font.bold: true }
             LineField {
               width: parent.width
-              placeholderText: "Confirm your master password..."
+              placeholderText: Russian.translate(Omarchy.I18n.language, "Confirm your master password...")
               password: true
               inputMethodHints: Qt.ImhSensitiveData | Qt.ImhNoPredictiveText | Qt.ImhNoAutoUppercase
               text: root.vault.pinSetupMaster
@@ -2374,10 +2376,10 @@ Panel {
               font.pixelSize: Style.font.bodySmall
             }
 
-            Text { textFormat: Text.PlainText; text: "CONFIRM PIN"; color: root.dim; font.family: root.fontFamily; font.pixelSize: Style.font.caption; font.bold: true }
+            Text { textFormat: Text.PlainText; text: Russian.translate(Omarchy.I18n.language, "CONFIRM PIN"); color: root.dim; font.family: root.fontFamily; font.pixelSize: Style.font.caption; font.bold: true }
             LineField {
               width: parent.width
-              placeholderText: "Repeat the PIN..."
+              placeholderText: Russian.translate(Omarchy.I18n.language, "Repeat the PIN...")
               password: true
               inputMethodHints: Qt.ImhSensitiveData | Qt.ImhNoPredictiveText | Qt.ImhNoAutoUppercase
               text: root.vault.pinSetupConfirm
@@ -2398,7 +2400,7 @@ Panel {
               spacing: Style.space(8)
 
               PanelButton {
-                text: root.vault.pinBusy ? "Checking..." : "Save PIN"
+                text: root.vault.pinBusy ? Russian.translate(Omarchy.I18n.language, "Checking...") : Russian.translate(Omarchy.I18n.language, "Save PIN")
                 iconText: root.vault.pinBusy ? "󰑐" : "󰄬"
                 iconSpinning: root.vault.pinBusy
                 selected: true
@@ -2408,7 +2410,7 @@ Panel {
               }
 
               PanelButton {
-                text: "Cancel"
+                text: Russian.translate(Omarchy.I18n.language, "Cancel")
                 iconText: "󰅖"
                 enabled: !root.vault.pinBusy
                 onClicked: { root.vault.pinError = ""; root.vault.currentScreen = "settings" }
@@ -2438,7 +2440,7 @@ Panel {
           ScreenIntro {
             panel: root
             width: parent.width
-            title: root.vault.missingRequired.length > 0 ? "One more step" : "All set"
+            title: root.vault.missingRequired.length > 0 ? Russian.translate(Omarchy.I18n.language, "One more step") : Russian.translate(Omarchy.I18n.language, "All set")
             body: root.vault.missingRequired.length > 0
               ? "Install the required tools below; the panel picks them up on its own."
               : "Every required tool is installed. Optional ones add features."
@@ -2485,7 +2487,7 @@ Panel {
                     }
                     PanelText {
                       anchors.verticalCenter: parent.verticalCenter
-                      text: modelData.required ? "required" : "optional"
+                      text: modelData.required ? Russian.translate(Omarchy.I18n.language, "required") : Russian.translate(Omarchy.I18n.language, "optional")
                       color: root.dim
                       font.pixelSize: Style.font.caption
                     }
@@ -2517,7 +2519,7 @@ Panel {
                   // finger, the PAM stack); only the setup command does that.
                   PanelNote {
                     visible: modelData.setup && modelData.installed && !modelData.ready
-                    text: "Reader stack is installed, but no finger is enrolled yet."
+                    text: Russian.translate(Omarchy.I18n.language, "Reader stack is installed, but no finger is enrolled yet.")
                     color: root.urgent
                     font.pixelSize: Style.font.caption
                   }
@@ -2527,7 +2529,7 @@ Panel {
                 PanelButton {
                   anchors.verticalCenter: parent.verticalCenter
                   visible: modelData.setup ? !modelData.ready : !modelData.installed
-                  text: modelData.setup ? "Set up" : "Install"
+                  text: modelData.setup ? Russian.translate(Omarchy.I18n.language, "Set up") : Russian.translate(Omarchy.I18n.language, "Install")
                   iconText: modelData.setup ? "󰈷" : "󰐕"
                   tooltipText: modelData.setup
                     ? "omarchy setup security fingerprint"
@@ -2544,7 +2546,7 @@ Panel {
             spacing: Style.space(8)
 
             PanelButton {
-              text: "Re-check"
+              text: Russian.translate(Omarchy.I18n.language, "Re-check")
               iconText: "󰑐"
               fontSize: Style.font.bodySmall
               onClicked: root.vault.checkDependencies()
@@ -2553,7 +2555,7 @@ Panel {
             // Installs every missing package, optional ones included.
             PanelButton {
               visible: root.vault.installablePackages.length > 0
-              text: root.vault.installablePackages.length > 1 ? "Install all missing" : "Install"
+              text: root.vault.installablePackages.length > 1 ? Russian.translate(Omarchy.I18n.language, "Install all missing") : Russian.translate(Omarchy.I18n.language, "Install")
               iconText: "󰐕"
               selected: true
               accent: Commons.Color.accent
@@ -2563,7 +2565,7 @@ Panel {
             }
 
             PanelButton {
-              text: root.vault.missingRequired.length > 0 ? "Continue anyway" : "Done"
+              text: root.vault.missingRequired.length > 0 ? Russian.translate(Omarchy.I18n.language, "Continue anyway") : Russian.translate(Omarchy.I18n.language, "Done")
               iconText: "󰁍"
               fontSize: Style.font.bodySmall
               onClicked: root.vault.dismissSetup()
@@ -2599,8 +2601,8 @@ Panel {
                 textFormat: Text.PlainText
                 anchors.verticalCenter: parent.verticalCenter
                 text: root.vault.settingsPageGroup
-                  ? "SETTINGS  ›  " + String(root.vault.settingsPageGroup.label).toUpperCase()
-                  : "SETTINGS"
+                  ? Russian.translate(Omarchy.I18n.language, "SETTINGS") + "  ›  " + Russian.translate(Omarchy.I18n.language, root.vault.settingsPageGroup.label).toUpperCase()
+                  : Russian.translate(Omarchy.I18n.language, "SETTINGS")
                 foreground: root.fg
                 fontFamily: root.fontFamily
               }
@@ -2622,9 +2624,9 @@ Panel {
               }
 
               PanelButton {
-                text: "Back (Esc)"
+                text: Russian.translate(Omarchy.I18n.language, "Back (Esc)")
                 iconText: "󰁍"
-                tooltipText: root.vault.settingsPage !== "" ? "Back to all settings (Esc, Backspace)" : "Close settings (Esc)"
+                tooltipText: root.vault.settingsPage !== "" ? Russian.translate(Omarchy.I18n.language, "Back to all settings (Esc, Backspace)") : Russian.translate(Omarchy.I18n.language, "Close settings (Esc)")
                 fontSize: Style.font.bodySmall
                 onClicked: root.vault.settingsBack()
               }
@@ -2732,13 +2734,13 @@ Panel {
 
                     PanelText {
                       width: parent.width
-                      text: categoryDelegate.modelData.label
+                      text: Russian.translate(Omarchy.I18n.language, categoryDelegate.modelData.label)
                       color: root.fg
                       font.pixelSize: Style.font.body
                     }
 
                     PanelNote {
-                      text: categoryDelegate.modelData.summary
+                      text: Russian.translate(Omarchy.I18n.language, categoryDelegate.modelData.summary)
                       color: root.dim
                       font.pixelSize: Style.font.caption
                     }
@@ -2788,13 +2790,13 @@ Panel {
 
               PanelSectionHeader {
                 textFormat: Text.PlainText
-                text: "VERSION"
+                text: Russian.translate(Omarchy.I18n.language, "VERSION")
                 foreground: root.fg
                 fontFamily: root.fontFamily
               }
 
               PanelNote {
-                text: "Plugin: " + (root.vault.pluginVersionLabel || "checking...")
+                text: Russian.translate(Omarchy.I18n.language, "Plugin: ") + (root.vault.pluginVersionLabel || "checking...")
                 color: root.fg
                 font.pixelSize: Style.font.bodySmall
               }
@@ -2808,7 +2810,7 @@ Panel {
 
               PanelNote {
                 visible: root.vault.updateAvailableVersion !== ""
-                text: "Update available: " + root.vault.updateAvailableVersion
+                text: Russian.translate(Omarchy.I18n.language, "Update available: ") + root.vault.updateAvailableVersion
                 color: Commons.Color.accent
                 font.pixelSize: Style.font.bodySmall
                 font.bold: true
@@ -2819,7 +2821,7 @@ Panel {
               PanelText {
                 visible: root.vault.updateAvailableVersion !== "" && !root.vault.pluginUpdateCanLaunch
                 width: parent.width
-                text: "Run: " + root.vault.pluginUpdateCommandText
+                text: Russian.translate(Omarchy.I18n.language, "Run: ") + root.vault.pluginUpdateCommandText
                 color: root.dim
                 font.pixelSize: Style.font.caption
                 wrapMode: Text.WrapAnywhere
@@ -2827,7 +2829,7 @@ Panel {
 
               PanelButton {
                 visible: root.vault.updateAvailableVersion !== "" && root.vault.pluginUpdateCanLaunch
-                text: "Update plugin"
+                text: Russian.translate(Omarchy.I18n.language, "Update plugin")
                 iconText: "󰚰"
                 tooltipText: "Runs " + root.vault.pluginUpdateCommandText + " in a terminal"
                 fontSize: Style.font.bodySmall
@@ -2886,7 +2888,7 @@ Panel {
                         width: Math.min(implicitWidth, parent.width
                           - (settingInfo.visible ? settingInfo.width + parent.spacing : 0))
                         elide: Text.ElideRight
-                        text: modelData.label
+                        text: Russian.translate(Omarchy.I18n.language, modelData.label)
                         color: blocked ? root.dim : root.fg
                         font.pixelSize: Style.font.body
                       }
@@ -2896,7 +2898,7 @@ Panel {
                         id: settingInfo
                         anchors.verticalCenter: parent.verticalCenter
                         panel: root
-                        details: modelData.details || ""
+                        details: Russian.translate(Omarchy.I18n.language, modelData.details || "")
                         shown: cursored && root.settingDetailsKey === modelData.key
                         maxWidth: settingsCol.width - Style.space(24)
                       }
@@ -2906,7 +2908,7 @@ Panel {
                       // `|| ""`: a setting need not carry a description.
                       text: blocked
                         ? root.vault.settingBlockedReason(modelData)
-                        : (modelData.description || "")
+                        : (Russian.translate(Omarchy.I18n.language, modelData.description || ""))
                           + (root.vault.settingNote(modelData) ? "\n\n" + root.vault.settingNote(modelData) : "")
                       color: root.dim
                       font.pixelSize: Style.font.caption
@@ -2924,7 +2926,7 @@ Panel {
                     PanelButton {
                       anchors.verticalCenter: parent.verticalCenter
                       visible: blocked && text !== ""
-                      text: blocked ? root.vault.settingSetupLabel(modelData) : ""
+                      text: blocked ? Russian.translate(Omarchy.I18n.language, root.vault.settingSetupLabel(modelData)) : ""
                       iconText: "󰈷"
                       fontSize: Style.font.caption
                       onClicked: root.vault.runSettingSetup(modelData)
@@ -2962,7 +2964,7 @@ Panel {
                     PanelText {
                       anchors.verticalCenter: parent.verticalCenter
                       visible: modelData.type === "int" && !!modelData.unit
-                      text: modelData.unit || ""
+                      text: Russian.translate(Omarchy.I18n.language, modelData.unit || "")
                       color: root.dim
                       font.pixelSize: Style.font.caption
                     }
@@ -2984,7 +2986,7 @@ Panel {
 
                 PanelText {
                   visible: modelData.type === "int" && root.vault.settingValue(modelData) === 0 && !!modelData.zeroLabel
-                  text: (modelData.zeroLabel || "") + " -- this is disabled."
+                  text: (Russian.translate(Omarchy.I18n.language, modelData.zeroLabel || "")) + " -- this is disabled."
                   color: root.urgent
                   font.pixelSize: Style.font.caption
                 }
@@ -3038,7 +3040,7 @@ Panel {
               spacing: Style.space(8)
 
               PanelButton {
-                text: "Dependencies"
+                text: Russian.translate(Omarchy.I18n.language, "Dependencies")
                 iconText: "󰏗"
                 tooltipText: "Check the tools this plugin needs, fingerprint setup among them"
                 fontSize: Style.font.bodySmall
@@ -3056,7 +3058,7 @@ Panel {
 
               PanelSectionHeader {
                 textFormat: Text.PlainText
-                text: "MAINTENANCE"
+                text: Russian.translate(Omarchy.I18n.language, "MAINTENANCE")
                 foreground: root.fg
                 fontFamily: root.fontFamily
               }
@@ -3066,7 +3068,7 @@ Panel {
                 spacing: Style.space(8)
 
                 PanelButton {
-                  text: "Dependencies"
+                  text: Russian.translate(Omarchy.I18n.language, "Dependencies")
                   iconText: "󰏗"
                   tooltipText: "Check the tools this plugin needs"
                   fontSize: Style.font.bodySmall
@@ -3080,7 +3082,7 @@ Panel {
 
               PanelSectionHeader {
                 textFormat: Text.PlainText
-                text: "DANGER ZONE"
+                text: Russian.translate(Omarchy.I18n.language, "DANGER ZONE")
                 foreground: Commons.Color.urgent
                 fontFamily: root.fontFamily
               }
@@ -3093,7 +3095,7 @@ Panel {
 
                 PanelButton {
                   visible: !root.vault.pluginDataConfirmPending
-                  text: "Remove Plugin Data"
+                  text: Russian.translate(Omarchy.I18n.language, "Remove Plugin Data")
                   iconText: "󰩹"
                   tooltipText: "Clear the keyring entries, learned suggestions and exported public keys this plugin stored"
                   fontSize: Style.font.bodySmall
@@ -3103,7 +3105,7 @@ Panel {
 
                 PanelButton {
                   visible: root.vault.pluginDataConfirmPending
-                  text: "Remove Everything"
+                  text: Russian.translate(Omarchy.I18n.language, "Remove Everything")
                   iconText: "󰩹"
                   fontSize: Style.font.bodySmall
                   enabled: !root.vault.pluginDataBusy
@@ -3112,7 +3114,7 @@ Panel {
 
                 PanelButton {
                   visible: root.vault.pluginDataConfirmPending
-                  text: "Cancel"
+                  text: Russian.translate(Omarchy.I18n.language, "Cancel")
                   fontSize: Style.font.bodySmall
                   onClicked: root.vault.cancelPluginDataRemoval()
                 }
@@ -3138,7 +3140,7 @@ Panel {
 
             PanelNote {
               visible: root.vault.settingsPage === ""
-              text: "Saved in ~/.config/omarchy/shell.json."
+              text: Russian.translate(Omarchy.I18n.language, "Saved in ~/.config/omarchy/shell.json.")
               color: root.dim
               font.pixelSize: Style.font.caption
             }
@@ -3189,7 +3191,7 @@ Panel {
 
             PanelButton {
               visible: !root.vault.sshAgentLoadActive
-              text: "Not now"
+              text: Russian.translate(Omarchy.I18n.language, "Not now")
               iconText: "󰅖"
               tooltipText: "Refuse this request (Esc)"
               fontSize: Style.font.caption
@@ -3232,7 +3234,7 @@ Panel {
             PanelText {
               anchors.verticalCenter: parent.verticalCenter
               width: parent.width - accountBackBtn.width - Style.space(8)
-              text: root.vault.addingAccount ? "Sign in to add another account." : "This account is signed out."
+              text: root.vault.addingAccount ? Russian.translate(Omarchy.I18n.language, "Sign in to add another account.") : Russian.translate(Omarchy.I18n.language, "This account is signed out.")
               color: root.dim
               font.pixelSize: Style.font.bodySmall
               elide: Text.ElideRight
@@ -3240,7 +3242,7 @@ Panel {
 
             PanelButton {
               id: accountBackBtn
-              text: root.vault.addingAccount && root.vault.slotBeforeAdd !== "" ? "Cancel" : "Accounts"
+              text: root.vault.addingAccount && root.vault.slotBeforeAdd !== "" ? Russian.translate(Omarchy.I18n.language, "Cancel") : Russian.translate(Omarchy.I18n.language, "Accounts")
               iconText: root.vault.addingAccount && root.vault.slotBeforeAdd !== "" ? "󰅖" : "󰀉"
               fontSize: Style.font.caption
               enabled: root.vault.canChangeAccount()
@@ -3254,7 +3256,7 @@ Panel {
             spacing: Style.space(8)
 
             PanelButton {
-              text: "Email & Password"
+              text: Russian.translate(Omarchy.I18n.language, "Email & Password")
               iconText: "󰇮"
               selected: root.vault.loginMethod === "email"
               fontSize: Style.font.caption
@@ -3266,7 +3268,7 @@ Panel {
             }
 
             PanelButton {
-              text: "API Key"
+              text: Russian.translate(Omarchy.I18n.language, "API Key")
               iconText: "󰌋"
               selected: root.vault.loginMethod === "apikey"
               fontSize: Style.font.caption
@@ -3284,7 +3286,7 @@ Panel {
             spacing: Style.space(5)
 
             PanelText {
-              text: "SERVER REGION"
+              text: Russian.translate(Omarchy.I18n.language, "SERVER REGION")
               color: root.dim
               font.pixelSize: Style.font.caption
               font.bold: true
@@ -3309,7 +3311,7 @@ Panel {
               }
 
               PanelButton {
-                text: "Custom"
+                text: Russian.translate(Omarchy.I18n.language, "Custom")
                 selected: root.vault.loginServerRegion === "custom"
                 fontSize: Style.font.caption
                 onClicked: root.vault.selectLoginServerRegion("custom")
@@ -3341,7 +3343,7 @@ Panel {
               visible: root.vault.loginCredentialsStage
               width: parent.width
               spacing: Style.space(3)
-              Text { textFormat: Text.PlainText; text: "EMAIL ADDRESS"; color: root.dim; font.family: root.fontFamily; font.pixelSize: Style.font.caption; font.bold: true }
+              Text { textFormat: Text.PlainText; text: Russian.translate(Omarchy.I18n.language, "EMAIL ADDRESS"); color: root.dim; font.family: root.fontFamily; font.pixelSize: Style.font.caption; font.bold: true }
               LineField {
                 id: emailField
                 width: parent.width
@@ -3361,14 +3363,14 @@ Panel {
               visible: root.vault.loginCredentialsStage
               width: parent.width
               spacing: Style.space(3)
-              Text { textFormat: Text.PlainText; text: "MASTER PASSWORD"; color: root.dim; font.family: root.fontFamily; font.pixelSize: Style.font.caption; font.bold: true }
+              Text { textFormat: Text.PlainText; text: Russian.translate(Omarchy.I18n.language, "MASTER PASSWORD"); color: root.dim; font.family: root.fontFamily; font.pixelSize: Style.font.caption; font.bold: true }
               Row {
                 width: parent.width
                 spacing: Style.space(6)
                 LineField {
                   id: loginPassField
                   width: parent.width - eyeBtnLogin.width - Style.space(6)
-                  placeholderText: "Master password..."
+                  placeholderText: Russian.translate(Omarchy.I18n.language, "Master password...")
                   password: !eyeBtnLogin.revealed
                   text: root.vault.loginPassword
                   onTextChanged: root.vault.loginPassword = text
@@ -3390,7 +3392,7 @@ Panel {
                   id: eyeBtnLogin
                   property bool revealed: false
                   iconText: revealed ? "󰈉" : "󰈈"
-                  tooltipText: revealed ? "Hide password" : "Show password"
+                  tooltipText: revealed ? Russian.translate(Omarchy.I18n.language, "Hide password") : Russian.translate(Omarchy.I18n.language, "Show password")
                   onClicked: revealed = !revealed
                 }
               }
@@ -3404,14 +3406,14 @@ Panel {
               spacing: Style.space(3)
 
               PanelText {
-                text: "NEW DEVICE VERIFICATION"
+                text: Russian.translate(Omarchy.I18n.language, "NEW DEVICE VERIFICATION")
                 color: Commons.Color.accent
                 font.pixelSize: Style.font.caption
                 font.bold: true
               }
 
               PanelNote {
-                text: "Bitwarden has not seen this machine before and emailed a code to "
+                text: Russian.translate(Omarchy.I18n.language, "Bitwarden has not seen this machine before and emailed a code to ")
                   + "your login address. This is asked once per device."
                 color: root.dim
                 font.pixelSize: Style.font.caption
@@ -3420,7 +3422,7 @@ Panel {
               LineField {
                 id: deviceCodeField
                 width: parent.width
-                placeholderText: "Code from your email..."
+                placeholderText: Russian.translate(Omarchy.I18n.language, "Code from your email...")
                 text: root.vault.loginDeviceCode
                 onTextChanged: root.vault.loginDeviceCode = text
                 onAccepted: root.vault.submitDeviceVerification()
@@ -3428,7 +3430,7 @@ Panel {
 
               PanelButton {
                 width: parent.width
-                text: root.vault.isLoading ? "Verifying device..." : "Verify Device & Unlock"
+                text: root.vault.isLoading ? Russian.translate(Omarchy.I18n.language, "Verifying device...") : Russian.translate(Omarchy.I18n.language, "Verify Device & Unlock")
                 iconText: root.vault.isLoading ? "󰑐" : "󰌋"
                 iconSpinning: root.vault.isLoading
                 selected: true
@@ -3442,7 +3444,7 @@ Panel {
                 spacing: Style.space(6)
 
                 PanelButton {
-                  text: "Back to credentials"
+                  text: Russian.translate(Omarchy.I18n.language, "Back to credentials")
                   iconText: "󰁍"
                   fontSize: Style.font.caption
                   onClicked: root.backToCredentials()
@@ -3450,7 +3452,7 @@ Panel {
 
                 // A real terminal can answer anything this path cannot.
                 PanelButton {
-                  text: "Use Terminal Instead"
+                  text: Russian.translate(Omarchy.I18n.language, "Use Terminal Instead")
                   iconText: "󰞷"
                   fontSize: Style.font.caption
                   onClicked: root.vault.launchTerminalLogin()
@@ -3466,7 +3468,7 @@ Panel {
               spacing: Style.space(6)
 
               PanelText {
-                text: "TWO-STEP METHOD"
+                text: Russian.translate(Omarchy.I18n.language, "TWO-STEP METHOD")
                 color: Commons.Color.accent
                 font.pixelSize: Style.font.caption
                 font.bold: true
@@ -3503,7 +3505,7 @@ Panel {
               }
 
               PanelButton {
-                text: "Back to credentials"
+                text: Russian.translate(Omarchy.I18n.language, "Back to credentials")
                 iconText: "󰁍"
                 fontSize: Style.font.caption
                 onClicked: root.backToCredentials()
@@ -3542,7 +3544,7 @@ Panel {
                 spacing: Style.space(6)
 
                 PanelButton {
-                  text: "Back to credentials"
+                  text: Russian.translate(Omarchy.I18n.language, "Back to credentials")
                   iconText: "󰁍"
                   fontSize: Style.font.caption
                   onClicked: root.backToCredentials()
@@ -3550,7 +3552,7 @@ Panel {
 
                 // The only way back to the question once remembered.
                 PanelButton {
-                  text: "Change method"
+                  text: Russian.translate(Omarchy.I18n.language, "Change method")
                   iconText: "󰑐"
                   fontSize: Style.font.caption
                   onClicked: {
@@ -3584,7 +3586,7 @@ Panel {
             Column {
               width: parent.width
               spacing: Style.space(3)
-              Text { textFormat: Text.PlainText; text: "CLIENT ID"; color: root.dim; font.family: root.fontFamily; font.pixelSize: Style.font.caption; font.bold: true }
+              Text { textFormat: Text.PlainText; text: Russian.translate(Omarchy.I18n.language, "CLIENT ID"); color: root.dim; font.family: root.fontFamily; font.pixelSize: Style.font.caption; font.bold: true }
               LineField {
                 id: apiClientIdField
                 width: parent.width
@@ -3597,11 +3599,11 @@ Panel {
             Column {
               width: parent.width
               spacing: Style.space(3)
-              Text { textFormat: Text.PlainText; text: "CLIENT SECRET"; color: root.dim; font.family: root.fontFamily; font.pixelSize: Style.font.caption; font.bold: true }
+              Text { textFormat: Text.PlainText; text: Russian.translate(Omarchy.I18n.language, "CLIENT SECRET"); color: root.dim; font.family: root.fontFamily; font.pixelSize: Style.font.caption; font.bold: true }
               LineField {
                 id: apiClientSecretField
                 width: parent.width
-                placeholderText: "Client secret string..."
+                placeholderText: Russian.translate(Omarchy.I18n.language, "Client secret string...")
                 password: true
                 inputMethodHints: Qt.ImhSensitiveData | Qt.ImhNoPredictiveText | Qt.ImhNoAutoUppercase
                 text: root.vault.loginClientSecret
@@ -3612,11 +3614,11 @@ Panel {
             Column {
               width: parent.width
               spacing: Style.space(3)
-              Text { textFormat: Text.PlainText; text: "MASTER PASSWORD"; color: root.dim; font.family: root.fontFamily; font.pixelSize: Style.font.caption; font.bold: true }
+              Text { textFormat: Text.PlainText; text: Russian.translate(Omarchy.I18n.language, "MASTER PASSWORD"); color: root.dim; font.family: root.fontFamily; font.pixelSize: Style.font.caption; font.bold: true }
               LineField {
                 id: apiMasterField
                 width: parent.width
-                placeholderText: "Master password to unlock vault..."
+                placeholderText: Russian.translate(Omarchy.I18n.language, "Master password to unlock vault...")
                 password: true
                 inputMethodHints: Qt.ImhSensitiveData | Qt.ImhNoPredictiveText | Qt.ImhNoAutoUppercase
                 text: root.vault.loginPassword
@@ -3627,7 +3629,7 @@ Panel {
 
             PanelButton {
               width: parent.width
-              text: root.vault.logoutCleanupFailed ? "Retry Logout Cleanup" : (root.vault.logoutPending ? "Finishing logout..." : (root.vault.isLoading ? "Logging in..." : "Log In with API Key"))
+              text: root.vault.logoutCleanupFailed ? "Retry Logout Cleanup" : (root.vault.logoutPending ? "Finishing logout..." : (root.vault.isLoading ? Russian.translate(Omarchy.I18n.language, "Logging in...") : Russian.translate(Omarchy.I18n.language, "Log In with API Key")))
               iconText: root.vault.logoutCleanupFailed ? "󰑐" : ((root.vault.logoutPending || root.vault.isLoading) ? "󰑐" : "󰌋")
               iconSpinning: !root.vault.logoutCleanupFailed && (root.vault.logoutPending || root.vault.isLoading)
               selected: true
@@ -3651,7 +3653,7 @@ Panel {
               anchors.verticalCenter: parent.verticalCenter
             }
             PanelButton {
-              text: root.vault.loginDeviceVerification ? "Finish in Terminal" : "Launch Terminal"
+              text: root.vault.loginDeviceVerification ? Russian.translate(Omarchy.I18n.language, "Finish in Terminal") : Russian.translate(Omarchy.I18n.language, "Launch Terminal")
               iconText: "󰞷"
               selected: root.vault.loginDeviceVerification
               accent: Commons.Color.accent
@@ -3684,7 +3686,7 @@ Panel {
             spacing: Style.space(8)
 
             PanelButton {
-              text: root.vault.accountCount > 1 ? "Switch Account" : "Add Account"
+              text: root.vault.accountCount > 1 ? Russian.translate(Omarchy.I18n.language, "Switch Account") : Russian.translate(Omarchy.I18n.language, "Add Account")
               iconText: "󰀉"
               tooltipText: root.vault.accountCount > 1
                 ? "Unlock another account; each keeps its own unlock methods"
@@ -3695,7 +3697,7 @@ Panel {
             }
 
             PanelButton {
-              text: "Log Out"
+              text: Russian.translate(Omarchy.I18n.language, "Log Out")
               iconText: "󰍃"
               tooltipText: "Sign this account out and forget its unlock methods"
               fontSize: Style.font.caption
@@ -3722,7 +3724,7 @@ Panel {
               id: searchField
               width: parent.width - quickAccessBtn.width - parent.spacing
                 - (root.vault.searchQuery ? clearSearchBtn.width + parent.spacing : 0)
-              placeholderText: "Search or filter (type: has: is:fav folder:)"
+              placeholderText: Russian.translate(Omarchy.I18n.language, "Search or filter (type: has: is:fav folder:)")
               // Bound, never assigned here: an assignment breaks the binding,
               // and a later clear (panel closed, lock) leaves old text behind.
               text: root.vault.searchQuery
@@ -3792,7 +3794,7 @@ Panel {
               id: clearSearchBtn
               visible: root.vault.searchQuery !== ""
               iconText: "󰅖"
-              tooltipText: "Clear search"
+              tooltipText: Russian.translate(Omarchy.I18n.language, "Clear search")
               fontFamily: root.fontFamily
               onClicked: root.vault.clearSearch()
             }
@@ -3890,7 +3892,7 @@ Panel {
                 Layout.fillWidth: true
                 // "Title", not "site": a page writes its own title, so this
                 // names what the title says, never a verified address.
-                text: "Matches window title: " + (root.vault.detectedContext ? root.vault.detectedContext.displayName : "active window")
+                text: Russian.translate(Omarchy.I18n.language, "Matches window title: ") + (root.vault.detectedContext ? root.vault.detectedContext.displayName : "active window")
                 color: Commons.Color.accent
                 font.pixelSize: Style.font.caption
                 font.bold: true
@@ -4278,9 +4280,9 @@ Panel {
                 // Short, like the Sends screen's. Beside the list it closes the
                 // pane, and is icon-only like the others: the pane is too
                 // narrow for their labels on one line.
-                text: root.splitView ? "" : "Back (Esc)"
+                text: root.splitView ? "" : Russian.translate(Omarchy.I18n.language, "Back (Esc)")
                 iconText: root.splitView ? "󰅖" : "󰁍"
-                tooltipText: root.splitView ? "Close (Esc)" : ""
+                tooltipText: root.splitView ? Russian.translate(Omarchy.I18n.language, "Close (Esc)") : ""
                 fontSize: Style.font.bodySmall
                 onClicked: root.vault.currentScreen = "main"
               }
@@ -4289,7 +4291,7 @@ Panel {
                 visible: Boolean(root.vault.detectedContext && root.vault.detectedContext.displayName && root.vault.detailItem && root.vault.detailItem.typeCode !== 5)
                 readonly property bool pinned: Boolean(root.vault.detailItem
                   && Model.isAssociated(root.vault.associations, root.vault.detectedContext, root.vault.detailItem.id))
-                text: root.splitView ? "" : (pinned ? "Suggested here" : "Suggest here")
+                text: root.splitView ? "" : (pinned ? Russian.translate(Omarchy.I18n.language, "Suggested here") : Russian.translate(Omarchy.I18n.language, "Suggest here"))
                 iconText: pinned ? "󰐾" : "󰐽"
                 selected: pinned
                 accent: Commons.Color.accent
@@ -4315,7 +4317,7 @@ Panel {
 
               PanelButton {
                 visible: Boolean(root.vault.detailItem && root.vault.detailItem.typeCode !== 5)
-                text: root.splitView ? "" : "Edit"
+                text: root.splitView ? "" : Russian.translate(Omarchy.I18n.language, "Edit")
                 iconText: "󰏫"
                 tooltipText: root.splitView ? "Edit (e)" : ""
                 fontSize: Style.font.bodySmall
@@ -4324,9 +4326,9 @@ Panel {
 
               PanelButton {
                 visible: Model.shareSendOptions(root.vault.detailItem).length > 0
-                text: root.splitView ? "" : "Share via Send"
+                text: root.splitView ? "" : Russian.translate(Omarchy.I18n.language, "Share via Send")
                 iconText: "󰒗"
-                tooltipText: root.splitView ? "Share via Send" : ""
+                tooltipText: root.splitView ? Russian.translate(Omarchy.I18n.language, "Share via Send") : ""
                 fontSize: Style.font.bodySmall
                 onClicked: {
                   root.vault.engagePreview()
@@ -4336,7 +4338,7 @@ Panel {
 
               PanelButton {
                 visible: Boolean(root.vault.detailItem && root.vault.detailItem.typeCode !== 5)
-                text: root.splitView ? "" : "Delete"
+                text: root.splitView ? "" : Russian.translate(Omarchy.I18n.language, "Delete")
                 iconText: "󰆴"
                 tooltipText: root.splitView ? "Delete (x)" : ""
                 accent: Commons.Color.urgent
@@ -4369,14 +4371,14 @@ Panel {
                 verticalItemAlignment: Grid.AlignVCenter
 
                 PanelText {
-                  text: "Permanently delete this item?"
+                  text: Russian.translate(Omarchy.I18n.language, "Permanently delete this item?")
                   color: root.fg
                   font.pixelSize: Style.font.bodySmall
                   font.bold: true
                 }
 
                 PanelButton {
-                  text: "Confirm Delete"
+                  text: Russian.translate(Omarchy.I18n.language, "Confirm Delete")
                   iconText: "󰆴"
                   selected: true
                   accent: Commons.Color.urgent
@@ -4385,7 +4387,7 @@ Panel {
                 }
 
                 PanelButton {
-                  text: "Cancel"
+                  text: Russian.translate(Omarchy.I18n.language, "Cancel")
                   fontSize: Style.font.caption
                   onClicked: root.vault.showDeleteConfirm = false
                 }
@@ -4410,7 +4412,7 @@ Panel {
 
                 PanelText {
                   width: parent.width
-                  text: "Share secret via Bitwarden Send?"
+                  text: Russian.translate(Omarchy.I18n.language, "Share secret via Bitwarden Send?")
                   color: root.fg
                   font.pixelSize: Style.font.bodySmall
                   font.bold: true
@@ -4445,7 +4447,7 @@ Panel {
                   }
 
                   PanelButton {
-                    text: "Cancel (Esc)"
+                    text: Russian.translate(Omarchy.I18n.language, "Cancel (Esc)")
                     fontSize: Style.font.caption
                     onClicked: root.vault.cancelShareViaSend()
                   }
@@ -4501,7 +4503,7 @@ Panel {
                       width: parent.width
 
                       PanelText {
-                        text: root.vault.detailItem ? root.vault.detailItem.name : "Loading..."
+                        text: root.vault.detailItem ? root.vault.detailItem.name : Russian.translate(Omarchy.I18n.language, "Loading...")
                         color: root.fg
                         font.pixelSize: Style.font.title
                         font.bold: true
@@ -4539,7 +4541,7 @@ Panel {
                     Row {
                       spacing: Style.space(6)
                       PanelText {
-                        text: root.vault.detailItem ? Model.itemTypeLabel(root.vault.detailItem.typeCode) : ""
+                        text: root.vault.detailItem ? Russian.translate(Omarchy.I18n.language, Model.itemTypeLabel(root.vault.detailItem.typeCode)) : ""
                         color: root.dim
                         font.pixelSize: Style.font.caption
                       }
@@ -4566,7 +4568,7 @@ Panel {
                   visible: Boolean(root.vault.detailItem && root.vault.detailItem.typeCode === 5)
                   width: parent.width
                   spacing: Style.space(4)
-                  PanelSectionHeader { text: "PUBLIC KEY" }
+                  PanelSectionHeader { text: Russian.translate(Omarchy.I18n.language, "PUBLIC KEY") }
                   ValueBox {
                     width: parent.width
                     implicitHeight: Math.max(Style.space(54), sshPublicKeyText.implicitHeight + Style.space(20))
@@ -4584,7 +4586,7 @@ Panel {
                         id: sshPublicKeyText
                         anchors.verticalCenter: parent.verticalCenter
                         width: parent.width - publicKeyActions.width - Style.space(6)
-                        text: root.vault.detailItem ? (root.vault.detailItem.publicKey || "No public key") : ""
+                        text: root.vault.detailItem ? (root.vault.detailItem.publicKey || Russian.translate(Omarchy.I18n.language, "No public key")) : ""
                         color: root.fg
                         font.pixelSize: Style.font.caption
                         wrapMode: Text.WrapAnywhere
@@ -4623,7 +4625,7 @@ Panel {
                         id: fingerprintText
                         anchors.verticalCenter: parent.verticalCenter
                         width: parent.width - fingerprintActions.width - Style.space(6)
-                        text: "Fingerprint: " + (root.vault.detailItem ? root.vault.detailItem.fingerprint : "")
+                        text: Russian.translate(Omarchy.I18n.language, "Fingerprint: ") + (root.vault.detailItem ? root.vault.detailItem.fingerprint : "")
                         color: root.dim
                         font.pixelSize: Style.font.caption
                         wrapMode: Text.WrapAnywhere
@@ -4652,7 +4654,7 @@ Panel {
                 // FIELD: Username
                 VaultField {
                   visible: root.vault.detailIsLoginLike && Boolean(root.vault.detailItem) && root.vault.detailItem.username !== ""
-                  label: "Username / Email"
+                  label: Russian.translate(Omarchy.I18n.language, "Username / Email")
                   copyLabel: "Username"
                   shortcutHint: "u"
                   copyIcon: ""
@@ -4667,7 +4669,7 @@ Panel {
                   width: parent.width
                   spacing: Style.space(4)
 
-                  PanelSectionHeader { text: "PASSWORD" }
+                  PanelSectionHeader { text: Russian.translate(Omarchy.I18n.language, "PASSWORD") }
 
                   ValueBox {
                     width: parent.width
@@ -4734,7 +4736,7 @@ Panel {
 
                   RowLayout {
                     width: parent.width
-                    PanelSectionHeader { text: "VERIFICATION CODE (TOTP)" }
+                    PanelSectionHeader { text: Russian.translate(Omarchy.I18n.language, "VERIFICATION CODE (TOTP)") }
                     Item { Layout.fillWidth: true }
                     PanelText {
                       text: root.vault.totpSecRemaining + "s"
@@ -4816,7 +4818,7 @@ Panel {
                   width: parent.width
                   spacing: Style.space(4)
 
-                  PanelSectionHeader { text: "WEBSITE" }
+                  PanelSectionHeader { text: Russian.translate(Omarchy.I18n.language, "WEBSITE") }
 
                   Repeater {
                     model: root.vault.detailItem ? root.vault.detailItem.uris : []
@@ -4886,7 +4888,7 @@ Panel {
                   RowLayout {
                     width: parent.width
                     spacing: Style.space(6)
-                    PanelSectionHeader { text: "ATTACHMENTS" }
+                    PanelSectionHeader { text: Russian.translate(Omarchy.I18n.language, "ATTACHMENTS") }
                     Item { Layout.fillWidth: true }
                     PanelActionButton {
                       visible: Boolean(root.vault.detailItem && root.vault.detailItem.attachments
@@ -4937,7 +4939,7 @@ Panel {
                         PanelText {
                           id: attachmentStatus
                           anchors.verticalCenter: parent.verticalCenter
-                          text: busy ? "Saving..." : queued ? "Queued" : modelData.sizeName
+                          text: busy ? Russian.translate(Omarchy.I18n.language, "Saving...") : queued ? Russian.translate(Omarchy.I18n.language, "Queued") : modelData.sizeName
                           color: root.dim
                           font.pixelSize: Style.font.caption
                         }
@@ -4990,7 +4992,7 @@ Panel {
 
                   RowLayout {
                     width: parent.width
-                    PanelSectionHeader { text: "NOTES" }
+                    PanelSectionHeader { text: Russian.translate(Omarchy.I18n.language, "NOTES") }
                     Item { Layout.fillWidth: true }
                     PanelActionButton {
                       iconText: root.vault.isFieldRevealed("notes") ? "󰈉" : "󰈈"
@@ -5037,7 +5039,7 @@ Panel {
                 // Expiry shown as one value.
                 VaultField {
                   visible: root.vault.detailIsCard
-                  label: "Cardholder Name"
+                  label: Russian.translate(Omarchy.I18n.language, "Cardholder Name")
                   value: root.vault.detailCard ? root.vault.detailCard.cardholderName : ""
                   onCopyRequested: root.vault.copyToClipboard(root.vault.detailCard ? root.vault.detailCard.cardholderName : "", "Cardholder name", "", "cardholderName")
                   copied: root.vault.isCopied("cardholderName")
@@ -5045,7 +5047,7 @@ Panel {
 
                 VaultField {
                   visible: root.vault.detailIsCard
-                  label: "Brand"
+                  label: Russian.translate(Omarchy.I18n.language, "Brand")
                   value: root.vault.detailCard ? root.vault.detailCard.brand : ""
                   onCopyRequested: root.vault.copyToClipboard(root.vault.detailCard ? root.vault.detailCard.brand : "", "Brand", "", "brand")
                   copied: root.vault.isCopied("brand")
@@ -5053,7 +5055,7 @@ Panel {
 
                 VaultField {
                   visible: root.vault.detailIsCard
-                  label: "Card Number"
+                  label: Russian.translate(Omarchy.I18n.language, "Card Number")
                   copyLabel: "Card number"
                   shortcutHint: "n / Enter"
                   revealHint: "v"
@@ -5068,7 +5070,7 @@ Panel {
 
                 VaultField {
                   visible: root.vault.detailIsCard
-                  label: "Expires"
+                  label: Russian.translate(Omarchy.I18n.language, "Expires")
                   value: root.vault.detailCardExpiry
                   onCopyRequested: root.vault.copyToClipboard(root.vault.detailCardExpiry, "Expiry", "", "expiry")
                   copied: root.vault.isCopied("expiry")
@@ -5076,7 +5078,7 @@ Panel {
 
                 VaultField {
                   visible: root.vault.detailIsCard
-                  label: "Security Code"
+                  label: Russian.translate(Omarchy.I18n.language, "Security Code")
                   copyLabel: "Security code"
                   shortcutHint: "k"
                   sensitive: true
@@ -5094,7 +5096,7 @@ Panel {
                 // Every field is declared; DetailField hides the empty ones.
                 VaultField {
                   visible: root.vault.detailIsIdentity
-                  label: "Name"
+                  label: Russian.translate(Omarchy.I18n.language, "Name")
                   value: root.vault.detailIdentityName
                   onCopyRequested: root.vault.copyToClipboard(root.vault.detailIdentityName, "Name", "", "name")
                   copied: root.vault.isCopied("name")
@@ -5102,7 +5104,7 @@ Panel {
 
                 VaultField {
                   visible: root.vault.detailIsIdentity
-                  label: "Username"
+                  label: Russian.translate(Omarchy.I18n.language, "Username")
                   shortcutHint: "u"
                   value: root.vault.detailIdentity ? root.vault.detailIdentity.username : ""
                   onCopyRequested: root.vault.copyToClipboard(root.vault.detailIdentity ? root.vault.detailIdentity.username : "", "Username", "", "username")
@@ -5111,7 +5113,7 @@ Panel {
 
                 VaultField {
                   visible: root.vault.detailIsIdentity
-                  label: "Company"
+                  label: Russian.translate(Omarchy.I18n.language, "Company")
                   value: root.vault.detailIdentity ? root.vault.detailIdentity.company : ""
                   onCopyRequested: root.vault.copyToClipboard(root.vault.detailIdentity ? root.vault.detailIdentity.company : "", "Company", "", "company")
                   copied: root.vault.isCopied("company")
@@ -5119,7 +5121,7 @@ Panel {
 
                 VaultField {
                   visible: root.vault.detailIsIdentity
-                  label: "Email"
+                  label: Russian.translate(Omarchy.I18n.language, "Email")
                   shortcutHint: "c"
                   value: root.vault.detailIdentity ? root.vault.detailIdentity.email : ""
                   onCopyRequested: root.vault.copyToClipboard(root.vault.detailIdentity ? root.vault.detailIdentity.email : "", "Email", "", "email")
@@ -5128,7 +5130,7 @@ Panel {
 
                 VaultField {
                   visible: root.vault.detailIsIdentity
-                  label: "Phone"
+                  label: Russian.translate(Omarchy.I18n.language, "Phone")
                   value: root.vault.detailIdentity ? root.vault.detailIdentity.phone : ""
                   onCopyRequested: root.vault.copyToClipboard(root.vault.detailIdentity ? root.vault.detailIdentity.phone : "", "Phone", "", "phone")
                   copied: root.vault.isCopied("phone")
@@ -5137,7 +5139,7 @@ Panel {
                 // Masked like a password (and unlike one, not rotatable).
                 VaultField {
                   visible: root.vault.detailIsIdentity
-                  label: "Social Security Number"
+                  label: Russian.translate(Omarchy.I18n.language, "Social Security Number")
                   copyLabel: "SSN"
                   sensitive: true
                   revealed: root.vault.isFieldRevealed("ssn")
@@ -5150,7 +5152,7 @@ Panel {
 
                 VaultField {
                   visible: root.vault.detailIsIdentity
-                  label: "Passport Number"
+                  label: Russian.translate(Omarchy.I18n.language, "Passport Number")
                   copyLabel: "Passport number"
                   sensitive: true
                   revealed: root.vault.isFieldRevealed("passportNumber")
@@ -5163,7 +5165,7 @@ Panel {
 
                 VaultField {
                   visible: root.vault.detailIsIdentity
-                  label: "License Number"
+                  label: Russian.translate(Omarchy.I18n.language, "License Number")
                   copyLabel: "License number"
                   sensitive: true
                   revealed: root.vault.isFieldRevealed("licenseNumber")
@@ -5176,7 +5178,7 @@ Panel {
 
                 PanelSectionHeader {
                   visible: root.vault.detailIsIdentity && root.vault.detailIdentityAddress !== ""
-                  text: "ADDRESS"
+                  text: Russian.translate(Omarchy.I18n.language, "ADDRESS")
                 }
 
                 // One block, not seven rows. An address is copied as an address.
@@ -5223,7 +5225,7 @@ Panel {
                   width: parent.width
                   spacing: Style.space(8)
 
-                  PanelSectionHeader { text: "CUSTOM FIELDS" }
+                  PanelSectionHeader { text: Russian.translate(Omarchy.I18n.language, "CUSTOM FIELDS") }
 
                   Repeater {
                     id: customFieldRepeater
@@ -5283,7 +5285,7 @@ Panel {
               PanelText {
                 width: parent.width
                 horizontalAlignment: Text.AlignHCenter
-                text: "No item selected"
+                text: Russian.translate(Omarchy.I18n.language, "No item selected")
                 color: root.fg
                 font.pixelSize: Style.font.body
                 font.bold: true
@@ -5291,7 +5293,7 @@ Panel {
 
               PanelNote {
                 horizontalAlignment: Text.AlignHCenter
-                text: "The highlighted item's details show here."
+                text: Russian.translate(Omarchy.I18n.language, "The highlighted item's details show here.")
                 color: root.dim
                 font.pixelSize: Style.font.caption
               }
@@ -5343,7 +5345,7 @@ Panel {
 
               PanelText {
                 anchors.verticalCenter: parent.verticalCenter
-                text: root.vault.openFilterGroup === "folders" ? "FOLDERS"
+                text: root.vault.openFilterGroup === "folders" ? Russian.translate(Omarchy.I18n.language, "FOLDERS")
                     : root.vault.openFilterGroup === "organizations" ? "ORGANIZATIONS"
                     : "TYPES"
                 color: Commons.Color.accent
@@ -5505,7 +5507,7 @@ Panel {
             spacing: Style.space(8)
 
             PanelButton {
-              text: "Back (Esc)"
+              text: Russian.translate(Omarchy.I18n.language, "Back (Esc)")
               iconText: "󰁍"
               fontSize: Style.font.bodySmall
               onClicked: root.vault.closeHistory()
@@ -5567,14 +5569,14 @@ Panel {
 
                       PanelActionButton {
                         iconText: root.vault.isFieldRevealed(historyEntry.revealKey) ? "󰈉" : "󰈈"
-                        tooltipText: root.vault.isFieldRevealed(historyEntry.revealKey) ? "Hide password" : "Reveal password"
+                        tooltipText: root.vault.isFieldRevealed(historyEntry.revealKey) ? Russian.translate(Omarchy.I18n.language, "Hide password") : "Reveal password"
                         fontFamily: root.fontFamily
                         onClicked: root.toggleProtectedReveal(historyEntry.revealKey)
                       }
 
                       PanelActionButton {
                         iconText: "󰌆"
-                        tooltipText: "Copy password"
+                        tooltipText: Russian.translate(Omarchy.I18n.language, "Copy password")
                         fontFamily: root.fontFamily
                         onClicked: root.copyDetailSecret(historyEntry.revealKey, "Previous password")
                       }
@@ -5599,7 +5601,7 @@ Panel {
             spacing: Style.space(8)
 
             PanelButton {
-              text: "Cancel (Esc)"
+              text: Russian.translate(Omarchy.I18n.language, "Cancel (Esc)")
               iconText: "󰁍"
               fontSize: Style.font.bodySmall
               onClicked: root.vault.currentScreen = root.vault.formIsEditing ? "detail" : "main"
@@ -5609,7 +5611,7 @@ Panel {
 
             PanelText {
               Layout.alignment: Qt.AlignVCenter
-              text: root.vault.formIsEditing ? "Edit Item" : "New Vault Item"
+              text: root.vault.formIsEditing ? Russian.translate(Omarchy.I18n.language, "Edit Item") : "New Vault Item"
               color: root.fg
               font.pixelSize: Style.font.title
               font.bold: true
@@ -5643,7 +5645,7 @@ Panel {
                 spacing: Style.space(8)
 
                 PanelButton {
-                  text: "Login"
+                  text: Russian.translate(Omarchy.I18n.language, "Login")
                   iconText: "󰌋"
                   selected: root.vault.formTypeCode === 1
                   fontSize: Style.font.caption
@@ -5651,14 +5653,14 @@ Panel {
                 }
 
                 PanelButton {
-                  text: "Secure Note"
+                  text: Russian.translate(Omarchy.I18n.language, "Secure Note")
                   iconText: "󰈙"
                   selected: root.vault.formTypeCode === 2
                   fontSize: Style.font.caption
                   onClicked: root.vault.changeFormType(2)
                 }
                 PanelButton {
-                  text: "Card"
+                  text: Russian.translate(Omarchy.I18n.language, "Card")
                   iconText: "󰿯"
                   selected: root.vault.formTypeCode === 3
                   fontSize: Style.font.caption
@@ -5666,7 +5668,7 @@ Panel {
                 }
 
                 PanelButton {
-                  text: "Identity"
+                  text: Russian.translate(Omarchy.I18n.language, "Identity")
                   iconText: ""
                   selected: root.vault.formTypeCode === 4
                   fontSize: Style.font.caption
@@ -5678,7 +5680,7 @@ Panel {
               Column {
                 width: parent.width
                 spacing: Style.space(3)
-                Text { textFormat: Text.PlainText; text: "TITLE / NAME *"; color: root.dim; font.family: root.fontFamily; font.pixelSize: Style.font.caption; font.bold: true }
+                Text { textFormat: Text.PlainText; text: Russian.translate(Omarchy.I18n.language, "TITLE / NAME *"); color: root.dim; font.family: root.fontFamily; font.pixelSize: Style.font.caption; font.bold: true }
                 LineField {
                   id: formNameField
                   width: parent.width
@@ -5692,7 +5694,7 @@ Panel {
               Column {
                 width: parent.width
                 spacing: Style.space(3)
-                Text { textFormat: Text.PlainText; text: "FOLDER"; color: root.dim; font.family: root.fontFamily; font.pixelSize: Style.font.caption; font.bold: true }
+                Text { textFormat: Text.PlainText; text: Russian.translate(Omarchy.I18n.language, "FOLDER"); color: root.dim; font.family: root.fontFamily; font.pixelSize: Style.font.caption; font.bold: true }
 
                 PanelButton {
                   width: parent.width
@@ -5719,7 +5721,7 @@ Panel {
 
                     PickerRow {
                       width: parent.width
-                      label: "No Folder"
+                      label: Russian.translate(Omarchy.I18n.language, "No Folder")
                       glyph: "\u{F0256}"
                       picked: !root.vault.formFolderId
                       onActivated: root.vault.setFormFolder("")
@@ -5746,7 +5748,7 @@ Panel {
 
                   LineField {
                     width: parent.width - Style.space(96)
-                    placeholderText: "New folder name..."
+                    placeholderText: Russian.translate(Omarchy.I18n.language, "New folder name...")
                     text: root.vault.newFolderName
                     onTextChanged: root.vault.newFolderName = text
                     // Enter adds the folder; it does not save the item.
@@ -5756,7 +5758,7 @@ Panel {
                   }
 
                   PanelButton {
-                    text: root.vault.creatingFolder ? "Adding..." : "Add"
+                    text: root.vault.creatingFolder ? "Adding..." : Russian.translate(Omarchy.I18n.language, "Add")
                     iconText: root.vault.creatingFolder ? "\u{F0450}" : "\u{F0415}"
                     iconSpinning: root.vault.creatingFolder
                     fontSize: Style.font.caption
@@ -5771,7 +5773,7 @@ Panel {
                 visible: root.vault.organizations.length > 0
                 width: parent.width
                 spacing: Style.space(3)
-                Text { textFormat: Text.PlainText; text: "ORGANIZATION"; color: root.dim; font.family: root.fontFamily; font.pixelSize: Style.font.caption; font.bold: true }
+                Text { textFormat: Text.PlainText; text: Russian.translate(Omarchy.I18n.language, "ORGANIZATION"); color: root.dim; font.family: root.fontFamily; font.pixelSize: Style.font.caption; font.bold: true }
 
                 PanelButton {
                   width: parent.width
@@ -5798,7 +5800,7 @@ Panel {
 
                     PickerRow {
                       width: parent.width
-                      label: "My Vault"
+                      label: Russian.translate(Omarchy.I18n.language, "My Vault")
                       glyph: "\u{F0004}"
                       picked: !root.vault.formOrgId || root.vault.formOrgId === "personal"
                       onActivated: root.vault.setFormOrganization("")
@@ -5830,7 +5832,7 @@ Panel {
                     width: parent.width
                     spacing: Style.space(6)
                     PanelText {
-                      text: "COLLECTIONS"
+                      text: Russian.translate(Omarchy.I18n.language, "COLLECTIONS")
                       color: root.vault.formCollectionIds.length === 0 ? root.urgent : root.dim
                       font.pixelSize: Style.font.caption
                       font.bold: true
@@ -5859,7 +5861,7 @@ Panel {
 
                       PanelNote {
                         visible: !root.vault.formCollectionsLoading && root.vault.formCollections.length === 0
-                        text: "No collections available in this organization."
+                        text: Russian.translate(Omarchy.I18n.language, "No collections available in this organization.")
                         color: root.dim
                         font.pixelSize: Style.font.caption
                       }
@@ -5885,7 +5887,7 @@ Panel {
               // FIELD: Username (Login only)
               FormLine {
                 visible: root.vault.formTypeCode === 1
-                label: "USERNAME / EMAIL"
+                label: Russian.translate(Omarchy.I18n.language, "USERNAME / EMAIL")
                 placeholderText: "username or email address..."
                 text: root.vault.formUsername
                 onTextChanged: root.vault.formUsername = text
@@ -5898,11 +5900,11 @@ Panel {
                 spacing: Style.space(3)
                 RowLayout {
                   width: parent.width
-                  Text { textFormat: Text.PlainText; text: "PASSWORD"; color: root.dim; font.family: root.fontFamily; font.pixelSize: Style.font.caption; font.bold: true }
+                  Text { textFormat: Text.PlainText; text: Russian.translate(Omarchy.I18n.language, "PASSWORD"); color: root.dim; font.family: root.fontFamily; font.pixelSize: Style.font.caption; font.bold: true }
                   Item { Layout.fillWidth: true }
                   // Opens the generator, which fills this field and returns.
                   PanelButton {
-                    text: "Generate..."
+                    text: Russian.translate(Omarchy.I18n.language, "Generate...")
                     iconText: "󰌆"
                     fontSize: Style.font.caption
                     onClicked: root.vault.openGenerator()
@@ -5914,7 +5916,7 @@ Panel {
                   LineField {
                     id: formPassField
                     width: parent.width - eyeBtnForm.width - Style.space(6)
-                    placeholderText: "Password..."
+                    placeholderText: Russian.translate(Omarchy.I18n.language, "Password...")
                     password: !root.vault.formPasswordRevealed
                     inputMethodHints: Qt.ImhSensitiveData | Qt.ImhNoPredictiveText | Qt.ImhNoAutoUppercase
                     text: root.vault.formPassword
@@ -5923,7 +5925,7 @@ Panel {
                   PanelButton {
                     id: eyeBtnForm
                     iconText: root.vault.formPasswordRevealed ? "󰈉" : "󰈈"
-                    tooltipText: root.vault.formPasswordRevealed ? "Hide password" : "Show password"
+                    tooltipText: root.vault.formPasswordRevealed ? Russian.translate(Omarchy.I18n.language, "Hide password") : Russian.translate(Omarchy.I18n.language, "Show password")
                     onClicked: root.vault.formPasswordRevealed = !root.vault.formPasswordRevealed
                   }
                 }
@@ -5932,7 +5934,7 @@ Panel {
               // FIELD: TOTP Authenticator Key (Login only)
               FormSecret {
                 visible: root.vault.formTypeCode === 1
-                label: "AUTHENTICATOR KEY (TOTP SECRET)"
+                label: Russian.translate(Omarchy.I18n.language, "AUTHENTICATOR KEY (TOTP SECRET)")
                 placeholderText: "e.g. JBSWY3DPEHPK3PXP (optional)..."
                 text: root.vault.formTotp
                 onTextChanged: root.vault.formTotp = text
@@ -5941,7 +5943,7 @@ Panel {
               // FIELD: Website URL (Login only)
               FormLine {
                 visible: root.vault.formTypeCode === 1
-                label: "WEBSITE URL"
+                label: Russian.translate(Omarchy.I18n.language, "WEBSITE URL")
                 placeholderText: "https://example.com/login..."
                 text: root.vault.formUri
                 onTextChanged: root.vault.formUri = text
@@ -5953,42 +5955,42 @@ Panel {
               // Expiry as two boxes here: the vault stores two values.
               FormLine {
                 visible: root.vault.formTypeCode === 3
-                label: "CARDHOLDER NAME"
-                placeholderText: "Name as printed on the card"
+                label: Russian.translate(Omarchy.I18n.language, "CARDHOLDER NAME")
+                placeholderText: Russian.translate(Omarchy.I18n.language, "Name as printed on the card")
                 text: root.vault.formCardholderName
                 onTextChanged: root.vault.formCardholderName = text
               }
               FormLine {
                 visible: root.vault.formTypeCode === 3
-                label: "BRAND"
+                label: Russian.translate(Omarchy.I18n.language, "BRAND")
                 placeholderText: "Visa, Mastercard, Amex..."
                 text: root.vault.formCardBrand
                 onTextChanged: root.vault.formCardBrand = text
               }
               FormSecret {
                 visible: root.vault.formTypeCode === 3
-                label: "CARD NUMBER"
+                label: Russian.translate(Omarchy.I18n.language, "CARD NUMBER")
                 placeholderText: "1234 5678 9012 3456"
                 text: root.vault.formCardNumber
                 onTextChanged: root.vault.formCardNumber = text
               }
               FormLine {
                 visible: root.vault.formTypeCode === 3
-                label: "EXPIRY MONTH"
-                placeholderText: "MM"
+                label: Russian.translate(Omarchy.I18n.language, "EXPIRY MONTH")
+                placeholderText: Russian.translate(Omarchy.I18n.language, "MM")
                 text: root.vault.formCardExpMonth
                 onTextChanged: root.vault.formCardExpMonth = text
               }
               FormLine {
                 visible: root.vault.formTypeCode === 3
-                label: "EXPIRY YEAR"
-                placeholderText: "YYYY"
+                label: Russian.translate(Omarchy.I18n.language, "EXPIRY YEAR")
+                placeholderText: Russian.translate(Omarchy.I18n.language, "YYYY")
                 text: root.vault.formCardExpYear
                 onTextChanged: root.vault.formCardExpYear = text
               }
               FormSecret {
                 visible: root.vault.formTypeCode === 3
-                label: "SECURITY CODE"
+                label: Russian.translate(Omarchy.I18n.language, "SECURITY CODE")
                 placeholderText: "CVV / CVC"
                 text: root.vault.formCardCode
                 onTextChanged: root.vault.formCardCode = text
@@ -5999,111 +6001,111 @@ Panel {
               // -----------------------------------------------------------
               FormLine {
                 visible: root.vault.formTypeCode === 4
-                label: "TITLE"
-                placeholderText: "Mr, Ms, Dr..."
+                label: Russian.translate(Omarchy.I18n.language, "TITLE")
+                placeholderText: Russian.translate(Omarchy.I18n.language, "Mr, Ms, Dr...")
                 text: root.vault.formIdTitle
                 onTextChanged: root.vault.formIdTitle = text
               }
               FormLine {
                 visible: root.vault.formTypeCode === 4
-                label: "FIRST NAME"
+                label: Russian.translate(Omarchy.I18n.language, "FIRST NAME")
                 text: root.vault.formIdFirstName
                 onTextChanged: root.vault.formIdFirstName = text
               }
               FormLine {
                 visible: root.vault.formTypeCode === 4
-                label: "MIDDLE NAME"
+                label: Russian.translate(Omarchy.I18n.language, "MIDDLE NAME")
                 text: root.vault.formIdMiddleName
                 onTextChanged: root.vault.formIdMiddleName = text
               }
               FormLine {
                 visible: root.vault.formTypeCode === 4
-                label: "LAST NAME"
+                label: Russian.translate(Omarchy.I18n.language, "LAST NAME")
                 text: root.vault.formIdLastName
                 onTextChanged: root.vault.formIdLastName = text
               }
               FormLine {
                 visible: root.vault.formTypeCode === 4
-                label: "USERNAME"
+                label: Russian.translate(Omarchy.I18n.language, "USERNAME")
                 text: root.vault.formIdUsername
                 onTextChanged: root.vault.formIdUsername = text
               }
               FormLine {
                 visible: root.vault.formTypeCode === 4
-                label: "COMPANY"
+                label: Russian.translate(Omarchy.I18n.language, "COMPANY")
                 text: root.vault.formIdCompany
                 onTextChanged: root.vault.formIdCompany = text
               }
               FormLine {
                 visible: root.vault.formTypeCode === 4
-                label: "EMAIL"
+                label: Russian.translate(Omarchy.I18n.language, "EMAIL")
                 placeholderText: "name@example.com"
                 text: root.vault.formIdEmail
                 onTextChanged: root.vault.formIdEmail = text
               }
               FormLine {
                 visible: root.vault.formTypeCode === 4
-                label: "PHONE"
+                label: Russian.translate(Omarchy.I18n.language, "PHONE")
                 text: root.vault.formIdPhone
                 onTextChanged: root.vault.formIdPhone = text
               }
               FormSecret {
                 visible: root.vault.formTypeCode === 4
-                label: "SOCIAL SECURITY NUMBER"
+                label: Russian.translate(Omarchy.I18n.language, "SOCIAL SECURITY NUMBER")
                 text: root.vault.formIdSsn
                 onTextChanged: root.vault.formIdSsn = text
               }
               FormSecret {
                 visible: root.vault.formTypeCode === 4
-                label: "PASSPORT NUMBER"
+                label: Russian.translate(Omarchy.I18n.language, "PASSPORT NUMBER")
                 text: root.vault.formIdPassport
                 onTextChanged: root.vault.formIdPassport = text
               }
               FormSecret {
                 visible: root.vault.formTypeCode === 4
-                label: "LICENSE NUMBER"
+                label: Russian.translate(Omarchy.I18n.language, "LICENSE NUMBER")
                 text: root.vault.formIdLicense
                 onTextChanged: root.vault.formIdLicense = text
               }
               FormLine {
                 visible: root.vault.formTypeCode === 4
-                label: "ADDRESS LINE 1"
+                label: Russian.translate(Omarchy.I18n.language, "ADDRESS LINE 1")
                 text: root.vault.formIdAddress1
                 onTextChanged: root.vault.formIdAddress1 = text
               }
               FormLine {
                 visible: root.vault.formTypeCode === 4
-                label: "ADDRESS LINE 2"
+                label: Russian.translate(Omarchy.I18n.language, "ADDRESS LINE 2")
                 text: root.vault.formIdAddress2
                 onTextChanged: root.vault.formIdAddress2 = text
               }
               FormLine {
                 visible: root.vault.formTypeCode === 4
-                label: "ADDRESS LINE 3"
+                label: Russian.translate(Omarchy.I18n.language, "ADDRESS LINE 3")
                 text: root.vault.formIdAddress3
                 onTextChanged: root.vault.formIdAddress3 = text
               }
               FormLine {
                 visible: root.vault.formTypeCode === 4
-                label: "CITY / TOWN"
+                label: Russian.translate(Omarchy.I18n.language, "CITY / TOWN")
                 text: root.vault.formIdCity
                 onTextChanged: root.vault.formIdCity = text
               }
               FormLine {
                 visible: root.vault.formTypeCode === 4
-                label: "STATE / COUNTY"
+                label: Russian.translate(Omarchy.I18n.language, "STATE / COUNTY")
                 text: root.vault.formIdState
                 onTextChanged: root.vault.formIdState = text
               }
               FormLine {
                 visible: root.vault.formTypeCode === 4
-                label: "POSTAL CODE"
+                label: Russian.translate(Omarchy.I18n.language, "POSTAL CODE")
                 text: root.vault.formIdPostalCode
                 onTextChanged: root.vault.formIdPostalCode = text
               }
               FormLine {
                 visible: root.vault.formTypeCode === 4
-                label: "COUNTRY"
+                label: Russian.translate(Omarchy.I18n.language, "COUNTRY")
                 text: root.vault.formIdCountry
                 onTextChanged: root.vault.formIdCountry = text
               }
@@ -6116,8 +6118,8 @@ Panel {
 
               // FIELD: Notes
               FormLine {
-                label: "NOTES"
-                placeholderText: "Additional secure notes..."
+                label: Russian.translate(Omarchy.I18n.language, "NOTES")
+                placeholderText: Russian.translate(Omarchy.I18n.language, "Additional secure notes...")
                 text: root.vault.formNotes
                 onTextChanged: root.vault.formNotes = text
               }
@@ -6311,7 +6313,7 @@ Panel {
             LineField {
               id: paletteField
               width: parent.width
-              placeholderText: "Type to filter actions..."
+              placeholderText: Russian.translate(Omarchy.I18n.language, "Type to filter actions...")
               text: actionPalette.query
               onTextChanged: actionPalette.query = text
               onAccepted: actionPalette.runAt(actionPalette.cursor)
@@ -6396,7 +6398,7 @@ Panel {
 
             PanelText {
               width: parent.width
-              text: "Enter runs  ·  ↑↓ moves  ·  Esc closes"
+              text: Russian.translate(Omarchy.I18n.language, "Enter runs  ·  ↑↓ moves  ·  Esc closes")
               color: root.dim
               font.pixelSize: Style.font.caption
             }

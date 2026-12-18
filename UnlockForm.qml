@@ -2,6 +2,8 @@ import QtQuick
 import qs.Commons
 import qs.Commons as Commons
 import qs.Ui
+import qs.Commons as Omarchy
+import "Russian.js" as Russian
 
 // The lock-screen unlock controls (FIDO2, fingerprint, PIN, master password),
 // shared by the panel lock screen and the SSH unlock popup.
@@ -201,9 +203,9 @@ Column {
     FormText {
       anchors.horizontalCenter: parent.horizontalCenter
       text: form.vault.status === "unlocked"
-        ? "Loading SSH keys"
-        : (form.method === "password" ? "Enter Master Password"
-          : (form.method === "pin" ? "Enter PIN" : "Unlock Vault"))
+        ? Russian.translate(Omarchy.I18n.language, "Loading SSH keys")
+        : (form.method === "password" ? Russian.translate(Omarchy.I18n.language, "Enter Master Password")
+          : (form.method === "pin" ? Russian.translate(Omarchy.I18n.language, "Enter PIN") : Russian.translate(Omarchy.I18n.language, "Unlock Vault")))
       color: form.panel.fg
       font.pixelSize: Style.font.title
       font.bold: true
@@ -323,7 +325,7 @@ Column {
     LineField {
       id: pinField
       width: parent.width
-      placeholderText: "Enter your PIN..."
+      placeholderText: Russian.translate(Omarchy.I18n.language, "Enter your PIN...")
       password: true
       inputMethodHints: Qt.ImhSensitiveData | Qt.ImhNoPredictiveText | Qt.ImhNoAutoUppercase
       text: form.vault.pinEntry
@@ -351,7 +353,7 @@ Column {
     LineField {
       id: passwordField
       width: parent.width - eyeBtnUnlock.width - Style.space(8)
-      placeholderText: "Master password..."
+      placeholderText: Russian.translate(Omarchy.I18n.language, "Master password...")
       password: !eyeBtnUnlock.revealed
       inputMethodHints: Qt.ImhSensitiveData | Qt.ImhNoPredictiveText | Qt.ImhNoAutoUppercase
       text: form.vault.masterPassword
@@ -365,7 +367,7 @@ Column {
       id: eyeBtnUnlock
       property bool revealed: false
       iconText: revealed ? "󰈉" : "󰈈"
-      tooltipText: revealed ? "Hide password" : "Show password"
+      tooltipText: revealed ? Russian.translate(Omarchy.I18n.language, "Hide password") : Russian.translate(Omarchy.I18n.language, "Show password")
       fontFamily: form.panel.fontFamily
       focusable: form.buttonsFocusable
       onClicked: revealed = !revealed
@@ -414,7 +416,7 @@ Column {
   Button {
     visible: form.fieldsOffered && form.pinentryOffered && String(form.vault.pinentryNotice || "") !== ""
     width: parent.width
-    text: "Type it here instead"
+    text: Russian.translate(Omarchy.I18n.language, "Type it here instead")
     iconText: "󰌌"
     fontFamily: form.panel.fontFamily
     focusable: form.buttonsFocusable
@@ -428,9 +430,9 @@ Column {
   Button {
     visible: form.fieldsOffered && form.method !== "fingerprint" && form.method !== "fido"
     width: parent.width
-    text: form.busy ? (form.method === "pin" ? "Checking..." : "Unlocking...")
-      : (form.waitingForHelper ? "Waiting for the vault helper..."
-        : (form.canSubmit ? "Unlock Vault" : "Checking vault status..."))
+    text: form.busy ? (form.method === "pin" ? Russian.translate(Omarchy.I18n.language, "Checking...") : Russian.translate(Omarchy.I18n.language, "Unlocking..."))
+      : (form.waitingForHelper ? Russian.translate(Omarchy.I18n.language, "Waiting for the vault helper...")
+        : (form.canSubmit ? Russian.translate(Omarchy.I18n.language, "Unlock Vault") : Russian.translate(Omarchy.I18n.language, "Checking vault status...")))
     iconText: form.busy || !form.canSubmit || form.waitingForHelper ? "󰑐" : "󰌋"
     iconSpinning: form.busy || !form.canSubmit || form.waitingForHelper
     selected: true
