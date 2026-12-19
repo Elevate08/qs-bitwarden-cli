@@ -214,6 +214,10 @@ jobs:
               continue
             fi
             title="[Verify]: $plugin_id $tag"
+            # The standard-installation box stays unticked: vault access needs
+            # the separately installed Bitwarden CLI, so the listing is manual
+            # (#18800). The form keeps the heading; an update request only
+            # requires the verification acknowledgment.
             body="$(cat <<EOF
           ### Verification action
 
@@ -237,7 +241,7 @@ jobs:
 
           ### Standard installation acknowledgment
 
-          - [x] I confirm that this listed root plugin supports the standard Omarchy installation path and does not require manual setup.
+          - [ ] I confirm that this listed root plugin supports the standard Omarchy installation path and does not require manual setup.
           EOF
           )"
             if [ -n "$number" ]; then
