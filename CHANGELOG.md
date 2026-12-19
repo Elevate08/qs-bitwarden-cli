@@ -2,6 +2,17 @@
 
 ## [Unreleased]
 
+## [2.0.2] - 2026-12-18
+
+### Changed
+
+- **The marketplace request no longer claims standard installation.** The
+  release workflow's marketplace verification request ticked "supports the
+  standard Omarchy installation path and does not require manual setup",
+  though vault access needs the separately installed Bitwarden CLI. It now
+  leaves that box unticked, and the listing is to be marked as manual setup.
+  The plugin itself is unchanged.
+
 ## [2.0.1] - 2026-12-17
 
 ### Changed
