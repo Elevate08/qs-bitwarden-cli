@@ -5,7 +5,7 @@
 //
 //   node tests/ssh-agent-ui.test.js
 
-const { createSuite, loadModule, read, readPluginSource, repoRoot } = require("./harness")
+const { sourceText, createSuite, loadModule, read, readPluginSource, repoRoot } = require("./harness")
 const fs = require("fs")
 const path = require("path")
 
@@ -239,7 +239,7 @@ eq("and no destination line", loginTo(HOST, "sshsig").destinationLabel, "")
       && /root\.sshUnlockRequest = Model\.sshAgentPromptView\(message, 0\)/.test(service))
 
   // The card draws a claimed server as a warning.
-  const screen = read("SshApprovalScreen.qml")
+  const screen = sourceText(read("SshApprovalScreen.qml"))
   check("the card colors a claimed server as urgent",
     /text: vault\.sshPrompt \? vault\.sshPrompt\.destinationLabel : ""\s+color: screen\.vault\.sshPrompt && screen\.vault\.sshPrompt\.hostKeyClaimed === true\s+\? screen\.panel\.urgent : screen\.panel\.dim/.test(screen))
 }
@@ -261,7 +261,7 @@ const hostile = Model.sshAgentPromptView(Object.assign({}, request, {
 // The kit and the plugin's own Text elements draw plain text (plainLabel
 // passes values through; rich-text.test.js holds every Text to PlainText),
 // so the markup is shown as the characters it is, never rendered.
-const approvalScreenSrc = read("SshApprovalScreen.qml")
+const approvalScreenSrc = sourceText(read("SshApprovalScreen.qml"))
 const keyNameText = approvalScreenSrc.slice(approvalScreenSrc.lastIndexOf("Text {", approvalScreenSrc.indexOf("sshPrompt.keyName")),
   approvalScreenSrc.indexOf("sshPrompt.keyName"))
 check("a markup key name is drawn as plain text, never rendered",
@@ -487,7 +487,7 @@ const sshUiFiles = [
 const panelSrc = sshUiFiles
   .map(file => fs.existsSync(path.join(repoRoot, file)) ? readPluginSource(file) : "")
   .join("\n")
-const approvalSrc = readPluginSource("SshApprovalScreen.qml")
+const approvalSrc = sourceText(readPluginSource("SshApprovalScreen.qml"))
 const settingsSrc = readPluginSource("SshAgentSettings.qml")
 const popupSrc = fs.existsSync(path.join(repoRoot, "SshApprovalPopup.qml"))
   ? readPluginSource("SshApprovalPopup.qml") : ""
@@ -496,9 +496,9 @@ const unlockSrc = ["SshUnlockScreen.qml", "UnlockForm.qml"]
   .map(readPluginSource)
   .join("\n")
 const unlockFormSrc = fs.existsSync(path.join(repoRoot, "UnlockForm.qml"))
-  ? read("UnlockForm.qml") : ""
+  ? sourceText(read("UnlockForm.qml")) : ""
 const sshUnlockOnly = fs.existsSync(path.join(repoRoot, "SshUnlockScreen.qml"))
-  ? read("SshUnlockScreen.qml") : ""
+  ? sourceText(read("SshUnlockScreen.qml")) : ""
 
 check("an approval_required message raises the prompt",
   /message\.type === "approval_required"[\s\S]{0,600}?showSshApproval\(message\)/.test(panelSrc),

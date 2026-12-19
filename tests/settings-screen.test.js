@@ -4,9 +4,9 @@
 //
 //   node tests/settings-screen.test.js
 
-const { createSuite, readPluginSource } = require("./harness")
+const { sourceText, createSuite, readPluginSource } = require("./harness")
 
-const panelSrc = readPluginSource("Panel.qml")
+const panelSrc = sourceText(readPluginSource("Panel.qml"))
 
 const { check, done } = createSuite("settings-screen")
 
@@ -185,8 +185,8 @@ check("the pinned settings row is inset to match its rows",
 // Heading rows carry no description and no zeroLabel, and QML evaluates the
 // bindings of invisible items, so these ran for every heading in the list.
 check("bindings that also run for heading rows tolerate the missing fields",
-  /\(modelData\.description \|\| ""\)/.test(panelSrc)
-    && /\(modelData\.zeroLabel \|\| ""\)/.test(panelSrc),
+  /Russian\.translate\(Omarchy\.I18n\.language, modelData\.description \|\| ""\)/.test(panelSrc)
+    && /Russian\.translate\(Omarchy\.I18n\.language, modelData\.zeroLabel \|\| ""\)/.test(panelSrc),
   "undefined reaching a QString property is a warning on every frame")
 
 // A row is one short line; what else there is to know (`details`) is behind
@@ -194,11 +194,11 @@ check("bindings that also run for heading rows tolerate the missing fields",
 const wordy = require("./harness").loadModule().SETTINGS_SCHEMA
   .filter(e => e.description.length > 70 || e.label.length > 40).map(e => e.key)
 check("every setting is described in one short line, with the rest behind its info icon",
-  wordy.length === 0 && /details: modelData\.details \|\| ""/.test(panelSrc), `too long: [${wordy}]`)
+  wordy.length === 0 && /details: Russian\.translate\(Omarchy\.I18n\.language, modelData\.details \|\| ""\)/.test(panelSrc), `too long: [${wordy}]`)
 
 // --- the auto-type keybinding row -----------------------------------------------
 
-const keybindRow = readPluginSource("AutoTypeKeybind.qml")
+const keybindRow = sourceText(readPluginSource("AutoTypeKeybind.qml"))
 check("the keybinding row loads under the auto-type setting, and only while it is on",
   /Loader \{[\s\S]{0,120}active: settingDelegate\.modelData\.key === "autoTypeEnabled"\s*&& root\.autoTypeEnabled[\s\S]{0,80}sourceComponent: AutoTypeKeybind \{ panel: root; vault: root\.vault \}/.test(screen)
     && (panelSrc.match(/AutoTypeKeybind \{/g) || []).length === 1,

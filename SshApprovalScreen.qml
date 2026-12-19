@@ -3,6 +3,8 @@ import qs.Commons
 import qs.Commons as Commons
 import qs.Ui
 import "BitwardenModel.js" as Model
+import qs.Commons as Omarchy
+import "Russian.js" as Russian
 
 // SCREEN: SSH signing approval. Says what the companion verified (the
 // requesting user) and marks everything else about the process as unverified
@@ -106,7 +108,7 @@ Column {
     Text {
       textFormat: Text.PlainText
       anchors.verticalCenter: parent.verticalCenter
-      text: "SSH signing request"
+      text: Russian.translate(Omarchy.I18n.language, "SSH signing request")
       color: panel.fg
       font.family: panel.fontFamily
       font.pixelSize: Style.font.body
@@ -154,7 +156,7 @@ Column {
   SshSectionHeader {
     panel: screen.panel
     visible: vault.sshPrompt && vault.sshPrompt.operationLabel !== ""
-    text: "REQUEST"
+    text: Russian.translate(Omarchy.I18n.language, "REQUEST")
   }
 
   Text {
@@ -182,7 +184,7 @@ Column {
 
   SshSectionHeader {
     panel: screen.panel
-    text: "KEY"
+    text: Russian.translate(Omarchy.I18n.language, "KEY")
   }
 
   Text {
@@ -204,7 +206,7 @@ Column {
 
   SshSectionHeader {
     panel: screen.panel
-    text: "REQUESTED BY"
+    text: Russian.translate(Omarchy.I18n.language, "REQUESTED BY")
   }
 
   Text {
@@ -252,7 +254,7 @@ Column {
       panel: screen.panel
       width: decisionRow.tileWidth
       glyph: "󰅖"
-      label: "Deny"
+      label: Russian.translate(Omarchy.I18n.language, "Deny")
       tooltipText: "Refuse this request (Esc)"
       focusable: true
       Keys.forwardTo: [keyGuard]
@@ -264,7 +266,7 @@ Column {
       panel: screen.panel
       width: decisionRow.tileWidth
       glyph: "󰅙"
-      label: "Deny all (" + vault.sshPendingCount + ")"
+      label: Russian.translate(Omarchy.I18n.language, "Deny all (") + vault.sshPendingCount + ")"
       tooltipText: "Refuse this request and every one waiting behind it"
       focusable: true
       Keys.forwardTo: [keyGuard]
@@ -275,7 +277,7 @@ Column {
       panel: screen.panel
       width: decisionRow.tileWidth
       glyph: "󰄬"
-      label: "Approve once"
+      label: Russian.translate(Omarchy.I18n.language, "Approve once")
       tooltipText: "Sign this one request"
       // Unreachable by keyboard or pointer until armed.
       enabled: screen.armed
