@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+- **Watchtower no longer freezes the shell on a large vault.** Its findings
+  list builds only the rows on screen, and they are worked out only while
+  Watchtower is open, not on every sync or save after it has been opened
+  once.
+
 ## [2.0.2] - 2026-12-18
 
 ### Changed

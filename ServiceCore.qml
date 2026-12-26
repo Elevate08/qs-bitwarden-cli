@@ -2944,9 +2944,13 @@ Item {
   property string watchtowerFilter: "all"
   // { itemId: times seen } from the breach check.
   property var watchtowerBreached: ({})
-  readonly property var watchtowerRows: watchtowerReport
+  // Built only while Watchtower is on screen, their one reader: the report
+  // stays until a lock, and these rerun on every change to the items (a
+  // sync, a save, a favorite), seconds of work on a large vault.
+  readonly property bool watchtowerShown: Boolean(watchtowerReport) && activeScreen === "watchtower"
+  readonly property var watchtowerRows: watchtowerShown
     ? Model.watchtowerRows(watchtowerReport, items, watchtowerBreached, watchtowerFilter) : []
-  readonly property var watchtowerCounts: watchtowerReport
+  readonly property var watchtowerCounts: watchtowerShown
     ? Model.watchtowerCounts(watchtowerReport, items, watchtowerBreached) : ({})
 
   function openWatchtower() {
