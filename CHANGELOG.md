@@ -2,6 +2,13 @@
 
 ## [Unreleased]
 
+### Changed
+
+- **`qs-bitwarden-run` masks output faster.** The masker now tries only the
+  values that start with the byte at hand, instead of every value at every
+  byte, so masked output with many references runs several times faster.
+  What it masks is unchanged.
+
 ## [2.0.2] - 2026-12-18
 
 ### Changed
