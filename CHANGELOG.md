@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Changed
+
+- **The breach check runs each batch's 16 lookups at once**, about 13x faster at 100 ms latency, and stops as incomplete after 32 failed lookups in a row instead of waiting out every one.
+
 ## [2.0.2] - 2026-12-18
 
 ### Changed

@@ -83,11 +83,14 @@ const local = Model.auditItems(JSON.parse(JSON.stringify(vaultItems)), today)
       && script.includes("$" + Model.breachPrefixesEnvVar()) && /curl -q -sS --fail -K -/.test(script)
       && command.length === 3, script)
 
-  // The fetch against a stand-in curl that answers from its config line.
+  // The fetch against a stand-in curl that answers from its config line,
+  // and only once all three lookups are running at the same time.
   const dir = fs.mkdtempSync(path.join(require("os").tmpdir(), "qsbw-hibp-"))
   fs.writeFileSync(path.join(dir, "curl"), `#!/bin/bash
 for a in "$@"; do case "$a" in *F3BBB*|*00000*|*12345*) echo "prefix in argv: $a" >&2; exit 9;; esac; done
 url="$(sed -n 's/^url = "\\(.*\\)"$/\\1/p')"
+: > "${dir}/up.$$"; for i in $(seq 100); do [ $(ls "${dir}" | grep -c '^up') -ge 3 ] && break; sleep 0.03; done
+[ $(ls "${dir}" | grep -c '^up') -ge 3 ] || exit 7
 case "$url" in
   */range/F3BBB) printf '0000000000000000000000000000000000A:0\\r\\nD66A63D4BF1747940578EC3D0103530E21D:17043\\r\\n' ;;
   */range/00000) exit 22 ;;
@@ -98,7 +101,7 @@ esac
   const out = require("child_process").execFileSync(command[0], command.slice(1), { env }).toString()
   fs.rmSync(dir, { recursive: true, force: true })
   const parsed = Model.parseBreachRanges(out, ["F3BBB", "00000", "12345"])
-  eq("a failed fetch is failed, not clean; a garbage prefix is never fetched",
+  eq("a batch's lookups run at once; a failed fetch is failed, not clean; a garbage prefix is never fetched",
     JSON.stringify([Object.keys(parsed.ranges).sort(), parsed.failed.sort()]), JSON.stringify([["12345", "F3BBB"], ["00000"]]))
   const found = Model.breachMatchItems(vaultItems, parsed.ranges)
   eq("the shell matches the full hash locally; an unreadable range is not checked; padding is no breach",
@@ -260,24 +263,25 @@ const body = name => functionBody(service, name)
 
 {
   // The fetch's process still counts as running when its output is
-  // collected; the next batch starts once it has stopped, not never.
+  // collected; the next batch starts once it has stopped, not never, and
+  // none after Model.breachGiveUpAfter() failed lookups in a row.
   const names = ["nextBreachBatch", "launchBreachBatch", "onBreachProcStopped", "onBreachFetched"]
-  const v = { Model, breachBusy: true, breachAsked: [], breachPending: ["AAAAA", "BBBBB"], breachStartOwed: false,
-    breachRunSeq: 1, vaultEpoch: 1, breachFailed: 0, breachChecked: 0, breachTotal: 2, breachRan: false,
+  const v = { Model, breachBusy: true, breachAsked: [], breachPending: ["AAAAA", "BBBBB", "CCCCC"], breachStartOwed: false,
+    breachRunSeq: 1, vaultEpoch: 1, breachFailed: 0, breachChecked: 0, breachTotal: 3, breachRan: false, breachMissedRun: 0,
     watchtowerBreached: {}, vaultHelperActive: false, starts: [], flashNotification() {},
     shellHeldItems() { return [] }, Math, Object, Number, Array,
     breachProc: { environment: {}, _running: false, get running() { return this._running },
       set running(on) { if (on && !this._running) v.starts.push(this.environment[Model.breachPrefixesEnvVar()]); this._running = on } } }
   v.root = v
   Object.assign(v, new Function("scope", "with (scope) {\n" + names.map(body).join("\n") + "\nreturn { " + names.join(", ") + " } }")(v))
-  v.Model = Object.assign({}, Model, { breachBatchSize: () => 1 })
+  v.Model = Object.assign({}, Model, { breachBatchSize: () => 1, breachGiveUpAfter: () => 2 })
   v.nextBreachBatch()
   v.onBreachFetched("!AAAAA\n")
   v.breachProc._running = false
   v.onBreachProcStopped()
   v.onBreachFetched("!BBBBB\n")
-  check("each batch of the breach check starts after the last one's process stops",
-    v.starts.join() === "AAAAA,BBBBB" && !v.breachBusy && v.breachRan && v.breachFailed === 2, v.starts.join())
+  check("each batch of the breach check starts after the last one's process stops; an unreachable service ends it",
+    v.starts.join() === "AAAAA,BBBBB" && !v.breachBusy && v.breachRan && v.breachFailed === 3, v.starts.join())
 }
 
 check("a lock, logout or account switch drops the report, the breach check and marks, and the rotation",

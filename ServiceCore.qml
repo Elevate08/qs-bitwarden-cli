@@ -3021,6 +3021,9 @@ Item {
   // (onBreachProcStopped()): set running while it still runs, it would not
   // start again.
   property bool breachStartOwed: false
+  // Lookups failed since the last answer: past Model.breachGiveUpAfter(),
+  // the service is unreachable and the rest are counted failed, not waited on.
+  property int breachMissedRun: 0
 
   function startBreachCheck() {
     // A canceled fetch still ending would answer for the new one.
@@ -3032,6 +3035,7 @@ Item {
     breachChecked = 0
     breachTotal = 0
     breachFailed = 0
+    breachMissedRun = 0
     watchtowerBreached = ({})
     if (vaultHelperActive) {
       if (!vaultHelperAudit) {
@@ -3104,6 +3108,11 @@ Item {
     var parsed = Model.parseBreachRanges(text, asked)
     breachFailed += parsed.failed.length
     var fetched = Object.keys(parsed.ranges).length
+    breachMissedRun = fetched > 0 ? 0 : breachMissedRun + parsed.failed.length
+    if (breachMissedRun >= Model.breachGiveUpAfter()) {
+      breachFailed += breachPending.length
+      breachPending = []
+    }
     var settle = function(ok, value) {
       if (run !== root.breachRunSeq || epoch !== root.vaultEpoch || !root.breachBusy) return
       var checked = ok && value && Array.isArray(value.checked) ? value.checked.length : 0

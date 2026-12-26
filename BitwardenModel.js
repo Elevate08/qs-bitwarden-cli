@@ -10921,8 +10921,12 @@ var BREACH_PREFIXES_ENV = "QSBW_HIBP_PREFIXES"
 var BREACH_BATCH = 16
 var BREACH_RANGE_MAX_BYTES = 131072
 var BREACH_TIMEOUT_SECS = 15
+// Failed lookups in a row (two whole batches, 30 s on a dead link) before
+// the check stops as incomplete.
+var BREACH_GIVE_UP = 32
 
 function breachBatchSize() { return BREACH_BATCH }
+function breachGiveUpAfter() { return BREACH_GIVE_UP }
 function breachPrefixesEnvVar() { return BREACH_PREFIXES_ENV }
 
 function isBreachPrefix(text) { return typeof text === "string" && /^[0-9A-F]{5}$/.test(text) }
@@ -10930,15 +10934,22 @@ function isBreachPrefix(text) { return typeof text === "string" && /^[0-9A-F]{5}
 // One batch's fetch. The prefixes come in the environment and reach curl on
 // its stdin as a config line, so neither the shell's nor curl's argv holds
 // one. Each answer is headed `#PREFIX`; a failed one is `!PREFIX` instead.
+// The batch's lookups run at once, each buffered in its own subshell and
+// printed in order, so a batch costs one round of requests, not 16. The
+// printing waits in the background so a stop (TERM) is seen at once, and
+// takes this script's own processes down with it.
 function breachRangeCommand() {
-  var script = "set -o pipefail; for p in $" + BREACH_PREFIXES_ENV + "; do "
+  var script = "set -o pipefail; trap 'kill $(ps -e -o pid= -o ppid= | awk -v r=$$ "
+    + "\"{u[\\$1] = \\$2} END {for (p in u) for (q = p; q in u; q = u[q]) if (u[q] == r) { print p; break }}\") 2>/dev/null; exit 143' TERM; "
+    + "fds=(); for p in $" + BREACH_PREFIXES_ENV + "; do "
     + "case \"$p\" in [0-9A-F][0-9A-F][0-9A-F][0-9A-F][0-9A-F]) ;; *) continue;; esac; "
-    + "if out=\"$(printf 'url = \"" + BREACH_RANGE_URL + "%s\"\\n' \"$p\" | curl -q -sS --fail -K - "
+    + "exec {fd}< <(if out=\"$(printf 'url = \"" + BREACH_RANGE_URL + "%s\"\\n' \"$p\" | curl -q -sS --fail -K - "
     + "--proto =https --proto-redir =https --max-redirs 0 --noproxy '' "
     + "--max-time " + BREACH_TIMEOUT_SECS + " --connect-timeout " + BREACH_TIMEOUT_SECS + " "
     + "--max-filesize " + BREACH_RANGE_MAX_BYTES + " -H 'Add-Padding: true' -A qs-bitwarden-cli-breach-check "
     + "| head -c " + (BREACH_RANGE_MAX_BYTES + 1) + ")\" && [ \"${#out}\" -le " + BREACH_RANGE_MAX_BYTES + " ]; "
-    + "then printf '#%s\\n%s\\n' \"$p\" \"$out\"; else printf '!%s\\n' \"$p\"; fi; done"
+    + "then printf '#%s\\n%s\\n' \"$p\" \"$out\"; else printf '!%s\\n' \"$p\"; fi); fds+=(\"$fd\"); done; "
+    + "{ for fd in \"${fds[@]}\"; do cat <&\"$fd\"; done; } & wait $!"
   return ["bash", "-c", script]
 }
 
