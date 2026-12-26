@@ -4,7 +4,7 @@
 
 ### Changed
 
-- **The breach check runs each batch's 16 lookups at once**, about 8–15x faster at 20–100 ms latency (3–6x on a lossy link), and stops as incomplete after 32 failed lookups in a row instead of waiting out every one.
+- **The breach check is about 9–17x faster and gives up on a dead link.** It fetches 64 password prefixes per `curl`, 16 at a time over one HTTP/2 connection (8 connections for 512 prefixes instead of 512), retries a rate limit (429) or server error, and stops as incomplete once Have I Been Pwned has been unreachable for 25 s instead of waiting out every lookup. Stopping it, locking or closing the shell ends all of its processes.
 
 ## [2.0.2] - 2026-12-18
 
