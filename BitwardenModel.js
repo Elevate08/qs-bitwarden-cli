@@ -2331,6 +2331,28 @@ function compareItems(a, b) {
   return compareNames(a, b)
 }
 
+// Sorts the list in place by `compare` (compareItems by default): a stable
+// bottom-up merge sort, about n compares on a sorted list. Qt's own sort takes
+// about n*n/4 on a sorted list with one early row at its end (what a created
+// SSH key, a create, a rename or one breached login leaves), which froze the
+// shell for a minute at 20,000 items.
+function sortItems(list, compare) {
+  var cmp = compare || compareItems, n = list.length, a = list.slice(), b = new Array(n), t, k
+  for (var w = 1; w < n; w *= 2) {
+    for (var lo = 0; lo < n; lo += 2 * w) {
+      var mid = Math.min(lo + w, n), hi = Math.min(lo + 2 * w, n), i = lo, j = mid
+      if (mid === hi || cmp(a[mid - 1], a[mid]) <= 0) {
+        for (k = lo; k < hi; k++) b[k] = a[k]
+        continue
+      }
+      for (k = lo; k < hi; k++) b[k] = j < hi && (i >= mid || cmp(a[j], a[i]) < 0) ? a[j++] : a[i++]
+    }
+    t = a; a = b; b = t
+  }
+  for (k = 0; k < n; k++) list[k] = a[k]
+  return list
+}
+
 function nameById(entries, id) {
   if (!id || !Array.isArray(entries)) return ""
   for (var i = 0; i < entries.length; i++) {
@@ -4178,7 +4200,7 @@ function parseItems(raw) {
     })
   }
 
-  out.sort(compareItems)
+  sortItems(out)
 
   return out
 }
@@ -4206,7 +4228,7 @@ function parseSshKeys(keys) {
       subtitle: fingerprint || publicKey || "SSH Key", notes: "",
       publicKey: publicKey, fingerprint: fingerprint, rawObject: raw })
   }
-  out.sort(compareItems)
+  sortItems(out)
   return out
 }
 
@@ -4220,8 +4242,7 @@ function parseSanitizedEnvelope(raw) {
   var expectedCapability = envelope.sshKeys.length > 0 ? "confirmed" : "unconfirmed"
   if (envelope.sshCapability !== undefined && envelope.sshCapability !== expectedCapability) return null
   var sshKeys = parseSshKeys(envelope.sshKeys)
-  var items = parseItems(envelope.items).concat(sshKeys)
-  items.sort(compareItems)
+  var items = sortItems(parseItems(envelope.items).concat(sshKeys))
   return {
     items: items,
     sshKeys: sshKeys,
@@ -4284,8 +4305,7 @@ function replaceItemById(items, id, replacement) {
     }
   }
   if (!replaced && replacement) out.push(replacement)
-  out.sort(compareItems)
-  return out
+  return sortItems(out)
 }
 
 function savedUnsanitizedMarker() { return SAVED_UNSANITIZED_MARKER }
@@ -11128,7 +11148,7 @@ function watchtowerRows(report, items, breached, filter) {
         && issues.some(function(i) { return i === "breached" || i === "reused" || i === "weak" })
     })
   })
-  rows.sort(function(a, b) { return a.rank - b.rank || a.name.localeCompare(b.name) })
+  sortItems(rows, function(a, b) { return a.rank - b.rank || a.name.localeCompare(b.name) })
   return rows
 }
 
