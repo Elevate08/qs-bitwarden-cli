@@ -20,6 +20,12 @@
 ### Changed
 
 - **The breach check is about 9–17x faster and gives up on a dead link.** It fetches 64 password prefixes per `curl`, 16 at a time over one HTTP/2 connection (8 connections for 512 prefixes instead of 512), retries a rate limit (429) or server error, and stops as incomplete once Have I Been Pwned has been unreachable for 25 s instead of waiting out every lookup. Stopping it, locking or closing the shell ends all of its processes.
+### Fixed
+
+- **Large vaults no longer freeze the shell after a create, a rename, an SSH
+  key or one breached login.** Item lists are sorted with a stable merge sort
+  instead of Qt's, which took quadratic time on an almost-sorted list: a new
+  item's row at 20,000 items appeared after 33 s, now 0.1 s.
 
 ## [2.0.2] - 2026-12-18
 
