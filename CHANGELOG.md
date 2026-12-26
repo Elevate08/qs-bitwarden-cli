@@ -2,7 +2,7 @@
 
 ## [Unreleased]
 
-- **The screen lock is heard, not polled.** The vault reads the lock from the bar's `sessionLocked`, so it locks within about 0.1 s instead of up to 3 s, and no longer starts `omarchy-shell lock isLocked` every 3 s (about 1,200 processes an hour); a 30 s check stays, and the 3 s poll returns when no bar gives the value or it is caught missing a lock.
+- **The screen lock is heard, not just polled.** The vault also reads the lock from the bar's `sessionLocked`, so it locks as the screen does instead of up to 3 s later. Once the bar has been seen to change and a poll of `omarchy-shell lock isLocked` agrees, the poll slows from every 3 s (about 1,200 processes an hour) to every 30 s; until then, and after any disagreement, it runs every 3 s as before.
 
 ## [2.0.2] - 2026-12-18
 
