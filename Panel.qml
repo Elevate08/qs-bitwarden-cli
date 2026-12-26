@@ -137,6 +137,11 @@ Panel {
     }
   }
 
+  // What a list row draws while its index is past the end of a new, shorter
+  // list.
+  readonly property var emptyListRow: ({ id: "", name: "", subtitle: "", username: "", typeCode: 0, uris: [],
+    favorite: false, hasPassword: false, hasTotp: false })
+
   function revealListIndex(index) {
     if (itemsListView) itemsListView.positionViewAtIndex(index, ListView.Contain)
   }
@@ -3948,7 +3953,12 @@ Panel {
                 id: itemsListView
                 anchors.fill: parent
                 clip: true
-                model: root.vault.filteredItems
+                // A count, not the array: an array model is copied whole,
+                // every row, on each new list (about 70 ms for the 4,096 rows
+                // it holds at most), on each monitor's panel, open or not. Each row
+                // reads its item by index instead; a list of the same length
+                // keeps the rows, which rebind to the new array.
+                model: root.vault.filteredItems.length
                 spacing: Style.space(4)
                 boundsBehavior: Flickable.StopAtBounds
                 reuseItems: true
@@ -3957,16 +3967,25 @@ Panel {
 
                 BitwardenWheelScroll { view: itemsListView }
 
+                // A new array model reset the view to the top; a count of the
+                // same length keeps it. Back to the top, as before, so a new
+                // search past the list's cap does not open mid-list.
+                Connections {
+                  target: root.vault
+                  function onFilteredItemsChanged() { itemsListView.positionViewAtBeginning() }
+                }
+
                 // One quick-action button's width, for the rows that have
                 // not built theirs.
                 PanelActionButton { id: rowButtonProbe; visible: false }
 
                 delegate: BorderSurface {
                   id: itemRow
-                  required property var modelData
                   required property int index
 
-                  readonly property var itemData: modelData
+                  // Empty for the moment a shorter list has arrived and the
+                  // row has not yet been dropped.
+                  readonly property var itemData: root.vault.filteredItems[index] || root.emptyListRow
                   readonly property bool isSelected: root.vault.cursorActive && root.vault.selectedIndex === index
                   readonly property bool isHovered: rowMouseArea.containsMouse
 
