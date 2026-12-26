@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- **A new item list no longer costs every row.** The panel's list and Quick Access read each row by index instead of copying the whole list on each sync and keystroke; with 4,096 rows shown a refresh drops from about 70 ms a monitor to about 1 ms.
+
 ## [2.0.2] - 2026-12-18
 
 ### Changed

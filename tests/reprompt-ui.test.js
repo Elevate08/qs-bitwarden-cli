@@ -48,7 +48,7 @@ for (const [call, owners] of Object.entries(allowed)) {
 
 check("the TOTP copies on the list and in the follow-up banner ask first",
   !/root\.vault\.copyTotpCode\((?:itemData|root\.vault\.totpFollowupItem)\)(?![^\n]*\})/.test(view)
-    && /root\.protect\(itemData, function\(\) \{ root\.vault\.copyTotpCode\(itemData\) \}\)/.test(view)
+    && /var item = itemData\s+root\.protect\(item, function\(\) \{ root\.vault\.copyTotpCode\(item\) \}\)/.test(view)
     && /root\.protect\(item, function\(\) \{ root\.vault\.copyTotpCode\(item\) \}\)/.test(view),
   "a TOTP copy bypasses the re-prompt")
 check("attachments are saved only after asking",

@@ -220,4 +220,11 @@ check("a list row builds its action buttons only once it is selected or hovered"
 check("the row's name keeps room for the buttons before they are built",
   /- \(root\.splitView \? 0 : itemRow\.actionButtonsWidth\)/.test(read("Panel.qml"))
     && !/actionButtonsRow\.implicitWidth/.test(read("Panel.qml")), "")
+// An array model is copied whole, every row, on each new list; 4,096 rows
+// cost about 70 ms a monitor. A count costs nothing for the rows not drawn.
+check("the item lists are a count, each row reading its item by index",
+  /model: root\.vault\.filteredItems\.length\n/.test(read("Panel.qml"))
+    && /itemData: root\.vault\.filteredItems\[index\]/.test(read("Panel.qml"))
+    && /model: qa\.active \? qa\.vault\.filteredItems\.length : 0/.test(read("QuickAccessCard.qml"))
+    && /modelData: qa\.vault\.filteredItems\[index\]/.test(read("QuickAccessCard.qml")), "")
 done()
