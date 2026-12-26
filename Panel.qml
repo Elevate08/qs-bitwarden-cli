@@ -4178,7 +4178,12 @@ Panel {
                           iconText: "󰥔"
                           tooltipText: "Copy TOTP code (m)"
                           fontFamily: root.fontFamily
-                          onClicked: root.protect(itemData, function() { root.vault.copyTotpCode(itemData) })
+                          // The item as clicked: the row may show another
+                          // by the time the prompt is answered.
+                          onClicked: {
+                            var item = itemData
+                            root.protect(item, function() { root.vault.copyTotpCode(item) })
+                          }
                         }
 
                         PanelActionButton {
