@@ -11,13 +11,17 @@
 // Each time the panel says locked, and the same client, still inside its
 // grant, must get no signature. Both once left the agent signing.
 //
+// A second shell, given a stand-in bar, locks the vault on the screen lock
+// the bar reports, falls back to the poll when the bar is stuck at unlocked,
+// and keeps a vault started under a locked screen locked.
+//
 // Needs the vault and agent helpers (shipped in bin/, or built in vault/ and
 // agent/), `ssh-keygen`, and what shell.js needs.
 //
 //   node tests/e2e/ssh-lock.e2e.js
 
 const { createSuite } = require("../harness")
-const { createShell, waitFor, helperPid } = require("./shell")
+const { createShell, waitFor, helperPid, sleep } = require("./shell")
 const fs = require("fs")
 const path = require("path")
 const { spawnSync } = require("child_process")
@@ -146,5 +150,79 @@ try {
 } finally {
   if (failures.length || process.exitCode || process.env.KEEP_E2E) console.error(shell.logTail())
   shell.cleanup()
+}
+
+// --- the screen lock, from the bar ---------------------------------------------
+// The bar gives each widget the shell's lock state as `sessionLocked`. The
+// stand-in omarchy-shell answers "locked" while a file exists; the real shell
+// moves both at once. The bar is trusted (the 3 s poll slows) only once a
+// poll answer agrees with it after it changed.
+const barShell = createShell("e2e-ssh-lock-bar", check, { env: { QSBW_E2E_BAR: "1", QSBW_E2E_LOCK_ON_SCREEN_LOCK: "1" } })
+const screenFile = barShell.bwLog + ".screen-locked"
+const setBar = locked => barShell.q("setSessionLocked", String(locked))
+// A fresh shell may still be checking the vault: wait for the unlock form.
+function unlockVault(label) {
+  barShell.q("open")
+  barShell.expect(label + " (the unlock form is up)", s => s.status === "locked" && s.screen === "locked" && s.helper === "active")
+  barShell.q("unlock", "pw-a@x")
+  barShell.expect(label, s => s.status === "unlocked")
+  barShell.q("close")
+}
+function lockedWithin(ms) {
+  const t0 = Date.now()
+  while (Date.now() - t0 < ms) { if (barShell.state()?.status === "locked") return Date.now() - t0; sleep(50) }
+  return -1
+}
+try {
+  barShell.start()
+  barShell.q("open")
+  barShell.q("login", "a@x", "pw-a@x")
+  barShell.expect("with a bar: signed in, the bar read but not yet trusted",
+    s => s.status === "unlocked" && s.screenLock.events && !s.screenLock.trusted)
+  barShell.q("close")
+
+  // The bar's lock, with the shell's own answer still unlocked: only the bar
+  // can have locked it. (The poll stops with the vault locked.)
+  setBar(true)
+  check("the bar's lock locks the vault", lockedWithin(2000) >= 0, JSON.stringify(barShell.state()?.screenLock))
+  setBar(false)
+  barShell.expect("the screen unlocks", s => !s.screenLock.locked && !s.screenLock.trusted)
+  unlockVault("the vault unlocks again")
+  // The poll runs again with the vault unlocked, and its answer agrees.
+  barShell.expect("once a poll agrees with the bar's change, the bar is trusted", s => s.screenLock.trusted)
+  setBar(true)
+  fs.writeFileSync(screenFile, "")
+  check("trusted, the bar locks the vault at once", lockedWithin(1000) >= 0, JSON.stringify(barShell.state()?.screenLock))
+  fs.rmSync(screenFile)
+  setBar(false)
+
+  // A bar stuck at unlocked: the 3 s poll, never trusted it, still locks.
+  barShell.stop()
+  barShell.start()
+  unlockVault("after a restart, the vault unlocks")
+  barShell.expect("the bar is read but not trusted after a restart", s => s.screenLock.events && !s.screenLock.trusted)
+  fs.writeFileSync(screenFile, "")
+  const stuck = lockedWithin(4500)
+  check("a bar stuck at unlocked: the poll locks the vault within its 3 s", stuck >= 0, String(stuck))
+  barShell.expect("and the bar is no longer read", s => !s.screenLock.events && s.screenLock.missed)
+  fs.rmSync(screenFile)
+
+  // Started under a locked screen: an unlock at the desktop does not last.
+  barShell.stop()
+  fs.writeFileSync(screenFile, "")
+  barShell.env.QSBW_E2E_BAR_LOCKED = "1"
+  barShell.start()
+  barShell.q("open")
+  barShell.q("unlock", "pw-a@x")
+  sleep(4500)
+  barShell.expect("started under a locked screen, the vault stays locked", s => s.status === "locked" && s.screenLock.locked)
+
+  const errors = barShell.scriptErrors()
+  check("no script errors with a bar", errors.length === 0, errors.join("\n"))
+} catch (e) {
+  check("ran the bar's checks to the end", false, String(e && e.stack))
+} finally {
+  if (failures.length || process.env.KEEP_E2E) console.error(barShell.logTail())
+  barShell.cleanup()
 }
 done()

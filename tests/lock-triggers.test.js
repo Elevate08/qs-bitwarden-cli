@@ -46,20 +46,31 @@ check("screen lock state bounds what it will read back",
   /head -c \d+/.test(lockCmd.join(" ")), lockCmd.join(" "))
 
 // The bar's sessionLocked is the shell's own lock state, delivered as it
-// changes: its lock locks the vault without a process, and the poll (once
-// every 3 s, about 1,200 processes an hour) drops to a slow check.
+// changes: its lock locks the vault without a process. The 3 s poll (about
+// 1,200 processes an hour) slows to a check only once a poll answer has
+// agreed with the bar after it changed, so a bar that never updates is no
+// worse than the poll alone.
 {
   const service = read("Service.qml")
-  const v = { Model, Date, screenLockEvents: true, screenLockBarLocked: true, screenLockPolled: false,
-    screenLockBarChangedAt: 0, lockOnScreenLock: true, status: "unlocked", vaultEpoch: 5,
+  const v = { Model, Date, screenLockEvents: true, screenLockBarLocked: false, screenLockPolled: false,
+    screenLockAskedAt: 0, screenLockBarChangedAt: 0, screenLockBarKnown: false, screenLockBarLast: false,
+    screenLockBarMoved: false, screenLockBarProven: false, screenLockBarDoubts: 0, lockOnScreenLock: true, status: "unlocked", vaultEpoch: 5,
     secretTerminalUnlockEpoch: -1, locks: 0, lockVault() { this.locks += 1 }, closeLargeType() {} }
   v.root = v
-  Object.assign(v, new Function("scope", "with (scope) {\n" + ["onScreenLockEvent", "onScreenLockState"]
-    .map(n => functionBody(service, n)).join("\n") + "\nreturn { onScreenLockEvent, onScreenLockState } }")(v))
+  const names = ["onScreenLockEvent", "takeScreenLockAnswer", "onScreenLockState"]
+  Object.assign(v, new Function("scope", "with (scope) {\n" + names.map(n => functionBody(service, n)).join("\n")
+    + "\nreturn { " + names.join(", ") + " } }")(v))
   v.onScreenLockEvent()
-  check("the bar's lock event locks the vault at once, and the poll is only a slow check",
-    v.locks === 1 && v.screenIsLocked && Model.screenLockPollMs() <= 15000 && Model.screenLockPollMs(true) >= 30000,
-    JSON.stringify({ locks: v.locks, poll: Model.screenLockPollMs(), check: Model.screenLockPollMs(true) }))
+  const atStart = v.screenLockBarProven
+  v.screenLockBarLocked = true
+  v.onScreenLockEvent()
+  const beforeAnswer = v.screenLockBarProven
+  v.screenLockAskedAt = Date.now() + 1
+  v.onScreenLockState("true")
+  check("the bar's lock locks the vault at once, and the bar is trusted only once a later poll agrees",
+    v.locks >= 1 && !atStart && !beforeAnswer && v.screenLockBarProven === true
+      && Model.screenLockPollMs() <= 15000 && Model.screenLockPollMs(true) >= 30000,
+    JSON.stringify({ locks: v.locks, atStart, beforeAnswer, proven: v.screenLockBarProven }))
 }
 
 // -------------------------------------------------------------------------

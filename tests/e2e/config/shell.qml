@@ -17,6 +17,9 @@ ShellRoot {
     id: view
     property bool opened: false
     property string screenName: "TEST-1"
+    // The bar's surface, as Omarchy's bar gives each widget one: only its
+    // lock state, and only when a suite asks for it.
+    property QtObject bar: Quickshell.env("QSBW_E2E_BAR") === "1" ? standInBar : null
     property var settings: ({ pinUnlock: true, fingerprintUnlock: false, fidoUnlock: false, rememberSession: Quickshell.env("QSBW_E2E_REMEMBER_SESSION") !== "0",
                               autoLockMinutes: 0, lockOnScreenLock: Quickshell.env("QSBW_E2E_LOCK_ON_SCREEN_LOCK") === "1",
                               lockOnSuspend: false,
@@ -47,6 +50,11 @@ ShellRoot {
     function revealListIndex(index) {}
   }
 
+  QtObject {
+    id: standInBar
+    property bool sessionLocked: Quickshell.env("QSBW_E2E_BAR_LOCKED") === "1"
+  }
+
   Plugin.Service {
     id: vault
     Component.onCompleted: attachView(view)
@@ -70,6 +78,7 @@ ShellRoot {
 
   IpcHandler {
     target: "qsbwtest"
+    function setSessionLocked(locked: bool): void { standInBar.sessionLocked = locked }
     function state(): string {
       return JSON.stringify({
         status: vault.status, screen: vault.currentScreen, slot: vault.activeSlot,
@@ -111,6 +120,10 @@ ShellRoot {
         hasPasswords: vault.items.map(function(i) { return i.hasPassword }),
         ssh: { phase: vault.sshAgentPhase, keys: vault.sshAgentKeyCount, prompt: vault.sshPrompt !== null, unlock: vault.sshUnlockRequest !== null,
                screenChecked: vault.screenLockCheckedAt > 0 },
+        // The screen-lock reading: whether a bar gives it, is trusted, or was
+        // caught missing a lock, and what it says.
+        screenLock: { events: vault.screenLockEvents, trusted: vault.screenLockTrusted,
+                      missed: vault.screenLockBarMissed, locked: vault.screenIsLocked },
         // qs-bitwarden-run's requests: the one held for an unlock (its
         // helper id), how many wait on it, and the one on the card.
         secret: { socket: vault.secretSocket.enabled === true, sent: vault.secretSocketSent,
