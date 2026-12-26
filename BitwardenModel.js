@@ -10922,6 +10922,8 @@ var BREACH_FETCH = 64
 var BREACH_BATCH = 16
 var BREACH_RANGE_MAX_BYTES = 131072
 var BREACH_TIMEOUT_SECS = 15
+// Lookups in flight at once within a fetch.
+var BREACH_PARALLEL = 16
 // How long every lookup may find the service unreachable before the check
 // stops as incomplete: two fetches on a dead link (2 x 15 s).
 var BREACH_GIVE_UP_MS = 25000
@@ -10939,8 +10941,8 @@ function isBreachPrefix(text) { return typeof text === "string" && /^[0-9A-F]{5}
 // or `?PREFIX` when the service could not be reached (no DNS, no connection,
 // a timeout) -- only those count toward giving up.
 //
-// One curl fetches the group with --parallel: HTTP/2 multiplexes the whole
-// group on one connection (16 at a time on a curl without HTTP/2). Each answer goes to
+// One curl fetches the group with --parallel, 16 lookups at a time: over
+// HTTP/2 on one connection, over HTTP/1.1 on at most 16 reused ones. Each answer goes to
 // its own pipe (output /dev/fd/N), read whole by a subshell that prints it
 // under a one-byte pipe token, so answers never interleave and nothing touches
 // disk. curl's -w line per transfer says which succeeded; 429 and 5xx are
@@ -10949,20 +10951,26 @@ function isBreachPrefix(text) { return typeof text === "string" && /^[0-9A-F]{5}
 //
 // setsid gives the script its own process group; the watcher holds the only
 // read end of a pipe the main shell alone writes, so when that shell ends --
-// done, stopped (TERM) or killed with the panel -- the group goes with it.
+// done, stopped (TERM) or killed with the panel -- the group goes with it,
+// as it does within a second of the panel's process dying unannounced.
 function breachRangeCommand() {
   var max = BREACH_RANGE_MAX_BYTES
   var opts = "--proto =https --proto-redir =https --max-redirs 0 --noproxy '' "
-    + "--max-time " + BREACH_TIMEOUT_SECS + " --connect-timeout " + BREACH_TIMEOUT_SECS + " "
+    + "--connect-timeout " + BREACH_TIMEOUT_SECS + " "
     + "--max-filesize " + max + " -H 'Add-Padding: true' -A qs-bitwarden-cli-breach-check"
+  // In parallel the lookups share the link, so each gets the time a whole
+  // serial batch had (16 x 15 s); a minute without a byte ends one sooner
+  // (on a slow, deeply buffered link a stream can wait 15 s for its first).
+  var parallel = "--parallel --parallel-max " + BREACH_PARALLEL + " --max-time " + BREACH_TIMEOUT_SECS * BREACH_PARALLEL
+    + " --speed-limit 1 --speed-time 60 " + opts
+  opts = "--max-time " + BREACH_TIMEOUT_SECS + " " + opts
   var url = BREACH_RANGE_URL
   var script = [
-    "exec {alive}> >(exec >/dev/null 2>&1; cat; kill -KILL -- -$$)",
+    "exec {alive}> >(exec >/dev/null 2>&1; while read -r -t 1 _ || [ $? -gt 128 ]; do [ -e /proc/$PPID ] || break; done; kill -KILL -- -$$)",
     "{",
     "set -o pipefail; P=()",
     "for p in $" + BREACH_PREFIXES_ENV + "; do case \"$p\" in [0-9A-F][0-9A-F][0-9A-F][0-9A-F][0-9A-F]) P+=(\"$p\");; esac; done",
     "read -r _ v _ < <(curl -V 2>/dev/null); IFS=. read -r a b _ <<< \"$v\"",
-    "pm=16; [[ \"$(curl -V 2>/dev/null)\" == *HTTP2* ]] && pm=" + BREACH_FETCH,
     "if ! (( a > 7 || (a == 7 && b >= 84) )); then",
     "  for p in \"${P[@]}\"; do",
     "    if out=\"$(printf 'url = \"" + url + "%s\"\\n' \"$p\" | curl -q -sS --fail -K - " + opts + " | head -c " + (max + 1) + ")\" && [ \"${#out}\" -le " + max + " ]; "
@@ -10979,16 +10987,16 @@ function breachRangeCommand() {
     "      printf x >&$tok; printf x >&$done)",
     "    ds+=(\"$d\"); n=$((n + 1)); cfg+=\"url = \\\"" + url + "$p\\\"\"$'\\n'\"output = \\\"/dev/fd/$d\\\"\"$'\\n'",
     "  done",
-    "  exec {w}< <(printf '%s' \"$cfg\" | curl -q -sS --fail -K - --parallel --parallel-max $pm " + opts
+    "  exec {w}< <(printf '%s' \"$cfg\" | curl -q -sS --fail -K - " + parallel
       + " -w '%{exitcode} %{http_code} %{url} %header{retry-after}\\n')",
     "  for d in \"${ds[@]}\"; do exec {d}>&-; done",
     "  again=(); wait_s=0",
     "  while read -r -u $w ec hc u ra; do",
     "    p=\"${u##*/}\"",
     "    if [ \"$ec\" = 0 ] && [ \"$hc\" = 200 ]; then ok[$p]=1",
-    "    else case \"$ec\" in 6|7|28|35|55|56) net[$p]=1;; *)",
-    "      if [ \"$try\" -lt 3 ] && { [ \"$hc\" = 429 ] || [ \"${hc:-0}\" -ge 500 ] 2>/dev/null; }; then again+=(\"$p\")",
-    "        [[ \"$ra\" =~ ^[0-9]+$ ]] && [ \"$ra\" -gt \"$wait_s\" ] && wait_s=$ra; fi;; esac; fi",
+    "    elif [ \"$hc\" = 000 ]; then case \"$ec\" in 6|7|28|35|55|56) net[$p]=1;; esac",
+    "    elif [ \"$try\" -lt 3 ] && { [ \"$hc\" = 429 ] || [ \"$hc\" -ge 500 ] 2>/dev/null; }; then again+=(\"$p\")",
+    "      [[ \"$ra\" =~ ^[0-9]+$ ]] && [ \"$ra\" -gt \"$wait_s\" ] && wait_s=$ra; fi",
     "  done; exec {w}<&-",
     "  todo=(\"${again[@]}\"); [ ${#todo[@]} -gt 0 ] || break",
     "  try=$((try + 1)); [ \"$wait_s\" -gt 0 ] || wait_s=$((1 << try)); [ \"$wait_s\" -le 30 ] || wait_s=30; sleep \"$wait_s\"",

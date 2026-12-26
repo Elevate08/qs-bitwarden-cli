@@ -270,7 +270,9 @@ choice without building anything; it only runs those probes.
     of the vault (`updateCheckCommand`).
   - *The breach check* (Watchtower's "Check breaches (HIBP)"): never run on
     its own, only from that button (`startBreachCheck`). One `curl` per
-    password prefix to `api.pwnedpasswords.com/range/<5 hex>`, with
+    64 password prefixes (`--parallel`, 16 at a time, one HTTP/2
+    connection), one request per prefix to
+    `api.pwnedpasswords.com/range/<5 hex>`, with
     `Add-Padding: true`, HTTPS only, no redirects, each answer capped
     (`breachRangeCommand`). The prefixes come from the helper
     (`breachPrefixes`), reach the script in its environment and curl on its
