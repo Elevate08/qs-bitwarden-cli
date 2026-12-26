@@ -4,7 +4,7 @@
 //
 //   node tests/lock-triggers.test.js
 
-const { createSuite, loadModule, read } = require("./harness")
+const { createSuite, loadModule, read, functionBody } = require("./harness")
 const fs = require("fs")
 const path = require("path")
 const { execFileSync } = require("child_process")
@@ -45,9 +45,22 @@ check("screen lock state is asked of the shell's own lock plugin",
 check("screen lock state bounds what it will read back",
   /head -c \d+/.test(lockCmd.join(" ")), lockCmd.join(" "))
 
-check("screen lock poll is a sane interval",
-  Model.screenLockPollMs() >= 1000 && Model.screenLockPollMs() <= 15000,
-  String(Model.screenLockPollMs()))
+// The bar's sessionLocked is the shell's own lock state, delivered as it
+// changes: its lock locks the vault without a process, and the poll (once
+// every 3 s, about 1,200 processes an hour) drops to a slow check.
+{
+  const service = read("Service.qml")
+  const v = { Model, Date, screenLockEvents: true, screenLockBarLocked: true, screenLockPolled: false,
+    screenLockBarChangedAt: 0, lockOnScreenLock: true, status: "unlocked", vaultEpoch: 5,
+    secretTerminalUnlockEpoch: -1, locks: 0, lockVault() { this.locks += 1 }, closeLargeType() {} }
+  v.root = v
+  Object.assign(v, new Function("scope", "with (scope) {\n" + ["onScreenLockEvent", "onScreenLockState"]
+    .map(n => functionBody(service, n)).join("\n") + "\nreturn { onScreenLockEvent, onScreenLockState } }")(v))
+  v.onScreenLockEvent()
+  check("the bar's lock event locks the vault at once, and the poll is only a slow check",
+    v.locks === 1 && v.screenIsLocked && Model.screenLockPollMs() <= 15000 && Model.screenLockPollMs(true) >= 30000,
+    JSON.stringify({ locks: v.locks, poll: Model.screenLockPollMs(), check: Model.screenLockPollMs(true) }))
+}
 
 // -------------------------------------------------------------------------
 // Suspend
