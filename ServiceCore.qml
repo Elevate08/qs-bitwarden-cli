@@ -2944,14 +2944,72 @@ Item {
   property string watchtowerFilter: "all"
   // { itemId: times seen } from the breach check.
   property var watchtowerBreached: ({})
-  // Built only while Watchtower is on screen, their one reader: the report
-  // stays until a lock, and these rerun on every change to the items (a
-  // sync, a save, a favorite), seconds of work on a large vault.
-  readonly property bool watchtowerShown: Boolean(watchtowerReport) && activeScreen === "watchtower"
-  readonly property var watchtowerRows: watchtowerShown
-    ? Model.watchtowerRows(watchtowerReport, items, watchtowerBreached, watchtowerFilter) : []
-  readonly property var watchtowerCounts: watchtowerShown
-    ? Model.watchtowerCounts(watchtowerReport, items, watchtowerBreached) : ({})
+  // Worked out at once only while Watchtower is on screen in an open panel,
+  // their one reader: the report stays until a lock, and every change to the
+  // items (a sync, a save, a favorite) would rerun them. Elsewhere in the open
+  // panel they catch up a moment after a change, once for a burst, so the way
+  // back finds them ready; with the panel closed they wait for it to open.
+  // In between the last ones stay: a return with nothing changed costs
+  // nothing, and a closing panel's list does not empty.
+  readonly property bool watchtowerShown: Boolean(watchtowerReport) && activeScreen === "watchtower" && opened
+  // The last rows and counts and what they were worked out from. A plain
+  // object, so bindings do not track it; dropVaultSecrets() empties it.
+  readonly property var watchtowerMemo: ({})
+  readonly property var watchtowerRows: !watchtowerReport ? []
+    : watchtowerShown ? watchtowerMemoRows(watchtowerReport, items, watchtowerBreached, watchtowerFilter)
+    : (watchtowerCaughtUp, watchtowerMemo.rows || [])
+  readonly property var watchtowerCounts: !watchtowerReport ? ({})
+    : watchtowerShown ? watchtowerMemoCounts(watchtowerReport, items, watchtowerBreached)
+    : (watchtowerCaughtUp, watchtowerMemo.counts || ({}))
+
+  function watchtowerMemoRows(report, list, breached, filter) {
+    var m = watchtowerMemo
+    if (!m.rows || m.rowsFrom[0] !== report || m.rowsFrom[1] !== list || m.rowsFrom[2] !== breached || m.rowsFrom[3] !== filter) {
+      m.rows = Model.watchtowerRows(report, list, breached, filter)
+      m.rowsFrom = [report, list, breached, filter]
+    }
+    return m.rows
+  }
+
+  function watchtowerMemoCounts(report, list, breached) {
+    var m = watchtowerMemo
+    if (!m.counts || m.countsFrom[0] !== report || m.countsFrom[1] !== list || m.countsFrom[2] !== breached) {
+      m.counts = Model.watchtowerCounts(report, list, breached)
+      m.countsFrom = [report, list, breached]
+    }
+    return m.counts
+  }
+
+  // Bumped when the rows catch up away from the screen, so the bindings
+  // above pick up what the memo holds.
+  property int watchtowerCaughtUp: 0
+
+  Timer {
+    id: watchtowerCatchUp
+    interval: 100
+    onTriggered: {
+      if (!root.watchtowerReport || root.watchtowerShown || !root.opened) return
+      root.watchtowerMemoRows(root.watchtowerReport, root.items, root.watchtowerBreached, root.watchtowerFilter)
+      root.watchtowerMemoCounts(root.watchtowerReport, root.items, root.watchtowerBreached)
+      root.watchtowerCaughtUp++
+    }
+  }
+
+  function watchtowerChanged() {
+    if (watchtowerReport && opened && !watchtowerShown) watchtowerCatchUp.restart()
+  }
+
+  Connections {
+    target: root
+    function onItemsChanged() { root.watchtowerChanged() }
+    function onWatchtowerReportChanged() { root.watchtowerChanged() }
+    function onWatchtowerBreachedChanged() { root.watchtowerChanged() }
+  }
+
+  function forgetWatchtowerMemo() {
+    var m = watchtowerMemo
+    m.rows = m.rowsFrom = m.counts = m.countsFrom = null
+  }
 
   function openWatchtower() {
     if (status !== "unlocked") return

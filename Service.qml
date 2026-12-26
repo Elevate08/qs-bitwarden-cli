@@ -5562,6 +5562,7 @@ ServiceCore {
     // Watchtower: the report, the breach marks and check, the rotation
     // session (its staged password went with forgetVault()).
     watchtowerReport = null
+    forgetWatchtowerMemo()
     watchtowerBusy = false
     watchtowerError = ""
     watchtowerFilter = "all"

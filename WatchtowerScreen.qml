@@ -20,16 +20,18 @@ Column {
   readonly property bool active: vault.activeScreen === "watchtower"
   readonly property var rows: vault.watchtowerRows
   readonly property var counts: vault.watchtowerCounts
-  // The finding at the top of the list. The vault builds no rows while
-  // another screen is open (an item, a rotation's generator), so the list
-  // empties then; back here it returns to the same row. Another tab starts
-  // at its top, and a lock forgets it.
+  // The finding at the top of the list and how far into it the list is
+  // scrolled. A lock forgets it.
   property int keptIndex: 0
+  property real keptOffset: 0
 
   Connections {
     target: vault
-    function onWatchtowerReportChanged() { if (!vault.watchtowerReport) screen.keptIndex = 0 }
-    function onWatchtowerFilterChanged() { screen.keptIndex = 0 }
+    function onWatchtowerReportChanged() {
+      if (vault.watchtowerReport) return
+      screen.keptIndex = 0
+      screen.keptOffset = 0
+    }
   }
 
   visible: active
@@ -207,30 +209,44 @@ Column {
 
     BitwardenWheelScroll { view: watchtowerFlick }
 
-    // Rows differ in height, so the place is kept as a row, not an offset:
-    // a new set of rows (a sync, a save, the way back from another screen,
-    // where the vault builds none) opens at the same row, aligned to its
-    // top. A new model first lays out from the top, so that waits a turn.
+    // A new set of rows (a sync, a save, a new report, another tab) keeps
+    // the list where it was: the same row at the top, scrolled as far into
+    // it. Rows differ in height and only those on screen are built, so a
+    // distance would be an estimate; the place is a row and an offset. The
+    // rows the vault keeps while the screen is away come back as they were,
+    // not rebuilt. A new model first lays out from the top, so the return
+    // waits a turn.
     property bool restoring: false
+    property var shownRows: null
     function showRows() {
+      if (screen.rows === shownRows) return
+      shownRows = screen.rows
       restoring = true
       model = screen.rows
       Qt.callLater(function() {
-        if (count > 0 && screen.keptIndex > 0)
+        if (count > 0 && (screen.keptIndex > 0 || screen.keptOffset > 0)) {
           positionViewAtIndex(Math.min(screen.keptIndex, count - 1), ListView.Beginning)
+          contentY = Math.min(contentY + screen.keptOffset, originY + Math.max(0, contentHeight - height))
+        }
         restoring = false
+        keepTop()
       })
+    }
+    function keepTop() {
+      if (restoring || count === 0) return
+      var top = indexAt(width / 2, contentY + 1)
+      if (top < 0) top = indexAt(width / 2, contentY + spacing + 1)
+      var row = top >= 0 ? itemAtIndex(top) : null
+      if (!row) return
+      screen.keptIndex = top
+      screen.keptOffset = Math.max(0, contentY - row.y)
     }
     Component.onCompleted: showRows()
     Connections {
       target: screen
       function onRowsChanged() { watchtowerFlick.showRows() }
     }
-    onContentYChanged: if (!restoring && count > 0) {
-      var top = indexAt(width / 2, contentY + 1)
-      if (top < 0) top = indexAt(width / 2, contentY + spacing + 1)
-      if (top >= 0) screen.keptIndex = top
-    }
+    onContentYChanged: keepTop()
 
     delegate: Item {
       id: row
