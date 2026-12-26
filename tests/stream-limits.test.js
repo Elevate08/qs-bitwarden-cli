@@ -155,6 +155,8 @@ fs.writeFileSync(path.join(stubDir, "bw"), [
   'case "$*" in',
   '  *boom*) echo "error: bad request" >&2; exit 1 ;;',
   "  *big*) yes '{\"x\":\"aaaaaaaaaaaaaaaaaaaa\"}' ;;",
+  // bw's sync when the server cut the response off: exit 0, nothing printed.
+  "  sync) exit 0 ;;",
   "  *) echo '{\"ok\":true}' ;;",
   "esac",
   "",
@@ -178,6 +180,10 @@ check("a failing bw command still delivers its stderr to the panel",
 const okRun = runScript(Model.deleteItemCommand("fine")[2])
 check("a succeeding bw command exits zero through the cap",
   okRun.code === 0, `exit ${okRun.code}`)
+
+const cutSync = runScript(Model.syncCommand()[2])
+check("a sync that exits 0 without bw's completion message fails",
+  cutSync.code !== 0, `exit ${cutSync.code}`)
 
 // `bw big` never stops printing: only the cap ends it, and the SIGPIPE that
 // follows must not be reported as a failed vault read.
