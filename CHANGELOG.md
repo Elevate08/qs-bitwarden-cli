@@ -2,30 +2,27 @@
 
 ## [Unreleased]
 
-- **A new item list no longer costs every row.** The panel's list and Quick Access read each row by index instead of copying the whole list on each sync and keystroke; with 4,096 rows shown a refresh drops from about 70 ms a monitor to about 1 ms.
-- **Watchtower no longer freezes the shell on a large vault.** Its findings
-  list builds only the rows on screen. Once Watchtower has been opened, a
-  sync or a save no longer rebuilds every finding while another screen is
-  open, and does nothing while the panel is closed.
-### Fixed
-
-- **A sync the server never answers fails after five minutes, and a cut-off sync is no longer reported as synced.**
-- **The screen lock is heard, not just polled.** The vault also reads the lock from the bar's `sessionLocked`, so it locks as the screen does instead of up to 3 s later. Once the bar has been seen to change and a poll of `omarchy-shell lock isLocked` agrees, the poll slows from every 3 s (about 1,200 processes an hour) to every 30 s; until then, and after any disagreement, it runs every 3 s as before.
-### Changed
-
-- **`qs-bitwarden-run` masks output faster.** The masker now tries only the
-  values that start with the byte at hand, instead of every value at every
-  byte, so masked output with many references runs several times faster.
-  What it masks is unchanged.
-### Changed
-
-- **The breach check is about 9–17x faster and gives up on a dead link.** It fetches 64 password prefixes per `curl`, 16 at a time over one HTTP/2 connection (8 connections for 512 prefixes instead of 512), retries a rate limit (429) or server error, and stops as incomplete once Have I Been Pwned has been unreachable for 25 s instead of waiting out every lookup. Stopping it, locking or closing the shell ends all of its processes.
 ### Fixed
 
 - **Large vaults no longer freeze the shell after a create, a rename, an SSH
   key or one breached login.** Item lists are sorted with a stable merge sort
   instead of Qt's, which took quadratic time on an almost-sorted list: a new
   item's row at 20,000 items appeared after 33 s, now 0.1 s.
+- **Watchtower no longer freezes the shell on a large vault.** Its findings
+  list builds only the rows on screen. Once Watchtower has been opened, a
+  sync or a save no longer rebuilds every finding while another screen is
+  open, and does nothing while the panel is closed.
+- **A sync the server never answers fails after five minutes, and a cut-off sync is no longer reported as synced.**
+
+### Changed
+
+- **The breach check is about 9–17x faster and gives up on a dead link.** It fetches 64 password prefixes per `curl`, 16 at a time over one HTTP/2 connection (8 connections for 512 prefixes instead of 512), retries a rate limit (429) or server error, and stops as incomplete once Have I Been Pwned has been unreachable for 25 s instead of waiting out every lookup. Stopping it, locking or closing the shell ends all of its processes.
+- **A new item list no longer costs every row.** The panel's list and Quick Access read each row by index instead of copying the whole list on each sync and keystroke; with 4,096 rows shown a refresh drops from about 70 ms a monitor to about 1 ms.
+- **`qs-bitwarden-run` masks output faster.** The masker now tries only the
+  values that start with the byte at hand, instead of every value at every
+  byte, so masked output with many references runs several times faster.
+  What it masks is unchanged.
+- **The screen lock is heard, not just polled.** The vault also reads the lock from the bar's `sessionLocked`, so it locks as the screen does instead of up to 3 s later. Once the bar has been seen to change and a poll of `omarchy-shell lock isLocked` agrees, the poll slows from every 3 s (about 1,200 processes an hour) to every 30 s; until then, and after any disagreement, it runs every 3 s as before.
 
 ## [2.0.2] - 2026-12-18
 
