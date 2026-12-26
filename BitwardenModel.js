@@ -2392,19 +2392,18 @@ function getTotpCommand(id, typeCode) {
 // A `bw sync` whose server takes the connection and never answers never ends
 // (bw 2026.2.0), and one whose response is cut off exits 0 having printed
 // nothing. So the run is bounded by `timeout` (--foreground keeps bw in the
-// run's process group, where a stop still reaches it) and fails unless bw
-// printed its completion message; the variables that would hide that message
-// are unset for it. The bound is ten times the slowest sync measured to
-// succeed (about 11 s: 500 items, the response at 200 KB/s or every request
-// 2 s late); see docs/development.md.
-var SYNC_TIMEOUT_S = 120
-var SYNC_DONE_TEXT = "Syncing complete."
+// run's process group, where a stop still reaches it) and an exit 0 with
+// nothing on stdout is a failure. A sync that succeeded always prints its
+// message unless BW_QUIET or BW_RAW hides it, so those are unset for it, with
+// BW_RESPONSE and BW_CLEANEXIT; the wording itself is not checked. The bound
+// is a sync of about 24,000 synthetic items at 200 KB/s; see
+// docs/development.md.
+var SYNC_TIMEOUT_S = 300
 
 function syncCommand() {
   var run = "timeout --foreground -k 5s " + SYNC_TIMEOUT_S + "s"
     + " env -u BW_QUIET -u BW_RAW -u BW_RESPONSE -u BW_CLEANEXIT bw sync | head -c " + MAX_MISC_BYTES
-  return ["bash", "-c", cappedScript("__out=\"$(" + run + ")\" || exit; "
-    + "case \"$__out\" in *" + shellQuote(SYNC_DONE_TEXT) + "*) ;; *) exit 1 ;; esac")]
+  return ["bash", "-c", cappedScript("__out=\"$(" + run + ")\" || exit; [ -n \"$__out\" ] || exit 1")]
 }
 
 // `bw status`'s lastSync (an ISO date) as ms epoch, 0 if there is none.

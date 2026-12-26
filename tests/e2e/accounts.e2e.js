@@ -89,6 +89,18 @@ try {
   expect("A still has its PIN", s => s.pinReady)
   q("pinUnlock", "111111")
   expect("and it still works", s => s.status === "unlocked" && s.items.join() === "Login of a@x")
+
+  // A sync bw ends with exit 0 and nothing said (a cut-off response) failed,
+  // and leaves sync usable.
+  const dataA = path.join(shell.home, ".config", "Bitwarden CLI")
+  const syncRuns = () => fs.readFileSync(bwLog, "utf8").split("\n").filter(l => l.endsWith("\tsync")).length
+  const syncsBefore = syncRuns()
+  fs.writeFileSync(path.join(dataA, "fake-sync-silent"), "")
+  product("sync")
+  expect("a silent sync is reported as failed", s => !s.syncing && s.error === "Sync failed")
+  fs.rmSync(path.join(dataA, "fake-sync-silent"))
+  product("sync")
+  expect("and the next sync runs", s => !s.syncing && syncRuns() === syncsBefore + 2)
   expect("B's keyring entries are gone and A's remain",
     () => fs.readdirSync(keyring).sort().join() === "session,unlock_envelope")
   expect("B's directory is gone", () => addedDirs().length === 0)

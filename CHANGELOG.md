@@ -4,7 +4,7 @@
 
 ### Fixed
 
-- **A sync the server never answers fails after two minutes, and a cut-off sync is no longer reported as synced.**
+- **A sync the server never answers fails after five minutes, and a cut-off sync is no longer reported as synced.**
 
 ## [2.0.2] - 2026-12-18
 

@@ -79,7 +79,7 @@ ShellRoot {
         legacyPin: { busy: vault.pinBusy, submitted: vault.pinUnlockSubmitted, attempts: vault.pinAttempts,
                      exitCode: testRoot.legacyPinExitCode, outputHeld: testRoot.legacyPinExitHeld },
         envelope: vault.envelopeSummary ? { pin: !!vault.envelopeSummary.pin, account: vault.envelopeSummary.account } : null,
-        quick: vault.quickUnlockAvailable, error: vault.errorMessage, pinError: vault.pinError,
+        quick: vault.quickUnlockAvailable, error: vault.errorMessage, syncing: vault.isSyncing, pinError: vault.pinError,
         pinUnlockError: vault.pinUnlockError, logoutPending: vault.logoutPending, opened: vault.opened,
         logoutCliDone: vault.logoutCliDone, logoutCredentialsDone: vault.logoutCredentialsDone,
         clearPending: vault.allCredentialsClearPending,
