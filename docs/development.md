@@ -135,11 +135,11 @@ sync until the vault locked. A `/api/sync` response cut off half-way or right
 after its headers made bw exit 0 with nothing printed (median 3.1 s). A normal
 sync took 2.8 s, one with every request delayed 2 s 8.4 s, one with the sync
 response at 200 KB/s 9.1 s, so 120 s is more than ten times the slowest one
-that succeeded and leaves room for a vault ten times larger on that link.
-`timeout --foreground` keeps bw in the run's process group, so a stop of the
-run still reaches it; stopped with SIGTERM at 30 offsets from 0.4 s to 3.3 s
-into a sync, bw left no `data.json.lock` and a `data.json` that parsed, and
-the next sync took its usual time.
+that succeeded. `timeout --foreground` keeps bw in the run's process group, so
+a stop of the run still reaches it. Stopped with SIGTERM at 30 offsets from
+0.4 s to 3.3 s into a sync, and at 61 from 1.9 s to 2.8 s around its final
+save (54 of them before it ended), bw never left a `data.json.lock` or a
+`data.json` that did not parse, and the next sync took its usual time.
 
 Node's compile cache (`NODE_COMPILE_CACHE`) is the opt-in `bwCompileCache`
 setting, off by default. With it on, `bwEnv()` gives `bw` the directory
