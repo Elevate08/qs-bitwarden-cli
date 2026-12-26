@@ -23,6 +23,12 @@ pub const MIN_MASKED: usize = 4;
 pub struct Masker {
     /// Longest first, so the longest value at a position wins.
     values: Vec<Zeroizing<Vec<u8>>>,
+    /// For each byte, the indexes into `values` of those starting with it,
+    /// still longest first: no other value can match where that byte is.
+    /// Wiped too, as it records the values' first bytes.
+    by_first: Zeroizing<Vec<Vec<usize>>>,
+    /// The longest value's length.
+    longest: usize,
     held: Zeroizing<Vec<u8>>,
 }
 
@@ -35,8 +41,15 @@ impl Masker {
             }
         }
         kept.sort_by_key(|value| std::cmp::Reverse(value.len()));
+        let mut by_first = Zeroizing::new(vec![Vec::new(); 256]);
+        for (index, value) in kept.iter().enumerate() {
+            by_first[usize::from(value[0])].push(index);
+        }
+        let longest = kept.first().map_or(0, |value| value.len());
         Self {
             values: kept,
+            by_first,
+            longest,
             held: Zeroizing::new(Vec::new()),
         }
     }
@@ -64,18 +77,25 @@ impl Masker {
         let mut emitted = 0;
         let mut at = 0;
         while at < buffer.len() {
+            // No value starts with this byte, so none matches or begins here.
+            let candidates = &self.by_first[usize::from(buffer[at])];
+            if candidates.is_empty() {
+                at += 1;
+                continue;
+            }
             let rest = &buffer[at..];
+            let mut values = candidates.iter().map(|&index| &self.values[index]);
             // A longer value that the end of this read cuts off: wait for
             // more before deciding anything here.
             if wait_for_longer
-                && self
-                    .values
-                    .iter()
+                && rest.len() < self.longest
+                && values
+                    .clone()
                     .any(|value| value.len() > rest.len() && value.starts_with(rest))
             {
                 break;
             }
-            if let Some(value) = self.values.iter().find(|value| rest.starts_with(value)) {
+            if let Some(value) = values.find(|value| rest.starts_with(value)) {
                 out.extend_from_slice(&buffer[emitted..at]);
                 out.extend_from_slice(MASK);
                 at += value.len();
@@ -170,5 +190,89 @@ mod tests {
         assert!(masker.holding());
         masker.idle_flush(&mut out);
         assert_eq!(out, b"Password: hun");
+    }
+
+    /// The scan as it was before values were looked up by their first byte:
+    /// every value tried at every position. Returns what shows and what stays
+    /// held.
+    fn every_value_everywhere(
+        values: &[Vec<u8>],
+        held: &[u8],
+        wait_for_longer: bool,
+    ) -> (Vec<u8>, Vec<u8>) {
+        let (mut out, mut at) = (Vec::new(), 0);
+        while at < held.len() {
+            let rest = &held[at..];
+            if wait_for_longer
+                && values
+                    .iter()
+                    .any(|value| value.len() > rest.len() && value.starts_with(rest))
+            {
+                break;
+            }
+            match values.iter().find(|value| rest.starts_with(value)) {
+                Some(value) => {
+                    out.extend_from_slice(MASK);
+                    at += value.len();
+                }
+                None => {
+                    out.push(held[at]);
+                    at += 1;
+                }
+            }
+        }
+        (out, held[at..].to_vec())
+    }
+
+    #[test]
+    fn masks_as_trying_every_value_everywhere_would() {
+        let mut seed = 0x9e37_79b9_7f4a_7c15_u64;
+        let mut below = |n: usize| {
+            seed ^= seed << 13;
+            seed ^= seed >> 7;
+            seed ^= seed << 17;
+            (seed % n as u64) as usize
+        };
+        // Few letters and short values, and text made largely of values and
+        // their starts: prefixes, overlaps and repeats abound.
+        let letters = b"abc\n";
+        for _ in 0..20_000 {
+            let mut values: Vec<Vec<u8>> = (0..1 + below(12))
+                .map(|_| (0..1 + below(8)).map(|_| letters[below(4)]).collect())
+                .collect();
+            let mut text = Vec::new();
+            for _ in 0..below(30) {
+                let value = &values[below(values.len())];
+                match below(3) {
+                    0 => text.push(letters[below(4)]),
+                    1 => text.extend_from_slice(value),
+                    _ => text.extend_from_slice(&value[..below(value.len())]),
+                }
+            }
+            let mut masker = Masker::new(values.iter().map(|value| value.as_slice()));
+            values.retain(|value| value.len() >= MIN_MASKED);
+            values.sort_by_key(|value| std::cmp::Reverse(value.len()));
+
+            let (mut out, mut want, mut held) = (Vec::new(), Vec::new(), Vec::new());
+            let mut at = 0;
+            while at < text.len() {
+                let end = text.len().min(at + 1 + below(10));
+                masker.push(&text[at..end], &mut out);
+                held.extend_from_slice(&text[at..end]);
+                let (shown, kept) = every_value_everywhere(&values, &held, true);
+                want.extend(shown);
+                held = kept;
+                assert_eq!(masker.holding(), !held.is_empty());
+                if below(4) == 0 {
+                    masker.idle_flush(&mut out);
+                    want.extend(every_value_everywhere(&values, &held, false).0);
+                    held.clear();
+                }
+                at = end;
+            }
+            masker.finish(&mut out);
+            want.extend(every_value_everywhere(&values, &held, false).0);
+            assert_eq!(out, want, "values {values:?} text {text:?}");
+        }
     }
 }
