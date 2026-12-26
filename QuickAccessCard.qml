@@ -117,6 +117,8 @@ BorderSurface {
     }
     // A row picked for the palette that has gone from the list.
     function onFilteredItemsChanged() {
+      // Back to the top, as the array model this list had did.
+      if (qa.active) resultList.positionViewAtBeginning()
       if (qa.paletteShown && !Model.findItemById(qa.vault.filteredItems, qa.paletteItemId)) qa.closePalette()
     }
   }
@@ -336,7 +338,9 @@ BorderSurface {
         width: Math.round(parent.width * 0.44)
         clip: true
         boundsBehavior: Flickable.StopAtBounds
-        model: qa.active ? qa.vault.filteredItems : []
+        // A count, each row reading its item by index, as the panel's list
+        // does: an array model is copied whole on each keystroke.
+        model: qa.active ? qa.vault.filteredItems.length : 0
         currentIndex: qa.vault.selectedIndex
         ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
 
@@ -344,8 +348,10 @@ BorderSurface {
 
         delegate: BorderSurface {
           id: row
-          required property var modelData
           required property int index
+          // Empty for the moment a shorter list has arrived and the row has
+          // not yet been dropped.
+          readonly property var modelData: qa.vault.filteredItems[index] || ({})
           readonly property bool current: index === qa.vault.selectedIndex
           width: resultList.width - Style.space(10)
           implicitHeight: qa.rowHeight
