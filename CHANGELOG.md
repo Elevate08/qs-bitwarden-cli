@@ -10,6 +10,7 @@
 ### Fixed
 
 - **A sync the server never answers fails after five minutes, and a cut-off sync is no longer reported as synced.**
+- **The screen lock is heard, not just polled.** The vault also reads the lock from the bar's `sessionLocked`, so it locks as the screen does instead of up to 3 s later. Once the bar has been seen to change and a poll of `omarchy-shell lock isLocked` agrees, the poll slows from every 3 s (about 1,200 processes an hour) to every 30 s; until then, and after any disagreement, it runs every 3 s as before.
 
 ## [2.0.2] - 2026-12-18
 

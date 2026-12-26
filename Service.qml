@@ -8593,11 +8593,115 @@ ServiceCore {
   property bool screenIsLocked: false
   property double screenLockCheckedAt: 0
 
+  // The shell's own lock state as its bar publishes it to every widget
+  // (`bar.sessionLocked`, which Omarchy's media widget reads too): a change
+  // arrives as it happens, with no process per reading. Null while no view
+  // has it (none attached, or a shell without it), and for good once the
+  // bar has missed a lock the shell's own answer shows (screenLockBarMissed).
+  // The 3 s poll runs on until the bar is trusted: it has changed, and a
+  // poll answer asked since agrees (screenLockBarProven). Until then, and
+  // after any disagreement, the reading is the poll's, plus any lock the bar
+  // reports first.
+  property bool screenLockBarMissed: false
+  readonly property var screenLockBar: {
+    if (screenLockBarMissed) return null
+    for (var i = 0; i < views.length; i++) {
+      var bar = views[i].bar
+      if (bar && typeof bar.sessionLocked === "boolean") return bar
+    }
+    return null
+  }
+  readonly property bool screenLockEvents: screenLockBar !== null
+  // A trigger only: read barSaysLocked(), since this can still hold its old
+  // value while screenLockEvents' handler runs.
+  readonly property bool screenLockBarLocked: screenLockEvents && screenLockBar.sessionLocked === true
+  function barSaysLocked() {
+    return root.screenLockEvents === true && root.screenLockBar.sessionLocked === true
+  }
+  // The poll's last answer, when it was asked, and when the bar last changed.
+  property bool screenLockPolled: false
+  property double screenLockAskedAt: 0
+  property double screenLockBarChangedAt: 0
+  // Answers in a row that the screen is unlocked while the bar says locked.
+  property int screenLockBarDoubts: 0
+  // The bar's last value, whether it has changed since it came up, and
+  // whether a poll answer has agreed with it since.
+  property bool screenLockBarKnown: false
+  property bool screenLockBarLast: false
+  property bool screenLockBarMoved: false
+  property bool screenLockBarProven: false
+  readonly property bool screenLockTrusted: screenLockEvents && screenLockBarProven && screenLockBarDoubts === 0
+
+  onScreenLockBarLockedChanged: onScreenLockEvent()
+  onScreenLockEventsChanged: {
+    if (!screenLockEvents) {
+      root.screenLockBarKnown = false
+      root.screenLockBarMoved = false
+      root.screenLockBarProven = false
+    }
+    onScreenLockEvent()
+  }
+  // The vault unlocked, or the setting turned on, with no new reading: with
+  // the bar trusted the last one is current (else the next poll decides). Later, so a terminal's unlock has marked
+  // its epoch (onUnlockOutput) before this looks.
+  readonly property bool screenLockApplies: lockOnScreenLock && status === "unlocked"
+  onScreenLockAppliesChanged: if (screenLockApplies) Qt.callLater(recheckScreenLock)
+
+  // Until the bar is trusted it may only add a lock: an unlock it reports
+  // waits for the shell's own answer, asked now, which also proves the bar
+  // when it agrees.
+  function onScreenLockEvent() {
+    if (!screenLockEvents) return
+    var locked = barSaysLocked()
+    if (screenLockBarKnown && screenLockBarLast !== locked) root.screenLockBarMoved = true
+    root.screenLockBarKnown = true
+    root.screenLockBarLast = locked
+    root.screenLockBarChangedAt = Date.now()
+    root.screenLockBarDoubts = 0
+    if (screenLockTrusted) {
+      // An unlock is newer than any answer that saw the lock.
+      if (!locked) root.screenLockPolled = false
+      onScreenLockState(null)
+      return
+    }
+    if (locked) onScreenLockState(null)
+    if (!screenLockStateProc.running) screenLockStateProc.running = true
+  }
+
+  function recheckScreenLock() {
+    if (screenLockTrusted && screenLockCheckedAt > 0) onScreenLockState(null)
+  }
+
+  // A poll answer, set aside (false) when asked before the bar's last change
+  // and so older than it. One that agrees after the bar has moved proves it.
+  // One that says locked where the bar, unchanged since the asking, does not
+  // shows the bar missed the lock. Two in a row the other way, asked 3 s
+  // apart, show it stuck at locked. Either way the poll takes over for good.
+  function takeScreenLockAnswer(raw) {
+    var events = root.screenLockEvents === true
+    if (events && root.screenLockAskedAt < root.screenLockBarChangedAt) return false
+    root.screenLockPolled = Model.screenIsLocked(raw)
+    if (!events) return true
+    if (root.screenLockPolled && !barSaysLocked()) root.screenLockBarMissed = true
+    else if (!root.screenLockPolled && barSaysLocked()) {
+      root.screenLockBarDoubts += 1
+      if (root.screenLockBarDoubts >= 2) root.screenLockBarMissed = true
+    } else {
+      root.screenLockBarDoubts = 0
+      if (root.screenLockBarMoved) root.screenLockBarProven = true
+    }
+    return true
+  }
+
+  // A reading: the poll's answer, or null for the bar's. Locked when either
+  // says so: the bar's value also counts a lock the shell finds stranded,
+  // which its answer leaves out.
   // Not an unlock a terminal made (secretTerminalUnlockEpoch) while the
   // screen stays locked: that one lasts until the next lock. The screen
   // seen unlocked ends the exception, so locking it again locks the vault.
   function onScreenLockState(raw) {
-    root.screenIsLocked = Model.screenIsLocked(raw)
+    if (raw !== null && !takeScreenLockAnswer(raw)) return
+    root.screenIsLocked = barSaysLocked() || root.screenLockPolled === true
     root.screenLockCheckedAt = Date.now()
     if (root.screenIsLocked) closeLargeType()
     else secretTerminalUnlockEpoch = -1
@@ -8643,9 +8747,12 @@ ServiceCore {
     if (sleepMonitorProc.running) sleepMonitorProc.write(Model.sleepAckLine())
   }
 
+  // Once the bar is trusted, only a check that its events still come: a bar
+  // stuck at unlocked (a missed change notification, which the lock plugin
+  // itself guards against) would otherwise never lock the vault.
   Timer {
     id: screenLockPoll
-    interval: Model.screenLockPollMs()
+    interval: Model.screenLockPollMs(root.screenLockTrusted)
     repeat: true
     // Only when it could matter: the setting is on and the vault unlocked,
     // the agent is serving (it needs a current reading for prompts),
@@ -8674,6 +8781,7 @@ ServiceCore {
   TextProcess {
     id: screenLockStateProc
     command: Model.screenLockStateCommand()
+    onRunningChanged: if (running) root.screenLockAskedAt = Date.now()
     onCollected: function(text) { root.onScreenLockState(text) }
   }
 

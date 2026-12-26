@@ -1340,11 +1340,14 @@ function screenIsLocked(raw) {
   return String(raw || "").trim() === "true"
 }
 
-// Polled only while the setting is on and the vault unlocked (~50 ms per call).
+// Polled (~50 ms per call) only while a reading could matter, and only when
+// no bar tells of lock changes as they happen; with one, a slow check that
+// it still does (Service.qml, screenLockBar).
 var SCREEN_LOCK_POLL_MS = 3000
+var SCREEN_LOCK_CHECK_MS = 30000
 
-function screenLockPollMs() {
-  return SCREEN_LOCK_POLL_MS
+function screenLockPollMs(events) {
+  return events === true ? SCREEN_LOCK_CHECK_MS : SCREEN_LOCK_POLL_MS
 }
 
 // Suspend is an event: logind's PrepareForSleep(true), for every path into

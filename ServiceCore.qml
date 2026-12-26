@@ -2034,12 +2034,12 @@ Item {
     noteSshCooldown()
   }
 
-  // Whether screenIsLocked can be trusted: a reading from the last few polls.
-  // Without one (the poll is not running) the screen counts as locked, for
-  // SSH prompts and auto-type alike.
+  // Whether screenIsLocked can be trusted: any reading while the bar is
+  // trusted to tell of changes, else one from the last few polls. Without one (the poll is not
+  // running) the screen counts as locked, for SSH prompts and auto-type alike.
   function screenLockReadingFresh() {
-    return root.screenLockCheckedAt > 0
-      && (Date.now() - root.screenLockCheckedAt) < (Model.screenLockPollMs() * 4)
+    return root.screenLockCheckedAt > 0 && (root.screenLockTrusted
+      || (Date.now() - root.screenLockCheckedAt) < (Model.screenLockPollMs() * 4))
   }
 
   function sshAgentMayPrompt() {
