@@ -44,7 +44,8 @@ case "$1" in
     new_session ;;
   lock) rm -f "$sess"; echo "Your vault is locked." ;;
   logout) rm -f "$sess" "$state"; echo "You have logged out." ;;
-  sync) echo "Syncing complete." ;;
+  # fake-sync-silent: as bw does when the server cuts the response off.
+  sync) [ -e "$d/fake-sync-silent" ] || echo "Syncing complete." ;;
   config) exit 0 ;;
   list)
     case "$2" in

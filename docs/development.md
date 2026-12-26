@@ -126,6 +126,26 @@ takes to count as stale. With `bw` 2026.2.0 and a 500-item test vault a lone
 in 4 of 36 groups of three overlapping reads; with the wait, in none of 50 and
 none of 60. The wait adds about 0.1 s to `bw list items`.
 
+`Model.syncCommand()` bounds `bw sync` with `timeout` and fails an exit 0
+that printed nothing. Measured on 2026-12-26 (CLI 2026.2.0, both preloads, a
+local fake server with a 500-item vault whose `/api/sync` response is
+1.26 MB): a server that took the connection and never answered, or never
+answered `/api/sync`, left `bw sync` running past 400 s with no output, and
+with it "Syncing..." and every later sync until the vault locked. A
+`/api/sync` response cut off half-way or right after its headers made bw exit
+0 with nothing printed (15 of 15 runs). A sync that succeeds always prints a
+message (`processResponse()`), unless `BW_QUIET` or `BW_RAW` hides it, so
+those are unset for it; its wording is not checked. bw prints nothing while a
+sync runs, so the bound cannot follow progress. A normal sync took 2.8 s, one
+with every request delayed 2 s 8.4 s, one with the response at 200 KB/s
+9.1 s. At about 2.5 KB of response per item, 300 s fits about 24,000 such
+items at 200 KB/s, 6,000 at 50 KB/s; 120 s would have fit 9,400 and 2,300.
+`timeout --foreground` keeps bw in the run's process group, so a stop of the
+run still reaches it. Stopped with SIGTERM at 30 offsets from 0.4 s to 3.3 s
+into a sync, and at 61 from 1.9 s to 2.8 s around its final save (54 of them
+before it ended), bw never left a `data.json.lock` or a `data.json` that did
+not parse, and the next sync took its usual time.
+
 Node's compile cache (`NODE_COMPILE_CACHE`) is the opt-in `bwCompileCache`
 setting, off by default. With it on, `bwEnv()` gives `bw` the directory
 `Model.bwCompileCacheCommand()` printed once it had checked it; with it off,

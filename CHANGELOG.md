@@ -7,6 +7,9 @@
   list builds only the rows on screen. Once Watchtower has been opened, a
   sync or a save no longer rebuilds every finding while another screen is
   open, and does nothing while the panel is closed.
+### Fixed
+
+- **A sync the server never answers fails after five minutes, and a cut-off sync is no longer reported as synced.**
 
 ## [2.0.2] - 2026-12-18
 
