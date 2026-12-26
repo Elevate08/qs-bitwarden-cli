@@ -79,6 +79,7 @@ fs.writeFileSync(path.join(ioDir, "Process.qml"), [
   "  property var stderr: null",
   "  function write(data) {}",
   "  property var stdout: null",
+  "  signal started()",
   "  signal exited(int exitCode, int exitStatus)",
   "  function signal(number) { running = false }",
   "  function exec(cmd) { command = cmd }",

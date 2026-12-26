@@ -3,6 +3,10 @@
 ## [Unreleased]
 
 - **A new item list no longer costs every row.** The panel's list and Quick Access read each row by index instead of copying the whole list on each sync and keystroke; with 4,096 rows shown a refresh drops from about 70 ms a monitor to about 1 ms.
+- **Watchtower no longer freezes the shell on a large vault.** Its findings
+  list builds only the rows on screen. Once Watchtower has been opened, a
+  sync or a save no longer rebuilds every finding while another screen is
+  open, and does nothing while the panel is closed.
 
 ## [2.0.2] - 2026-12-18
 

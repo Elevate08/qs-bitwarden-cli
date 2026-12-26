@@ -117,7 +117,11 @@ esac
     ["c", "a", "e"].map(id => all.find(r => r.id === id).rotatable).join(), "true,true,false")
   check("rows carry no secret", !/hunter2|Xk9#/.test(JSON.stringify(all.map(r => [r.badges, r.issues, r.name]))), "")
   const counts = Model.watchtowerCounts(report, rows, {})
-  check("Missing 2FA is its own tab", counts.no2fa > 0 && counts.breached === 0 && counts.cards === 2, JSON.stringify(counts))
+  const marked = Model.watchtowerCounts(report, rows.slice(1), { c: 17043, gone: 3 })
+  check("Missing 2FA is its own tab, and each tab counts the rows it lists",
+    counts.no2fa > 0 && counts.breached === 0 && counts.cards === 2
+      && Model.watchtowerFilters().every(f => marked[f.id] === Model.watchtowerRows(report, rows.slice(1), { c: 17043, gone: 3 }, f.id).length),
+    JSON.stringify([counts, marked]))
 }
 
 // --- rotation ----------------------------------------------------------------------------
@@ -281,7 +285,7 @@ const body = name => functionBody(service, name)
 }
 
 check("a lock, logout or account switch drops the report, the breach check and marks, and the rotation",
-  ["watchtowerReport = null", "watchtowerBreached = ({})", "cancelBreachCheck()", "breachRan = false", "rotationItemId = \"\"",
+  ["watchtowerReport = null", "forgetWatchtowerMemo()", "watchtowerBreached = ({})", "cancelBreachCheck()", "breachRan = false", "rotationItemId = \"\"",
     "rotationSecretName = \"\"", "rotationStagingName = \"\"", "rotationSaveRef = \"\""].every(t => body("dropVaultSecrets").includes(t))
     && /forgetVault\(\)/.test(body("dropVaultState")) && /dropVaultSecrets\(\)/.test(body("dropVaultState")), body("dropVaultSecrets"))
 check("a canceled or dropped breach check stops its fetch",
@@ -304,8 +308,15 @@ check("an older helper is not asked: its error names no request",
       && (service.match(/breachProc\.running = true/g) || []).length === 1 && /breachProc\.running = true/.test(body("launchBreachBatch"))
       && !/startBreachCheck\(/.test(service.replace(body("startBreachCheck"), "")), starts.join())
   const screen = read("WatchtowerScreen.qml")
-  check("the screen scrolls through PanelFlick, and Panel.qml mounts it with the vault",
-    /PanelFlick \{\s*id: watchtowerFlick/.test(screen) && !/\b(Flickable|ListView)\s*\{/.test(screen)
+  // Thousands of findings froze the shell: every items change rebuilt every
+  // row, the screen shown or not.
+  const list = screen.slice(screen.indexOf("ListView {"))
+  check("the findings build only the rows on screen, and only while Watchtower shows in an open panel; they scroll as PanelFlick does",
+    /ListView \{\s*(\/\/.*\s*)*id: watchtowerFlick/.test(screen) && !/Repeater \{\s*model: screen\.rows/.test(screen)
+      && /model = screen\.rows/.test(list) && /clip: true/.test(list) && /boundsBehavior: Flickable\.StopAtBounds/.test(list)
+      && /ScrollBar\.vertical: ScrollBar/.test(list) && /BitwardenWheelScroll \{ view: watchtowerFlick \}/.test(list)
+      && /watchtowerShown: Boolean\(watchtowerReport\) && activeScreen === "watchtower" && opened\n/.test(service)
+      && /watchtowerShown \? watchtowerMemoRows\(/.test(service) && /watchtowerShown \? watchtowerMemoCounts\(/.test(service)
       && /WatchtowerScreen \{\s*panel: root\s*vault: root\.vault\s*\}/.test(read("Panel.qml")), "")
   // The kit layout test supplies its own budget, so the panel's is pinned here.
   check("the list is sized from the height the panel says it has",

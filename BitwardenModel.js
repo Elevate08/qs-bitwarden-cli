@@ -11132,11 +11132,21 @@ function watchtowerRows(report, items, breached, filter) {
   return rows
 }
 
-// { filterId: count } over the same rows the tabs list.
+// { filterId: count } over the same rows the tabs list, in one pass: no
+// rows built or sorted, as this reruns on every change to the items.
 function watchtowerCounts(report, items, breached) {
+  var present = {}
+  ;(items || []).forEach(function(item) { present[String(item.id)] = true })
+  var hits = breached || {}
+  var issuesById = {}
+  ;((report && report.items) || []).forEach(function(entry) { issuesById[entry.id] = entry.issues })
+  Object.keys(hits).forEach(function(id) { if (!issuesById[id]) issuesById[id] = [] })
   var counts = {}
-  WATCHTOWER_FILTERS.forEach(function(f) {
-    counts[f.id] = watchtowerRows(report, items, breached, f.id).length
+  WATCHTOWER_FILTERS.forEach(function(f) { counts[f.id] = 0 })
+  Object.keys(issuesById).forEach(function(id) {
+    if (!present[id]) return
+    var issues = (hits[id] ? ["breached"] : []).concat(issuesById[id])
+    WATCHTOWER_FILTERS.forEach(function(f) { if (watchtowerMatches(issues, f.id)) counts[f.id]++ })
   })
   return counts
 }
