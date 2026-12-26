@@ -77,32 +77,37 @@ const local = Model.auditItems(JSON.parse(JSON.stringify(vaultItems)), today)
     prefixes.join())
 
   const command = Model.breachRangeCommand()
-  const script = command[2]
+  const script = command[command.length - 1]
   check("the fetch asks for padding, over HTTPS only, and takes prefixes from the environment, not its argv",
     /-H 'Add-Padding: true'/.test(script) && /--proto =https/.test(script) && /--max-redirs 0/.test(script)
       && script.includes("$" + Model.breachPrefixesEnvVar()) && /curl -q -sS --fail -K -/.test(script)
-      && command.length === 3, script)
+      && command.join(" ").startsWith("setsid bash -c "), script)
 
-  // The fetch against a stand-in curl that answers from its config line,
-  // and only once all three lookups are running at the same time.
+  // The fetch against a stand-in curl that answers each config url (and its
+  // output) with a -w line: one curl for the whole group, in parallel.
   const dir = fs.mkdtempSync(path.join(require("os").tmpdir(), "qsbw-hibp-"))
   fs.writeFileSync(path.join(dir, "curl"), `#!/bin/bash
-for a in "$@"; do case "$a" in *F3BBB*|*00000*|*12345*) echo "prefix in argv: $a" >&2; exit 9;; esac; done
-url="$(sed -n 's/^url = "\\(.*\\)"$/\\1/p')"
-: > "${dir}/up.$$"; for i in $(seq 100); do [ $(ls "${dir}" | grep -c '^up') -ge 3 ] && break; sleep 0.03; done
-[ $(ls "${dir}" | grep -c '^up') -ge 3 ] || exit 7
-case "$url" in
-  */range/F3BBB) printf '0000000000000000000000000000000000A:0\\r\\nD66A63D4BF1747940578EC3D0103530E21D:17043\\r\\n' ;;
-  */range/00000) exit 22 ;;
-  *) printf '<html>' ;;
-esac
+[ "$1" = -V ] && { echo "curl 8.23.0 (stub)"; echo "Features: HTTP2"; exit 0; }
+for a in "$@"; do case "$a" in *F3BBB*|*00000*|*12345*|*ABCDE*) echo "prefix in argv: $a" >&2; exit 9;; esac; done
+[[ " $* " == *" --parallel "* ]] && echo x >> "${dir}/calls"
+while IFS= read -r line; do case "$line" in
+  url\\ =\\ *) u="\${line#url = \\"}"; u="\${u%\\"}" ;;
+  output\\ =\\ *) o="\${line#output = \\"}"; o="\${o%\\"}"; case "$u" in
+    */range/F3BBB) printf '0000000000000000000000000000000000A:0\\r\\nD66A63D4BF1747940578EC3D0103530E21D:17043\\r\\n' > "$o"; echo "0 200 $u" ;;
+    */range/00000) echo "22 404 $u" ;;
+    */range/ABCDE) echo "7 000 $u" ;;
+    *) printf '<html>' > "$o"; echo "0 200 $u" ;;
+  esac ;;
+esac; done
 `, { mode: 0o755 })
-  const env = Object.assign({}, process.env, { PATH: dir + ":" + process.env.PATH, [Model.breachPrefixesEnvVar()]: "F3BBB 00000 ;rm 12345" })
+  const env = Object.assign({}, process.env, { PATH: dir + ":" + process.env.PATH, [Model.breachPrefixesEnvVar()]: "F3BBB 00000 ;rm 12345 ABCDE" })
   const out = require("child_process").execFileSync(command[0], command.slice(1), { env }).toString()
+  const calls = fs.existsSync(path.join(dir, "calls")) ? fs.readFileSync(path.join(dir, "calls"), "utf8").length / 2 : 0
   fs.rmSync(dir, { recursive: true, force: true })
-  const parsed = Model.parseBreachRanges(out, ["F3BBB", "00000", "12345"])
-  eq("a batch's lookups run at once; a failed fetch is failed, not clean; a garbage prefix is never fetched",
-    JSON.stringify([Object.keys(parsed.ranges).sort(), parsed.failed.sort()]), JSON.stringify([["12345", "F3BBB"], ["00000"]]))
+  const parsed = Model.parseBreachRanges(out, ["F3BBB", "00000", "12345", "ABCDE"])
+  eq("one parallel curl fetches the group; a failed fetch is failed, an unreachable one also unreachable; a garbage prefix is never fetched",
+    JSON.stringify([calls, Object.keys(parsed.ranges).sort(), parsed.failed.sort(), parsed.unreachable]),
+    JSON.stringify([1, ["12345", "F3BBB"], ["00000", "ABCDE"], ["ABCDE"]]))
   const found = Model.breachMatchItems(vaultItems, parsed.ranges)
   eq("the shell matches the full hash locally; an unreadable range is not checked; padding is no breach",
     JSON.stringify(found), JSON.stringify({ checked: ["F3BBB"], breached: [{ id: "c", count: 17043 }, { id: "n", count: 17043 }] }))
@@ -264,22 +269,23 @@ const body = name => functionBody(service, name)
 {
   // The fetch's process still counts as running when its output is
   // collected; the next batch starts once it has stopped, not never, and
-  // none after Model.breachGiveUpAfter() failed lookups in a row.
+  // none once the service has been unreachable for Model.breachGiveUpMs():
+  // a refused lookup (!) does not count, an unreachable one (?) does.
   const names = ["nextBreachBatch", "launchBreachBatch", "onBreachProcStopped", "onBreachFetched"]
   const v = { Model, breachBusy: true, breachAsked: [], breachPending: ["AAAAA", "BBBBB", "CCCCC"], breachStartOwed: false,
-    breachRunSeq: 1, vaultEpoch: 1, breachFailed: 0, breachChecked: 0, breachTotal: 3, breachRan: false, breachMissedRun: 0,
+    breachRunSeq: 1, vaultEpoch: 1, breachFailed: 0, breachChecked: 0, breachTotal: 3, breachRan: false, breachLaunchedAt: 0, breachUnreachableSince: 0,
     watchtowerBreached: {}, vaultHelperActive: false, starts: [], flashNotification() {},
     shellHeldItems() { return [] }, Math, Object, Number, Array,
     breachProc: { environment: {}, _running: false, get running() { return this._running },
       set running(on) { if (on && !this._running) v.starts.push(this.environment[Model.breachPrefixesEnvVar()]); this._running = on } } }
   v.root = v
   Object.assign(v, new Function("scope", "with (scope) {\n" + names.map(body).join("\n") + "\nreturn { " + names.join(", ") + " } }")(v))
-  v.Model = Object.assign({}, Model, { breachBatchSize: () => 1, breachGiveUpAfter: () => 2 })
+  v.Model = Object.assign({}, Model, { breachFetchSize: () => 1, breachGiveUpMs: () => 0 })
   v.nextBreachBatch()
   v.onBreachFetched("!AAAAA\n")
   v.breachProc._running = false
   v.onBreachProcStopped()
-  v.onBreachFetched("!BBBBB\n")
+  v.onBreachFetched("?BBBBB\n")
   check("each batch of the breach check starts after the last one's process stops; an unreachable service ends it",
     v.starts.join() === "AAAAA,BBBBB" && !v.breachBusy && v.breachRan && v.breachFailed === 3, v.starts.join())
 }

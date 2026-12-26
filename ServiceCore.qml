@@ -3021,9 +3021,11 @@ Item {
   // (onBreachProcStopped()): set running while it still runs, it would not
   // start again.
   property bool breachStartOwed: false
-  // Lookups failed since the last answer: past Model.breachGiveUpAfter(),
-  // the service is unreachable and the rest are counted failed, not waited on.
-  property int breachMissedRun: 0
+  // When the last fetch started, and since when every lookup has found the
+  // service unreachable (`?`, 0 once one is answered or refused): past
+  // Model.breachGiveUpMs() the rest are counted failed, not waited on.
+  property double breachLaunchedAt: 0
+  property double breachUnreachableSince: 0
 
   function startBreachCheck() {
     // A canceled fetch still ending would answer for the new one.
@@ -3035,7 +3037,7 @@ Item {
     breachChecked = 0
     breachTotal = 0
     breachFailed = 0
-    breachMissedRun = 0
+    breachUnreachableSince = 0
     watchtowerBreached = ({})
     if (vaultHelperActive) {
       if (!vaultHelperAudit) {
@@ -3076,7 +3078,7 @@ Item {
         : "No password was found in known breaches")
       return
     }
-    var batch = breachPending.slice(0, Model.breachBatchSize())
+    var batch = breachPending.slice(0, Model.breachFetchSize())
     breachPending = breachPending.slice(batch.length)
     breachAsked = batch
     launchBreachBatch()
@@ -3092,6 +3094,7 @@ Item {
     var env = {}
     env[Model.breachPrefixesEnvVar()] = breachAsked.join(" ")
     breachProc.environment = env
+    breachLaunchedAt = Date.now()
     breachProc.running = true
   }
 
@@ -3107,29 +3110,43 @@ Item {
     var epoch = vaultEpoch
     var parsed = Model.parseBreachRanges(text, asked)
     breachFailed += parsed.failed.length
-    var fetched = Object.keys(parsed.ranges).length
-    breachMissedRun = fetched > 0 ? 0 : breachMissedRun + parsed.failed.length
-    if (breachMissedRun >= Model.breachGiveUpAfter()) {
-      breachFailed += breachPending.length
-      breachPending = []
-    }
-    var settle = function(ok, value) {
-      if (run !== root.breachRunSeq || epoch !== root.vaultEpoch || !root.breachBusy) return
-      var checked = ok && value && Array.isArray(value.checked) ? value.checked.length : 0
-      root.breachChecked += checked
-      root.breachFailed += fetched - checked
-      if (ok && value && Array.isArray(value.breached)) {
-        var marks = Object.assign({}, root.watchtowerBreached)
-        value.breached.forEach(function(hit) {
-          if (hit && typeof hit.id === "string") marks[hit.id] = Math.max(Number(marks[hit.id]) || 0, Number(hit.count) || 0)
-        })
-        root.watchtowerBreached = marks
+    if (parsed.unreachable.length < asked.length) breachUnreachableSince = 0
+    else {
+      if (!breachUnreachableSince) breachUnreachableSince = breachLaunchedAt
+      if (Date.now() - breachUnreachableSince >= Model.breachGiveUpMs()) {
+        breachFailed += breachPending.length
+        breachPending = []
       }
-      root.nextBreachBatch()
     }
-    if (fetched === 0) settle(true, { checked: [], breached: [] })
-    else if (vaultHelperActive) vaultQuery("breachMatch", { ranges: parsed.ranges }, settle)
-    else settle(true, Model.breachMatchItems(shellHeldItems(), parsed.ranges))
+    // The helper matches the fetched ranges a batch at a time, keeping its
+    // request lines small.
+    var left = Object.keys(parsed.ranges)
+    var matchNext = function() {
+      if (run !== root.breachRunSeq || epoch !== root.vaultEpoch || !root.breachBusy) return
+      if (left.length === 0) {
+        root.nextBreachBatch()
+        return
+      }
+      var ranges = {}
+      left.splice(0, Model.breachBatchSize()).forEach(function(p) { ranges[p] = parsed.ranges[p] })
+      var settle = function(ok, value) {
+        if (run !== root.breachRunSeq || epoch !== root.vaultEpoch || !root.breachBusy) return
+        var checked = ok && value && Array.isArray(value.checked) ? value.checked.length : 0
+        root.breachChecked += checked
+        root.breachFailed += Object.keys(ranges).length - checked
+        if (ok && value && Array.isArray(value.breached)) {
+          var marks = Object.assign({}, root.watchtowerBreached)
+          value.breached.forEach(function(hit) {
+            if (hit && typeof hit.id === "string") marks[hit.id] = Math.max(Number(marks[hit.id]) || 0, Number(hit.count) || 0)
+          })
+          root.watchtowerBreached = marks
+        }
+        matchNext()
+      }
+      if (root.vaultHelperActive) root.vaultQuery("breachMatch", { ranges: ranges }, settle)
+      else settle(true, Model.breachMatchItems(root.shellHeldItems(), ranges))
+    }
+    matchNext()
   }
 
   function cancelBreachCheck() {

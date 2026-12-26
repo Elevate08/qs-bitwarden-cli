@@ -10915,65 +10915,119 @@ function parseAuditReport(value) {
 
 var BREACH_RANGE_URL = "https://api.pwnedpasswords.com/range/"
 var BREACH_PREFIXES_ENV = "QSBW_HIBP_PREFIXES"
-// Prefixes per fetch: each padded answer is ~40 KiB, capped at
-// BREACH_RANGE_MAX_BYTES, so a batch's breachMatch line stays well inside the
-// helper's 4 MiB.
+// Prefixes per fetch (one curl, one connection), and per breachMatch: each
+// padded answer is ~40 KiB, capped at BREACH_RANGE_MAX_BYTES, so a batch's
+// breachMatch line stays well inside the helper's 4 MiB.
+var BREACH_FETCH = 64
 var BREACH_BATCH = 16
 var BREACH_RANGE_MAX_BYTES = 131072
 var BREACH_TIMEOUT_SECS = 15
-// Failed lookups in a row (two whole batches, 30 s on a dead link) before
-// the check stops as incomplete.
-var BREACH_GIVE_UP = 32
+// How long every lookup may find the service unreachable before the check
+// stops as incomplete: two fetches on a dead link (2 x 15 s).
+var BREACH_GIVE_UP_MS = 25000
 
+function breachFetchSize() { return BREACH_FETCH }
 function breachBatchSize() { return BREACH_BATCH }
-function breachGiveUpAfter() { return BREACH_GIVE_UP }
+function breachGiveUpMs() { return BREACH_GIVE_UP_MS }
 function breachPrefixesEnvVar() { return BREACH_PREFIXES_ENV }
 
 function isBreachPrefix(text) { return typeof text === "string" && /^[0-9A-F]{5}$/.test(text) }
 
-// One batch's fetch. The prefixes come in the environment and reach curl on
-// its stdin as a config line, so neither the shell's nor curl's argv holds
-// one. Each answer is headed `#PREFIX`; a failed one is `!PREFIX` instead.
-// The batch's lookups run at once, each buffered in its own subshell and
-// printed in order, so a batch costs one round of requests, not 16. The
-// printing waits in the background so a stop (TERM) is seen at once, and
-// takes this script's own processes down with it.
+// One fetch group's lookups. The prefixes come in the environment and reach
+// curl on its stdin as config lines, so neither the shell's nor curl's argv
+// holds one. Each answer is headed `#PREFIX`; a failed lookup is `!PREFIX`,
+// or `?PREFIX` when the service could not be reached (no DNS, no connection,
+// a timeout) -- only those count toward giving up.
+//
+// One curl fetches the group with --parallel: HTTP/2 multiplexes the whole
+// group on one connection (16 at a time on a curl without HTTP/2). Each answer goes to
+// its own pipe (output /dev/fd/N), read whole by a subshell that prints it
+// under a one-byte pipe token, so answers never interleave and nothing touches
+// disk. curl's -w line per transfer says which succeeded; 429 and 5xx are
+// retried up to three times after Retry-After (capped) or a backoff. A curl
+// before 7.84 (no -w %header) fetches one prefix at a time instead.
+//
+// setsid gives the script its own process group; the watcher holds the only
+// read end of a pipe the main shell alone writes, so when that shell ends --
+// done, stopped (TERM) or killed with the panel -- the group goes with it.
 function breachRangeCommand() {
-  var script = "set -o pipefail; trap 'kill $(ps -e -o pid= -o ppid= | awk -v r=$$ "
-    + "\"{u[\\$1] = \\$2} END {for (p in u) for (q = p; q in u; q = u[q]) if (u[q] == r) { print p; break }}\") 2>/dev/null; exit 143' TERM; "
-    + "fds=(); for p in $" + BREACH_PREFIXES_ENV + "; do "
-    + "case \"$p\" in [0-9A-F][0-9A-F][0-9A-F][0-9A-F][0-9A-F]) ;; *) continue;; esac; "
-    + "exec {fd}< <(if out=\"$(printf 'url = \"" + BREACH_RANGE_URL + "%s\"\\n' \"$p\" | curl -q -sS --fail -K - "
-    + "--proto =https --proto-redir =https --max-redirs 0 --noproxy '' "
+  var max = BREACH_RANGE_MAX_BYTES
+  var opts = "--proto =https --proto-redir =https --max-redirs 0 --noproxy '' "
     + "--max-time " + BREACH_TIMEOUT_SECS + " --connect-timeout " + BREACH_TIMEOUT_SECS + " "
-    + "--max-filesize " + BREACH_RANGE_MAX_BYTES + " -H 'Add-Padding: true' -A qs-bitwarden-cli-breach-check "
-    + "| head -c " + (BREACH_RANGE_MAX_BYTES + 1) + ")\" && [ \"${#out}\" -le " + BREACH_RANGE_MAX_BYTES + " ]; "
-    + "then printf '#%s\\n%s\\n' \"$p\" \"$out\"; else printf '!%s\\n' \"$p\"; fi); fds+=(\"$fd\"); done; "
-    + "{ for fd in \"${fds[@]}\"; do cat <&\"$fd\"; done; } & wait $!"
-  return ["bash", "-c", script]
+    + "--max-filesize " + max + " -H 'Add-Padding: true' -A qs-bitwarden-cli-breach-check"
+  var url = BREACH_RANGE_URL
+  var script = [
+    "exec {alive}> >(exec >/dev/null 2>&1; cat; kill -KILL -- -$$)",
+    "{",
+    "set -o pipefail; P=()",
+    "for p in $" + BREACH_PREFIXES_ENV + "; do case \"$p\" in [0-9A-F][0-9A-F][0-9A-F][0-9A-F][0-9A-F]) P+=(\"$p\");; esac; done",
+    "read -r _ v _ < <(curl -V 2>/dev/null); IFS=. read -r a b _ <<< \"$v\"",
+    "pm=16; [[ \"$(curl -V 2>/dev/null)\" == *HTTP2* ]] && pm=" + BREACH_FETCH,
+    "if ! (( a > 7 || (a == 7 && b >= 84) )); then",
+    "  for p in \"${P[@]}\"; do",
+    "    if out=\"$(printf 'url = \"" + url + "%s\"\\n' \"$p\" | curl -q -sS --fail -K - " + opts + " | head -c " + (max + 1) + ")\" && [ \"${#out}\" -le " + max + " ]; "
+      + "then printf '#%s\\n%s\\n' \"$p\" \"$out\"; else printf '!%s\\n' \"$p\"; fi",
+    "  done; exit 0",
+    "fi",
+    "exec {tok}<> <(:); printf x >&$tok; exec {done}<> <(:)",
+    "declare -A ok net; todo=(\"${P[@]}\"); n=0; try=0",
+    "while [ ${#todo[@]} -gt 0 ]; do",
+    "  cfg=\"\"; ds=()",
+    "  for p in \"${todo[@]}\"; do",
+    "    exec {d}> >(for x in \"${ds[@]}\"; do exec {x}>&-; done; b=\"$(head -c " + (max + 1) + ")\"; read -r -n 1 -u $tok _",
+    "      if [ \"${#b}\" -gt " + max + " ]; then printf '!%s\\n' \"$p\"; elif [ -n \"$b\" ]; then printf '#%s\\n%s\\n' \"$p\" \"$b\"; fi",
+    "      printf x >&$tok; printf x >&$done)",
+    "    ds+=(\"$d\"); n=$((n + 1)); cfg+=\"url = \\\"" + url + "$p\\\"\"$'\\n'\"output = \\\"/dev/fd/$d\\\"\"$'\\n'",
+    "  done",
+    "  exec {w}< <(printf '%s' \"$cfg\" | curl -q -sS --fail -K - --parallel --parallel-max $pm " + opts
+      + " -w '%{exitcode} %{http_code} %{url} %header{retry-after}\\n')",
+    "  for d in \"${ds[@]}\"; do exec {d}>&-; done",
+    "  again=(); wait_s=0",
+    "  while read -r -u $w ec hc u ra; do",
+    "    p=\"${u##*/}\"",
+    "    if [ \"$ec\" = 0 ] && [ \"$hc\" = 200 ]; then ok[$p]=1",
+    "    else case \"$ec\" in 6|7|28|35|55|56) net[$p]=1;; *)",
+    "      if [ \"$try\" -lt 3 ] && { [ \"$hc\" = 429 ] || [ \"${hc:-0}\" -ge 500 ] 2>/dev/null; }; then again+=(\"$p\")",
+    "        [[ \"$ra\" =~ ^[0-9]+$ ]] && [ \"$ra\" -gt \"$wait_s\" ] && wait_s=$ra; fi;; esac; fi",
+    "  done; exec {w}<&-",
+    "  todo=(\"${again[@]}\"); [ ${#todo[@]} -gt 0 ] || break",
+    "  try=$((try + 1)); [ \"$wait_s\" -gt 0 ] || wait_s=$((1 << try)); [ \"$wait_s\" -le 30 ] || wait_s=30; sleep \"$wait_s\"",
+    "done",
+    "[ \"$n\" -gt 0 ] && read -r -N \"$n\" -u $done _",
+    "for p in \"${P[@]}\"; do [ -n \"${ok[$p]}\" ] || { [ -n \"${net[$p]}\" ] && printf '?%s\\n' \"$p\" || printf '!%s\\n' \"$p\"; }; done",
+    "} {alive}>&- & wait $!"
+  ].join("\n")
+  return ["setsid", "bash", "-c", script]
 }
 
-// { ranges: { PREFIX: body }, failed: [PREFIX] } for the prefixes asked.
+// { ranges: { PREFIX: body }, failed: [PREFIX], unreachable: [PREFIX] } for
+// the prefixes asked. A failure line overrides an answer for the same prefix,
+// in either order; `?` failures are also unreachable.
 function parseBreachRanges(text, asked) {
   var wanted = {}
   ;(asked || []).forEach(function(p) { if (isBreachPrefix(p)) wanted[p] = true })
   var ranges = {}
-  var failed = []
+  var bad = {}
   var current = ""
   String(text || "").split("\n").forEach(function(line) {
     var head = line.replace(/\r$/, "")
-    if (/^[#!][0-9A-F]{5}$/.test(head)) {
-      current = head.charAt(0) === "#" && wanted[head.slice(1)] ? head.slice(1) : ""
+    if (/^[#!?][0-9A-F]{5}$/.test(head)) {
+      var p = head.slice(1)
+      current = head.charAt(0) === "#" && wanted[p] ? p : ""
       if (current) ranges[current] = ""
-      else if (wanted[head.slice(1)]) failed.push(head.slice(1))
+      else if (wanted[p]) bad[p] = bad[p] || head.charAt(0)
       return
     }
     if (current) ranges[current] += line + "\n"
   })
+  var failed = []
+  var unreachable = []
   Object.keys(wanted).forEach(function(p) {
-    if (ranges[p] === undefined && failed.indexOf(p) === -1) failed.push(p)
+    if (bad[p]) delete ranges[p]
+    if (ranges[p] === undefined) failed.push(p)
+    if (bad[p] === "?") unreachable.push(p)
   })
-  return { ranges: ranges, failed: failed }
+  return { ranges: ranges, failed: failed, unreachable: unreachable }
 }
 
 // SHA-1 (FIPS 180-4) of a string's UTF-8, as 40 uppercase hex digits: for a
