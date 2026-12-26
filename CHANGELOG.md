@@ -17,6 +17,9 @@
   values that start with the byte at hand, instead of every value at every
   byte, so masked output with many references runs several times faster.
   What it masks is unchanged.
+### Changed
+
+- **The breach check is about 9–17x faster and gives up on a dead link.** It fetches 64 password prefixes per `curl`, 16 at a time over one HTTP/2 connection (8 connections for 512 prefixes instead of 512), retries a rate limit (429) or server error, and stops as incomplete once Have I Been Pwned has been unreachable for 25 s instead of waiting out every lookup. Stopping it, locking or closing the shell ends all of its processes.
 
 ## [2.0.2] - 2026-12-18
 
