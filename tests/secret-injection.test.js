@@ -80,7 +80,7 @@ const names = ["onSecretEvent", "showSecretPrompt", "advanceSecretPrompt", "dism
   "answerSecretRequest", "denySecretRequest", "approveSecretRequest", "syncSecretSocket",
   "secretScreenAllowsPrompt", "showSecretUnlock", "endSecretUnlock", "denySecretUnlock",
   "secretSocketKey", "refuseSecretOnLockedScreen", "secretUnlockedFromTerminal", "autoApproveSecretRequest",
-  "onScreenLockState", "takeScreenLockAnswer", "pickSecretCandidate"]
+  "onScreenLockState", "takeScreenLockAnswer", "barSaysLocked", "pickSecretCandidate"]
 function scope(locked, extra) {
   const written = []
   const later = []

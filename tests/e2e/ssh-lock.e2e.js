@@ -182,14 +182,14 @@ try {
   barShell.q("close")
 
   // The bar's lock, with the shell's own answer still unlocked: only the bar
-  // can have locked it. (The poll stops with the vault locked.)
+  // can have locked it.
   setBar(true)
   check("the bar's lock locks the vault", lockedWithin(2000) >= 0, JSON.stringify(barShell.state()?.screenLock))
+  // Its unlock, which the shell's answer confirms: the bar is trusted.
   setBar(false)
-  barShell.expect("the screen unlocks", s => !s.screenLock.locked && !s.screenLock.trusted)
+  barShell.expect("the bar's unlock, confirmed by the shell's answer, makes the bar trusted",
+    s => !s.screenLock.locked && s.screenLock.trusted)
   unlockVault("the vault unlocks again")
-  // The poll runs again with the vault unlocked, and its answer agrees.
-  barShell.expect("once a poll agrees with the bar's change, the bar is trusted", s => s.screenLock.trusted)
   setBar(true)
   fs.writeFileSync(screenFile, "")
   check("trusted, the bar locks the vault at once", lockedWithin(1000) >= 0, JSON.stringify(barShell.state()?.screenLock))
@@ -213,9 +213,23 @@ try {
   barShell.env.QSBW_E2E_BAR_LOCKED = "1"
   barShell.start()
   barShell.q("open")
+  barShell.expect("started under a locked screen, the unlock form is up",
+    s => s.status === "locked" && s.screen === "locked" && s.helper === "active" && s.screenLock.locked)
+  const unlocks = () => (fs.readFileSync(barShell.bwLog, "utf8").match(/\tunlock\b/g) || []).length
+  const unlocksBefore = unlocks()
   barShell.q("unlock", "pw-a@x")
-  sleep(4500)
-  barShell.expect("started under a locked screen, the vault stays locked", s => s.status === "locked" && s.screenLock.locked)
+  check("the unlock is attempted", waitFor(() => (unlocks() > unlocksBefore ? true : null), 15000) === true, "")
+  const relocked = lockedWithin(4500)
+  sleep(1000)
+  check("and the vault is locked again within the poll's 3 s", relocked >= 0 && barShell.state()?.status === "locked",
+    String(relocked))
+  // Untrusted, the bar's unlock does not end the lock the shell still reports.
+  barShell.q("close")
+  setBar(false)
+  sleep(500)
+  barShell.expect("an untrusted bar's unlock leaves the screen read as locked, and the bar is dropped",
+    s => s.screenLock.locked && s.screenLock.missed)
+  fs.rmSync(screenFile)
 
   const errors = barShell.scriptErrors()
   check("no script errors with a bar", errors.length === 0, errors.join("\n"))
