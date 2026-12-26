@@ -126,6 +126,21 @@ takes to count as stale. With `bw` 2026.2.0 and a 500-item test vault a lone
 in 4 of 36 groups of three overlapping reads; with the wait, in none of 50 and
 none of 60. The wait adds about 0.1 s to `bw list items`.
 
+`Model.syncCommand()` bounds `bw sync` with `timeout` and fails it unless bw
+printed `Syncing complete.`. Measured on 2026-12-26 (CLI 2026.2.0, both
+preloads, a local fake server with a 500-item vault): a server that took the
+connection and never answered, or never answered `/api/sync`, left `bw sync`
+running past 400 s with no output, and with it "Syncing..." and every later
+sync until the vault locked. A `/api/sync` response cut off half-way or right
+after its headers made bw exit 0 with nothing printed (median 3.1 s). A normal
+sync took 2.8 s, one with every request delayed 2 s 8.4 s, one with the sync
+response at 200 KB/s 9.1 s, so 120 s is more than ten times the slowest one
+that succeeded and leaves room for a vault ten times larger on that link.
+`timeout --foreground` keeps bw in the run's process group, so a stop of the
+run still reaches it; stopped with SIGTERM at 30 offsets from 0.4 s to 3.3 s
+into a sync, bw left no `data.json.lock` and a `data.json` that parsed, and
+the next sync took its usual time.
+
 Node's compile cache (`NODE_COMPILE_CACHE`) is the opt-in `bwCompileCache`
 setting, off by default. With it on, `bwEnv()` gives `bw` the directory
 `Model.bwCompileCacheCommand()` printed once it had checked it; with it off,
