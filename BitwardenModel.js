@@ -11338,14 +11338,14 @@ function passkeyPromptView(message) {
   }
 }
 
-var PASSKEY_BROKER_SOCKET = "/run/qs-bitwarden-fido.sock"
+var PASSKEY_BROKER_UNIT = "qs-bitwarden-fido.socket"
 
 // Installs (`on`) or removes the root broker, asking through polkit. Does
 // nothing, and asks nothing, when it is already as wanted.
 function passkeyBrokerCommand(on, pluginDir) {
   var script = String(pluginDir) + "/passkey-broker/" + (on ? "install.sh" : "uninstall.sh")
-  return ["bash", "-c", (on ? "[ -S \"$1\" ]" : "[ ! -S \"$1\" ]")
-    + " || exec pkexec /usr/bin/bash \"$2\"", "bash", PASSKEY_BROKER_SOCKET, script]
+  return ["bash", "-c", (on ? "" : "! ") + "systemctl is-active --quiet \"$1\""
+    + " || exec pkexec /usr/bin/bash \"$2\"", "bash", PASSKEY_BROKER_UNIT, script]
 }
 
 // What the settings page says after that command ended with `code`.

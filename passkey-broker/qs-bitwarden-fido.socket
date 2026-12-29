@@ -7,6 +7,8 @@ SocketUser=@USER@
 SocketMode=0600
 Accept=yes
 MaxConnections=1
+# No file left in /run once the socket stops.
+RemoveOnStop=yes
 
 [Install]
 WantedBy=sockets.target

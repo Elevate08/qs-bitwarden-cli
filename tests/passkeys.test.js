@@ -33,12 +33,16 @@ check('the switch installs and removes through polkit, with paths as arguments',
   on[5] === '/p q/passkey-broker/install.sh' && off[5] === '/p q/passkey-broker/uninstall.sh'
     && [on, off].every(c => c[2].includes('pkexec /usr/bin/bash "$2"') && !c[2].includes('/p q')))
 const { execFileSync } = require('child_process')
-const runs = (cmd, socket) => {
-  const script = cmd[2].replace('exec pkexec /usr/bin/bash "$2"', 'echo asked')
-  return execFileSync('bash', ['-c', script, 'bash', socket, 'x']).toString().includes('asked')
+// What the command does when systemd says the broker's socket is, or is not,
+// active. A socket file left behind says nothing: the unit is asked.
+const runs = (cmd, active) => {
+  const script = 'systemctl() { return ' + (active ? 0 : 3) + '; }\n'
+    + cmd[2].replace('exec pkexec /usr/bin/bash "$2"', 'echo asked')
+  return execFileSync('bash', ['-c', script, ...cmd.slice(3)]).toString().includes('asked')
 }
-check('no dialog when the broker is already as wanted',
-  !runs(off, '/nonexistent') && runs(on, '/nonexistent'))
+check('turning on installs unless the broker is listening', runs(on, false) && !runs(on, true))
+check('turning off removes only an active broker', runs(off, true) && !runs(off, false))
+check('nothing is judged by the socket file', [on, off].every(c => !c[2].includes('[ -S')))
 check('only the switch raises the dialog',
   service.split('setPasskeyBroker(!on)').length === 2 && !/onPasskeysEnabledChanged/.test(service))
 
