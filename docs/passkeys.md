@@ -4,19 +4,21 @@ With **Settings → Passkeys → Act as a security key** on, the vault's passkey
 sign you in to sites without the Bitwarden browser extension. The plugin shows
 up to browsers as a FIDO2 USB security key. Off by default.
 
-## Install the broker
+## The broker
 
 A virtual USB device is made through `/dev/uhid`, which only root can open. A
-small root service does that and nothing else. Read
-[`passkey-broker/`](../passkey-broker) first, then:
+small root service does that and nothing else
+([`passkey-broker/`](../passkey-broker)). Turning the setting on installs it and
+turning the setting off removes it; polkit asks for your password each time. If
+you dismiss the dialog, **Install Broker** on the settings page asks again.
 
-```bash
-sudo ~/.config/omarchy/plugins/io.github.elevate08.qs-bitwarden-cli/passkey-broker/install.sh
-```
+The scripts run as root from the plugin's directory, which your user can write:
+a program running as you could change them before you type your password.
 
-Turn the setting on (or press **Try Again** on its page). Remove the broker with
-`passkey-broker/uninstall.sh`. A plugin update does not update the installed
-broker: run `install.sh` again when its files change.
+The setting changed any other way (editing `shell.json`) installs and removes
+nothing. By hand: `sudo passkey-broker/install.sh`, or `uninstall.sh`. A plugin
+update does not update an installed broker: turn the setting off and on.
+Turn it off before removing the plugin.
 
 ## Signing in
 

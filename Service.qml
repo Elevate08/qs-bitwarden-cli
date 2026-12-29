@@ -383,6 +383,31 @@ ServiceCore {
     vaultHelperProc.write(Model.passkeyLine(passkeysWanted))
   }
 
+  property string passkeyBrokerNote: ""
+  readonly property alias passkeyBrokerBusy: passkeyBrokerProc.running
+
+  function setPasskeyBroker(on) {
+    if (passkeyBrokerProc.running) return
+    passkeyBrokerNote = ""
+    passkeyBrokerProc.installing = on
+    passkeyBrokerProc.command = Model.passkeyBrokerCommand(on, sshAgentPluginDir)
+    passkeyBrokerProc.running = true
+  }
+
+  Process {
+    id: passkeyBrokerProc
+    property bool installing: false
+    onExited: function(exitCode, exitStatus) {
+      root.passkeyBrokerNote = Model.passkeyBrokerNote(installing, exitCode)
+      // The switch may have moved while the dialog was up.
+      if (exitCode === 0 && installing !== root.passkeysEnabled) {
+        Qt.callLater(root.setPasskeyBroker, root.passkeysEnabled)
+      } else if (installing) {
+        root.retryPasskeys()
+      }
+    }
+  }
+
   // Asks the helper again, after the broker was installed or restarted.
   function retryPasskeys() {
     passkeysSent = false
@@ -4634,6 +4659,9 @@ ServiceCore {
     }
     settingConfirmKey = ""
     writeSetting(entry.key, !on, "bool")
+    // Only from the switch itself: a setting read at startup must never
+    // raise a password dialog.
+    if (entry.key === "passkeysEnabled") setPasskeyBroker(!on)
   }
 
   // The stored password is only as protected as the weakest way in; with

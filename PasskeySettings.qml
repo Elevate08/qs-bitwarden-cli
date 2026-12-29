@@ -1,10 +1,9 @@
 import QtQuick
 import qs.Commons
 import qs.Ui
-import "BitwardenModel.js" as Model
 
 // The passkeys settings page below its switch: whether the key is up, and how
-// to install the broker it needs. Stateless; reads the vault.
+// to put the broker it needs back if that was declined. Stateless; reads the vault.
 Column {
   id: section
 
@@ -32,27 +31,24 @@ Column {
 
   SshCaption {
     panel: section.panel
-    visible: vault.passkeysEnabled && !vault.passkeyStatus.enabled
-    text: "Install the broker from a terminal, then try again:"
+    visible: vault.passkeyBrokerBusy
+    text: "Waiting for the password dialog."
   }
 
-  Text {
-    textFormat: Text.PlainText
-    width: parent.width
-    visible: vault.passkeysEnabled && !vault.passkeyStatus.enabled
-    text: "  " + Model.passkeyInstallCommand(vault.sshAgentPluginDir)
-    color: panel.fg
-    font.family: panel.fontFamily
-    font.pixelSize: Style.font.caption
-    wrapMode: Text.WrapAnywhere
+  SshCaption {
+    panel: section.panel
+    visible: vault.passkeyBrokerNote !== ""
+    text: vault.passkeyBrokerNote
+    color: panel.urgent
   }
 
   Button {
     visible: vault.passkeysEnabled && !vault.passkeyStatus.enabled
-    text: "Try Again"
+    enabled: !vault.passkeyBrokerBusy
+    text: "Install Broker"
     iconText: "󰑐"
     fontFamily: panel.fontFamily
     fontSize: Style.font.bodySmall
-    onClicked: vault.retryPasskeys()
+    onClicked: vault.setPasskeyBroker(true)
   }
 }

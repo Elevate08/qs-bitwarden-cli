@@ -6,8 +6,8 @@
 
 - **Sign in with your vault's passkeys, without the browser extension** (off by
   default). The plugin acts as a FIDO2 security key and asks on a card before
-  every sign-in. It needs a small root broker for `/dev/uhid` that you install
-  yourself. Sign-in only. See [docs/passkeys.md](docs/passkeys.md).
+  every sign-in. Turning it on installs a small root broker for `/dev/uhid` and
+  turning it off removes it, asking for your password. Sign-in only. See [docs/passkeys.md](docs/passkeys.md).
 
 ### Fixed
 

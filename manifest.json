@@ -270,7 +270,7 @@
         "key": "passkeysEnabled",
         "type": "boolean",
         "label": "Act as a security key",
-        "description": "Let browsers sign in with your vault's passkeys, without the browser extension. Every sign-in asks on a card first. Sign-in only. Needs the passkey broker, a root service you install yourself (docs/passkeys.md).",
+        "description": "Let browsers sign in with your vault's passkeys, without the browser extension. Every sign-in asks on a card first. Sign-in only. Turning it on installs a small root service and turning it off removes it; both ask for your password (docs/passkeys.md).",
         "defaultValue": false
       }
     ]

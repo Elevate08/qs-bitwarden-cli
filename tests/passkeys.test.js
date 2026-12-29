@@ -27,4 +27,19 @@ check('a request over the lock screen is refused',
   /view === null \|\| !passkeysWanted \|\| !secretScreenAllowsPrompt\(\)/.test(service))
 check('a departed helper drops the card', /if \(!vaultHelperActive\) resetPasskeys\(\)/.test(service))
 
+const on = Model.passkeyBrokerCommand(true, "/p q")
+const off = Model.passkeyBrokerCommand(false, "/p q")
+check('the switch installs and removes through polkit, with paths as arguments',
+  on[5] === '/p q/passkey-broker/install.sh' && off[5] === '/p q/passkey-broker/uninstall.sh'
+    && [on, off].every(c => c[2].includes('pkexec /usr/bin/bash "$2"') && !c[2].includes('/p q')))
+const { execFileSync } = require('child_process')
+const runs = (cmd, socket) => {
+  const script = cmd[2].replace('exec pkexec /usr/bin/bash "$2"', 'echo asked')
+  return execFileSync('bash', ['-c', script, 'bash', socket, 'x']).toString().includes('asked')
+}
+check('no dialog when the broker is already as wanted',
+  !runs(off, '/nonexistent') && runs(on, '/nonexistent'))
+check('only the switch raises the dialog',
+  service.split('setPasskeyBroker(!on)').length === 2 && !/onPasskeysEnabledChanged/.test(service))
+
 done()

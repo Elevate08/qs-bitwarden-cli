@@ -9614,7 +9614,7 @@ var SETTINGS_SCHEMA = [
 
   { key: "passkeysEnabled", group: "passkeys", type: "bool", label: "Act as a security key", defaultValue: false,
     description: "Let browsers sign in with your vault's passkeys.",
-    details: "A virtual FIDO2 security key that works without the browser extension; in the browser's dialog, pick the security key. Every sign-in asks on a card first, and the unlocked vault counts as user verification. Sign-in only: new passkeys are not saved. Needs the passkey broker, a small root service you install yourself. See docs/passkeys.md." },
+    details: "A virtual FIDO2 security key that works without the browser extension; in the browser's dialog, pick the security key. Every sign-in asks on a card first, and the unlocked vault counts as user verification. Sign-in only: new passkeys are not saved. Turning it on installs the passkey broker, a small root service, and turning it off removes it; both ask for your password. See docs/passkeys.md." },
 
   { key: "autoSyncMinutes", group: "sync", type: "int", label: "Automatically sync every", unit: "minutes",
     min: 0, max: 1440, step: 5, zeroLabel: "Off", defaultValue: 15,
@@ -11338,6 +11338,20 @@ function passkeyPromptView(message) {
   }
 }
 
-function passkeyInstallCommand(pluginDir) {
-  return "sudo " + shellQuote(String(pluginDir) + "/passkey-broker/install.sh")
+var PASSKEY_BROKER_SOCKET = "/run/qs-bitwarden-fido.sock"
+
+// Installs (`on`) or removes the root broker, asking through polkit. Does
+// nothing, and asks nothing, when it is already as wanted.
+function passkeyBrokerCommand(on, pluginDir) {
+  var script = String(pluginDir) + "/passkey-broker/" + (on ? "install.sh" : "uninstall.sh")
+  return ["bash", "-c", (on ? "[ -S \"$1\" ]" : "[ ! -S \"$1\" ]")
+    + " || exec pkexec /usr/bin/bash \"$2\"", "bash", PASSKEY_BROKER_SOCKET, script]
+}
+
+// What the settings page says after that command ended with `code`.
+function passkeyBrokerNote(on, code) {
+  if (code === 0) return ""
+  var left = on ? "The broker was not installed" : "The broker is still installed"
+  // 126: the password dialog was dismissed.
+  return left + (code === 126 ? ": the password dialog was dismissed." : " (exit " + code + ").")
 }

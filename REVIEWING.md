@@ -11,7 +11,8 @@ Four Rust helpers, prebuilt for x86_64 and aarch64 Linux in
 `bin/x86_64-linux/` and `bin/aarch64-linux/` (eight ELF files), with one
 `bin/SHA256SUMS`. Source: `agent/`, `unlock-key/`, `vault/`, `secret-run/`,
 each with its own `Cargo.lock` and `rust-toolchain.toml`. They run as the
-user; the plugin never starts them with elevated privileges. The three the
+user; the plugin never starts them with elevated privileges (the passkey broker's
+install scripts are not one of them: see below). The three the
 shell starts set `RLIMIT_CORE=0` and `PR_SET_DUMPABLE=0` at startup
 (`harden_process`), refuse to run if that fails, and check it in their
 self-tests. `qs-bitwarden-run`, which the user runs in a terminal, sets
@@ -49,9 +50,13 @@ trust.
 
 ## Passkeys and the root broker
 
-Off by default, and the plugin never installs it or runs anything as root.
-`passkey-broker/` holds a Python script, two systemd units and `install.sh`,
-which the user reads and runs with `sudo`. The script opens `/dev/uhid`, makes
+Off by default. This is the one place the plugin runs something as root:
+when the user flips the passkeys switch, `passkeyBrokerCommand`
+(`BitwardenModel.js`) runs `passkey-broker/install.sh` or `uninstall.sh` through
+`pkexec`, so polkit asks for the password. Nothing elevated runs at startup or
+from a setting read. The scripts are in the plugin directory, writable by the
+user. `passkey-broker/` holds a Python script, two systemd units and those
+scripts. The script opens `/dev/uhid`, makes
 one FIDO HID device with a fixed report descriptor and relays 64-byte reports
 between it and a unix socket owned by one user (mode 600). The service has no
 capabilities, no network and may open no other device. The vault helper
