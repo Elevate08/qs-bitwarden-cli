@@ -168,6 +168,7 @@ Item {
   // Opt-in: the helper opens no secret socket while false.
   readonly property bool secretInjectionEnabled: Model.boolSetting("secretInjectionEnabled", setting("secretInjectionEnabled", false))
   readonly property bool secretInjectionHeadlessUnlock: Model.boolSetting("secretInjectionHeadlessUnlock", setting("secretInjectionHeadlessUnlock", false))
+  readonly property bool passkeysEnabled: Model.boolSetting("passkeysEnabled", setting("passkeysEnabled", false))
   readonly property int secretInjectionApprovalWindowSec: Model.intSetting("secretInjectionApprovalWindowSec", setting("secretInjectionApprovalWindowSec"))
 
   // State
@@ -1545,6 +1546,8 @@ Item {
       delete queries[message.q]
       vaultQueries = queries
       done(message.ok === true, message.value)
+    } else if (message.type.indexOf("passkey") === 0) {
+      onPasskeyEvent(message)
     } else if (message.type.indexOf("secret") === 0) {
       onSecretEvent(message)
     } else if (message.type === "error") {

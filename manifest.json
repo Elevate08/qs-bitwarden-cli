@@ -48,7 +48,8 @@
       "sshAgentApprovalWindowSec": 120,
       "secretInjectionEnabled": false,
       "secretInjectionHeadlessUnlock": false,
-      "secretInjectionApprovalWindowSec": 120
+      "secretInjectionApprovalWindowSec": 120,
+      "passkeysEnabled": false
     },
     "schema": [
       {
@@ -264,6 +265,13 @@
         "max": 900,
         "step": 30,
         "defaultValue": 120
+      },
+      {
+        "key": "passkeysEnabled",
+        "type": "boolean",
+        "label": "Act as a security key",
+        "description": "Let browsers sign in with your vault's passkeys, without the browser extension. Every sign-in asks on a card first. Sign-in only. Needs the passkey broker, a root service you install yourself (docs/passkeys.md).",
+        "defaultValue": false
       }
     ]
   },

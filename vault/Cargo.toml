@@ -23,6 +23,8 @@ rustix = { version = "1.1", default-features = false, features = ["std", "proces
 hmac = { version = "0.12", default-features = false }
 sha1 = { version = "0.10", default-features = false }
 sha2 = { version = "0.10", default-features = false }
+# Passkey signatures (ES256, the only algorithm Bitwarden stores).
+p256 = { version = "0.13", default-features = false, features = ["std", "ecdsa", "pkcs8"] }
 
 [profile.release]
 # As for the other helpers: no unwinding through secret-holding frames, and

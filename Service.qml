@@ -368,6 +368,73 @@ ServiceCore {
     if (secretSnippetsItemId !== "") inspectShellPlugins()
   }
 
+  // ---- Passkeys (vault/src/fido/server.rs) ----
+
+  readonly property bool passkeysWanted: passkeysEnabled && vaultHelperActive
+  property bool passkeysSent: false
+  // The helper's last passkeyStatus event.
+  property var passkeyStatus: ({ enabled: false, error: "" })
+  property var passkeyPrompt: null         // the request on the card (Model.passkeyPromptView)
+  property double passkeyNoticeMs: 0
+
+  function syncPasskeys() {
+    if (!vaultHelperActive || passkeysWanted === passkeysSent) return
+    passkeysSent = passkeysWanted
+    vaultHelperProc.write(Model.passkeyLine(passkeysWanted))
+  }
+
+  // Asks the helper again, after the broker was installed or restarted.
+  function retryPasskeys() {
+    passkeysSent = false
+    syncPasskeys()
+  }
+
+  function resetPasskeys() {
+    passkeysSent = false
+    passkeyStatus = { enabled: false, error: "" }
+    passkeyPrompt = null
+  }
+
+  // `choice`: the account's index on the card, or null to refuse.
+  function decidePasskey(choice) {
+    if (passkeyPrompt === null) return
+    var line = Model.passkeyDecisionLine(passkeyPrompt.id, choice)
+    if (line !== "" && vaultHelperActive) vaultHelperProc.write(line)
+    passkeyPrompt = null
+  }
+
+  function onPasskeyEvent(message) {
+    if (message.type === "passkeyStatus") {
+      passkeyStatus = { enabled: message.enabled === true, error: String(message.error || "") }
+      if (!passkeyStatus.enabled) passkeyPrompt = null
+    } else if (message.type === "passkeyRequest") {
+      var view = Model.passkeyPromptView(message)
+      // Not over the lock screen, and nothing that cannot be shown.
+      if (view === null || !passkeysWanted || !secretScreenAllowsPrompt()) {
+        if (Model.isRequestId(message.id)) vaultHelperProc.write(Model.passkeyDecisionLine(message.id, null))
+        return
+      }
+      passkeyPrompt = view
+    } else if (message.type === "passkeyRequestClosed") {
+      if (passkeyPrompt !== null && passkeyPrompt.id === message.id) passkeyPrompt = null
+    } else if (message.type === "passkeyLocked") {
+      var rpId = Model.passkeyRpId(message.rpId)
+      // Browsers ask several times over one attempt: one notice for it.
+      if (rpId === null || status === "unlocked" || Date.now() - passkeyNoticeMs < 10000) return
+      passkeyNoticeMs = Date.now()
+      Quickshell.execDetached(["notify-send", "Passkey: the vault is locked",
+        rpId + " asked for a passkey. Unlock the vault and try again."])
+    }
+  }
+
+  onPasskeysWantedChanged: {
+    if (passkeysWanted && !screenLockStateProc.running) screenLockStateProc.running = true
+    if (!passkeysWanted) passkeyPrompt = null
+    // A departed helper took its key with it; the next one is told anew.
+    if (!vaultHelperActive) resetPasskeys()
+    else syncPasskeys()
+  }
+
   // What the helper is told, as a key: "0", or
   // "1:<window>:<locked|unlocked>" and ":t" or ":tp" while a terminal may
   // unlock (with the PIN).
@@ -8761,6 +8828,7 @@ ServiceCore {
     // fresh reading).
     running: (root.lockOnScreenLock && root.status === "unlocked") || root.sshAgentGateOpen
       || (root.autoTypeEnabled && root.autoTypeItemId !== "") || root.secretSocketWanted
+      || root.passkeysWanted
     onTriggered: {
       if (!screenLockStateProc.running) screenLockStateProc.running = true
     }

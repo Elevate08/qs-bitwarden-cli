@@ -2,6 +2,13 @@
 
 ## [Unreleased]
 
+### Added
+
+- **Sign in with your vault's passkeys, without the browser extension** (off by
+  default). The plugin acts as a FIDO2 security key and asks on a card before
+  every sign-in. It needs a small root broker for `/dev/uhid` that you install
+  yourself. Sign-in only. See [docs/passkeys.md](docs/passkeys.md).
+
 ### Fixed
 
 - **Large vaults no longer freeze the shell after a create, a rename, an SSH

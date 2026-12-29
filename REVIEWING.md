@@ -47,6 +47,17 @@ catches stale or partial files, not tampering, because the checksum file sits
 next to the binary. Provenance below is the check with an independent root of
 trust.
 
+## Passkeys and the root broker
+
+Off by default, and the plugin never installs it or runs anything as root.
+`passkey-broker/` holds a Python script, two systemd units and `install.sh`,
+which the user reads and runs with `sudo`. The script opens `/dev/uhid`, makes
+one FIDO HID device with a fixed report descriptor and relays 64-byte reports
+between it and a unix socket owned by one user (mode 600). The service has no
+capabilities, no network and may open no other device. The vault helper
+(`vault/src/fido/`) connects to that socket and signs only after the panel's
+card is approved. See [docs/passkeys.md](docs/passkeys.md).
+
 ## Source-to-binary provenance
 
 **In CI.** `scripts/build-agent.sh` defines the release build: `--locked`

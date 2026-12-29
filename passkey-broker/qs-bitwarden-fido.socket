@@ -1,0 +1,12 @@
+[Unit]
+Description=qs-bitwarden passkeys: virtual security key socket
+
+[Socket]
+ListenStream=/run/qs-bitwarden-fido.sock
+SocketUser=@USER@
+SocketMode=0600
+Accept=yes
+MaxConnections=1
+
+[Install]
+WantedBy=sockets.target

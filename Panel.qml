@@ -900,6 +900,12 @@ Panel {
     anchorItem: button
   }
 
+  PasskeyApprovalPopup {
+    panel: root
+    vault: root.vault
+    anchorItem: button
+  }
+
   SecretApprovalPopup {
     id: secretApprovalPopup
     panel: root
@@ -3033,6 +3039,14 @@ Panel {
               active: root.vault.settingsPage === "secretInjection"
               visible: active
               sourceComponent: SecretInjectionSettings { panel: root; vault: root.vault }
+            }
+
+            // The passkey broker's state and how to install it.
+            Loader {
+              width: parent.width
+              active: root.vault.settingsPage === "passkeys"
+              visible: active
+              sourceComponent: PasskeySettings { panel: root; vault: root.vault }
             }
 
             // Fingerprint unlock needs system setup; a blocked row points
