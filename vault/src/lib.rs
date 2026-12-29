@@ -11,6 +11,7 @@
 pub mod assuan;
 pub mod audit;
 pub mod control;
+pub mod fido;
 pub mod peer;
 pub mod secret_socket;
 pub mod store;

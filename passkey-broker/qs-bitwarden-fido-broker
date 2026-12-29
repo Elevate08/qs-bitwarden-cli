@@ -1,0 +1,85 @@
+#!/usr/bin/python3 -I
+"""Owns /dev/uhid for one user's passkey helper: docs/passkeys.md.
+
+systemd starts one of these per connection to the socket, which only that
+user can open. Stdin and stdout are the connection. It makes one virtual FIDO
+security key and relays its 64-byte HID reports, nothing else: the peer cannot
+choose what kind of device it gets. The device goes away when this exits.
+"""
+
+import os
+import select
+import struct
+import sys
+
+REPORT = 64
+EVENT = 4380  # sizeof(struct uhid_event)
+UHID_OUTPUT, UHID_CREATE2, UHID_INPUT2 = 6, 11, 12
+# Usage page 0xF1D0 (FIDO), one 64-byte report each way.
+DESCRIPTOR = bytes.fromhex(
+    "06d0f10901a1010920150026ff007508954081020921150026ff00750895409102c0"
+)
+
+
+def create_event():
+    head = struct.pack(
+        "=I128s64s64sHHIIII",
+        UHID_CREATE2,
+        b"qs-bitwarden passkeys",
+        b"",
+        b"",
+        len(DESCRIPTOR),
+        3,  # BUS_USB
+        0x1209,  # pid.codes, test product
+        0x0001,
+        0,
+        0,
+    )
+    return (head + DESCRIPTOR).ljust(EVENT, b"\0")
+
+
+def input_event(report):
+    return (struct.pack("=IH", UHID_INPUT2, REPORT) + report).ljust(EVENT, b"\0")
+
+
+def output_report(event):
+    """The report in an output event, without the leading report number."""
+    if len(event) < 4102 or struct.unpack_from("=I", event)[0] != UHID_OUTPUT:
+        return None
+    size = struct.unpack_from("=H", event, 4100)[0]
+    data = event[4 : 4 + min(size, 4096)]
+    if len(data) == REPORT + 1:
+        data = data[1:]
+    return data if len(data) == REPORT else None
+
+
+def relay(device, peer_in, peer_out):
+    pending = b""
+    while True:
+        ready = select.select([device, peer_in], [], [])[0]
+        if device in ready:
+            report = output_report(os.read(device, EVENT))
+            if report is not None:
+                while report:
+                    report = report[os.write(peer_out, report) :]
+        if peer_in in ready:
+            chunk = os.read(peer_in, 4096)
+            if not chunk:
+                return
+            pending += chunk
+            while len(pending) >= REPORT:
+                os.write(device, input_event(pending[:REPORT]))
+                pending = pending[REPORT:]
+
+
+def main():
+    device = os.open("/dev/uhid", os.O_RDWR | os.O_CLOEXEC)
+    os.write(device, create_event())
+    try:
+        relay(device, sys.stdin.fileno(), sys.stdout.fileno())
+    except (BrokenPipeError, ConnectionResetError):
+        pass
+
+
+if __name__ == "__main__":
+    main()

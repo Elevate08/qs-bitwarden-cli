@@ -330,6 +330,12 @@ files, Home Assistant, MCP server tokens, Docker login and direnv / mise.
 
 ---
 
+## Passkeys
+
+Optional, off by default: sign in to sites with the vault's passkeys, without
+the browser extension. The plugin acts as a FIDO2 security key; turning it on
+installs a small root broker, after asking for your password. See [docs/passkeys.md](docs/passkeys.md).
+
 ## Settings
 
 The settings screen (<kbd>s</kbd>) has eight pages: **Unlock**, **Lock &

@@ -1,0 +1,30 @@
+[Unit]
+Description=qs-bitwarden passkeys: virtual security key
+CollectMode=inactive-or-failed
+
+[Service]
+ExecStart=/usr/local/lib/qs-bitwarden-cli/qs-bitwarden-fido-broker
+StandardInput=socket
+StandardOutput=socket
+StandardError=journal
+# Root only to open /dev/uhid; everything else is taken away.
+CapabilityBoundingSet=
+NoNewPrivileges=yes
+DevicePolicy=closed
+DeviceAllow=/dev/uhid rw
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateNetwork=yes
+IPAddressDeny=any
+RestrictAddressFamilies=AF_UNIX
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service

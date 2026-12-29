@@ -9542,6 +9542,8 @@ var SETTINGS_GROUPS = [
     summary: "Serve vault SSH keys to ssh, Git and signing" },
   { id: "secretInjection", label: "Secret Injection", icon: "\u{F018D}",
     summary: "Vault values for commands, via qs-bitwarden-run" },
+  { id: "passkeys", label: "Passkeys", icon: "\u{F0306}",
+    summary: "Sign in to sites with your vault's passkeys" },
   { id: "about", label: "About", icon: "\u{F02FD}",
     summary: "Version, updates, dependencies, plugin data" }
 ]
@@ -9609,6 +9611,10 @@ var SETTINGS_SCHEMA = [
     min: 0, max: SECRET_INJECTION_WINDOW_MAX_SEC, step: 30, zeroLabel: "Always ask", defaultValue: 120,
     description: "How long one approval covers the same request again.",
     details: "Covers the same request from the same program and command. Grants live only in the vault helper's memory and end on lock, sync or exit." },
+
+  { key: "passkeysEnabled", group: "passkeys", type: "bool", label: "Act as a security key", defaultValue: false,
+    description: "Let browsers sign in with your vault's passkeys.",
+    details: "A virtual FIDO2 security key that works without the browser extension; in the browser's dialog, pick the security key. Every sign-in asks on a card first, and the unlocked vault counts as user verification. Sign-in only: new passkeys are not saved. Turning it on installs the passkey broker, a small root service, and turning it off removes it; both ask for your password. See docs/passkeys.md." },
 
   { key: "autoSyncMinutes", group: "sync", type: "int", label: "Automatically sync every", unit: "minutes",
     min: 0, max: 1440, step: 5, zeroLabel: "Off", defaultValue: 15,
@@ -9695,6 +9701,8 @@ function settingsCategoryStatus(id, value, updateVersion) {
       return value("sshAgentEnabled") ? "On" : "Off"
     case "secretInjection":
       return value("secretInjectionEnabled") ? "On" : "Off"
+    case "passkeys":
+      return value("passkeysEnabled") ? "On" : "Off"
     case "about":
       return updateVersion ? "Update available" : ""
   }
@@ -11289,4 +11297,61 @@ function rotationSiteUrl(item) {
     if (resolved.ok) return resolved.url
   }
   return ""
+}
+
+// ---- Passkeys (vault/src/fido/server.rs, docs/passkeys.md) ----
+
+function passkeyLine(enabled) {
+  return vaultHelperLine("passkeys", { enabled: enabled === true })
+}
+
+// `choice` is the account picked on the card, or null for a refusal. "" for
+// anything that is not an answer to a card.
+function passkeyDecisionLine(id, choice) {
+  if (!isRequestId(id)) return ""
+  var fields = { id: id }
+  if (choice !== null) {
+    if (!(choice >= 0 && choice === Math.floor(choice))) return ""
+    fields.choice = choice
+  }
+  return vaultHelperLine("passkeyDecision", fields)
+}
+
+// A site's ID as a browser sends it: a host name. null for anything else,
+// which is never put on a card or a notification.
+function passkeyRpId(value) {
+  return typeof value === "string" && /^[A-Za-z0-9.-]{1,253}$/.test(value) ? value : null
+}
+
+// The card for a `passkeyRequest` event, or null if it is not one.
+function passkeyPromptView(message) {
+  var rpId = passkeyRpId(message && message.rpId)
+  if (rpId === null || !isRequestId(message.id) || !Array.isArray(message.accounts)
+      || message.accounts.length === 0) return null
+  return {
+    id: message.id,
+    rpId: rpId,
+    accounts: message.accounts.map(function(account) {
+      return { user: String((account && account.user) || "No user name"),
+        item: String((account && account.item) || "") }
+    })
+  }
+}
+
+var PASSKEY_BROKER_UNIT = "qs-bitwarden-fido.socket"
+
+// Installs (`on`) or removes the root broker, asking through polkit. Does
+// nothing, and asks nothing, when it is already as wanted.
+function passkeyBrokerCommand(on, pluginDir) {
+  var script = String(pluginDir) + "/passkey-broker/" + (on ? "install.sh" : "uninstall.sh")
+  return ["bash", "-c", (on ? "" : "! ") + "systemctl is-active --quiet \"$1\""
+    + " || exec pkexec /usr/bin/bash \"$2\"", "bash", PASSKEY_BROKER_UNIT, script]
+}
+
+// What the settings page says after that command ended with `code`.
+function passkeyBrokerNote(on, code) {
+  if (code === 0) return ""
+  var left = on ? "The broker was not installed" : "The broker is still installed"
+  // 126: the password dialog was dismissed.
+  return left + (code === 126 ? ": the password dialog was dismissed." : " (exit " + code + ").")
 }

@@ -3,6 +3,7 @@
 
 use qs_bitwarden_vault::assuan;
 use qs_bitwarden_vault::control::{self, Capture, Request, Source};
+use qs_bitwarden_vault::fido::server as passkeys;
 use qs_bitwarden_vault::secret_socket;
 use qs_bitwarden_vault::store::{self, Store};
 use qs_bitwarden_vault::{audit, harden_process, self_test, totp};
@@ -70,6 +71,8 @@ struct Helper {
     /// The opt-in socket `qs-bitwarden-run` asks on; closed until the panel
     /// opens it.
     secret: secret_socket::Server,
+    /// The opt-in virtual security key.
+    passkeys: passkeys::Server,
 }
 
 /// One reply line. Those that carry a secret are built with `json_line`,
@@ -177,6 +180,7 @@ fn main() {
     // Signaled with the runs lock held: a run takes itself off the list
     // before it is reaped, so a group listed here is still ours.
     helper.secret.shutdown();
+    helper.passkeys.configure(false);
     helper.stop_typing();
     let any = {
         let runs = helper.runs.lock().unwrap();
@@ -254,6 +258,7 @@ impl Helper {
     fn new(store: Shared<Store>, out: Sender<Line>) -> Self {
         Self {
             secret: secret_socket::Server::new(Arc::clone(&store), out.clone()),
+            passkeys: passkeys::Server::new(Arc::clone(&store), out.clone(), passkeys::BROKER),
             store,
             runs: Arc::default(),
             detached: Arc::default(),
@@ -318,6 +323,8 @@ impl Helper {
                 // open to hold requests until the next unlock.
                 self.secret.lock();
                 self.store.lock().unwrap().forget(&keep);
+                // After the items are gone: a card still up is refused.
+                self.passkeys.lock();
             }
             Request::HoldSession { name, .. } => {
                 self.store.lock().unwrap().hold_session(name);
@@ -428,6 +435,8 @@ impl Helper {
                 ..
             } => self.secret.terminal_result(auth, outcome, attempts, max),
             Request::SecretRevoke { grant, .. } => self.secret.revoke(grant),
+            Request::Passkeys { enabled, .. } => self.passkeys.configure(enabled),
+            Request::PasskeyDecision { id, choice, .. } => self.passkeys.decide(id, choice),
             Request::Shutdown { .. } => {}
         }
     }

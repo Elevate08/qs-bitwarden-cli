@@ -191,6 +191,20 @@ pub enum Request {
         #[serde(default)]
         grant: Option<u64>,
     },
+    /// Start or stop answering as a security key (`fido`), through the
+    /// broker's socket.
+    Passkeys {
+        v: u8,
+        enabled: bool,
+    },
+    /// The user's answer to the passkey request `id`: the account picked, or
+    /// none for a refusal.
+    PasskeyDecision {
+        v: u8,
+        id: u64,
+        #[serde(default)]
+        choice: Option<usize>,
+    },
     Shutdown {
         v: u8,
     },
@@ -253,6 +267,8 @@ impl Request {
             | Self::SecretUnavailable { v, .. }
             | Self::SecretTerminalResult { v, .. }
             | Self::SecretRevoke { v, .. }
+            | Self::Passkeys { v, .. }
+            | Self::PasskeyDecision { v, .. }
             | Self::Shutdown { v } => *v,
         }
     }
